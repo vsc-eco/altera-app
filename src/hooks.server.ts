@@ -37,6 +37,13 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// ws/wss, data: images) so it hardens framing/sniffing without breaking
 	// the app. frame-ancestors 'none' is the primary clickjacking control.
 	response.headers.set('X-Frame-Options', 'DENY');
+	// ALTERA-CSP-PERMISSIVE-1 (row 69b): the site sent no HSTS, so a first
+	// visit over http (or a downgrade) could be served a modified wallet. One
+	// year, no includeSubDomains (a subdomain still served over http must not
+	// be broken by this header); only over https, where browsers honour it.
+	if (event.url.protocol === 'https:') {
+		response.headers.set('Strict-Transport-Security', 'max-age=31536000');
+	}
 	response.headers.set('X-Content-Type-Options', 'nosniff');
 	response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
 	response.headers.set(

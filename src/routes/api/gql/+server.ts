@@ -1,6 +1,7 @@
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { isAllowedNodeUrl } from '$lib/nodeSelection/allowlist';
+import { isAllowedUpstreamUrl } from '$lib/nodeSelection/allowlist';
+import { dev } from '$app/environment';
 import { GQL_PATH } from '$lib/nodeSelection/env';
 
 // The root layout sets `prerender = true`; opt out so this dynamic POST proxy
@@ -44,7 +45,7 @@ export const POST: RequestHandler = async ({ request, url, fetch }) => {
 	if (!upstreamBase) {
 		throw error(400, 'missing x-gql-upstream header');
 	}
-	if (!isAllowedNodeUrl(upstreamBase)) {
+	if (!isAllowedUpstreamUrl(upstreamBase, dev)) {
 		throw error(403, 'upstream not allowed');
 	}
 

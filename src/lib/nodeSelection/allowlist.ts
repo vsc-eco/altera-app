@@ -40,3 +40,30 @@ export function isAllowedNodeUrl(raw: string): boolean {
 	if (isLocalhost) return true;
 	return ALLOWED_ROOT_DOMAINS.some((root) => host === root || host.endsWith('.' + root));
 }
+
+/**
+ * ALTERA-GQL-LOCALHOST-SSRF-1: the server-side GraphQL proxy's upstream rule.
+ * isAllowedNodeUrl lets a browser's manual node override point at localhost
+ * (a developer running a node), but the proxy runs ON THE SERVER, where
+ * "localhost" is the Altera host itself: any visitor could make it POST to
+ * whatever listens there (every port, http or https; URL parsing also folds
+ * 2130706433 and 127.1 into 127.0.0.1). So the proxy forwards only to https
+ * hosts under ALLOWED_ROOT_DOMAINS, never to a loopback name or an IP literal,
+ * unless `allowLocalDev` is set (the SvelteKit dev server).
+ */
+export function isAllowedUpstreamUrl(raw: string, allowLocalDev = false): boolean {
+	let u: URL;
+	try {
+		u = new URL(raw);
+	} catch {
+		return false;
+	}
+	const host = u.hostname.toLowerCase();
+	const isIpLiteral = /^\[.*\]$/.test(host) || /^[0-9.]+$/.test(host);
+	const isLoopbackName = host === 'localhost' || host.endsWith('.localhost');
+	if (isIpLiteral || isLoopbackName) {
+		return allowLocalDev && isAllowedNodeUrl(raw);
+	}
+	if (u.protocol !== 'https:') return false;
+	return ALLOWED_ROOT_DOMAINS.some((root) => host === root || host.endsWith('.' + root));
+}

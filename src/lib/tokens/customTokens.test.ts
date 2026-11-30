@@ -249,8 +249,13 @@ describe('customTokenIcon', () => {
 		expect(customTokenIcon('starpro')).toBe('/tokens/starpro.png');
 	});
 
+	it('uses artwork shipped with the app (3SP)', () => {
+		expect(customTokenIcon('3sp')).toBe('/tokens/3sp.png');
+	});
+
 	it('is case-insensitive, since symbols arrive in either case', () => {
 		expect(customTokenIcon('LASSECASH')).toBe(customTokenIcon('lassecash'));
+		expect(customTokenIcon('3SP')).toBe(customTokenIcon('3sp'));
 		expect(customTokenIcon('STARPRO')).toBe(customTokenIcon('starpro'));
 	});
 

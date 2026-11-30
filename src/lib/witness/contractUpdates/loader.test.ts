@@ -23,6 +23,17 @@ import { loadPendingUpdates, loadUpdateById } from './loader';
 import { CONTRACT_REGISTRY } from './mockData';
 import { tsToUnixSec } from './types';
 
+// Pin the node list so the fan-out is two calls in a known order, whatever
+// PUBLIC_VSC_API_NODES happens to say in the environment running the suite.
+const NODE_A = 'https://node-a.test';
+const NODE_B = 'https://node-b.test';
+vi.mock('$lib/nodeSelection/select', async (importOriginal) => ({
+	// Spread the real module: client.ts imports resolveNodeUrl from here too,
+	// and a partial mock would leave it undefined at import time.
+	...(await importOriginal<typeof import('$lib/nodeSelection/select')>()),
+	orderedNodeUrls: () => [NODE_A, NODE_B]
+}));
+
 // ─── Fixtures (PR #210 wire shape) ────────────────────────────────────────
 
 /**
@@ -78,6 +89,19 @@ function stubFetchHttp(status: number) {
 
 function stubFetchThrows(err: Error) {
 	vi.stubGlobal('fetch', vi.fn().mockRejectedValue(err));
+}
+
+/** Give each node its own reply, in orderedNodeUrls() order. A body of
+ *  `Error` is thrown instead of returned (transport failure). */
+function stubFetchPerNode(...bodies: unknown[]) {
+	let call = 0;
+	const fetchMock = vi.fn().mockImplementation(() => {
+		const body = bodies[Math.min(call++, bodies.length - 1)];
+		if (body instanceof Error) return Promise.reject(body);
+		return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+	});
+	vi.stubGlobal('fetch', fetchMock);
+	return fetchMock;
 }
 
 afterEach(() => {
@@ -139,6 +163,80 @@ describe('loadPendingUpdates — live path', () => {
 
 		expect(result.source).toBe('live');
 		expect(result.updates).toEqual([]);
+	});
+});
+
+describe('loadPendingUpdates — node fan-out', () => {
+	// Regression: 2026-11-30. vsc.techcoderx.com was still indexing and
+	// answered findPendingContractUpdates with null — no error — while
+	// magi.milohpr.com listed five queued updates. Whenever the latency
+	// ranking put techcoderx first, the witness page showed "no pending
+	// updates" and the real ones were invisible.
+	it('uses a later node when the preferred one reports none', async () => {
+		const fetchMock = stubFetchPerNode(
+			{ data: { findPendingContractUpdates: null } }, // node A: still indexing
+			{ data: { findPendingContractUpdates: [FIXTURE_KNOWN] } } // node B: has rows
+		);
+
+		const result = await loadPendingUpdates();
+
+		expect(result.source).toBe('live');
+		expect(result.updates).toHaveLength(1);
+		expect(result.updates[0].id).toBe('vsc1BoaniA5HW56GuQy6pVdoZfMcVaaDfnC8kp');
+		// Both nodes were asked — an empty answer never short-circuits.
+		expect(fetchMock.mock.calls.map((c) => c[1].headers['x-gql-upstream'])).toEqual([
+			NODE_A,
+			NODE_B
+		]);
+	});
+
+	it('prefers the highest-ranked node that has rows', async () => {
+		stubFetchPerNode(
+			{ data: { findPendingContractUpdates: [FIXTURE_KNOWN] } },
+			{ data: { findPendingContractUpdates: [FIXTURE_UNKNOWN] } }
+		);
+
+		const result = await loadPendingUpdates();
+
+		// Answers are not merged: node A wins outright.
+		expect(result.updates).toHaveLength(1);
+		expect(result.updates[0].id).toBe('vsc1BoaniA5HW56GuQy6pVdoZfMcVaaDfnC8kp');
+	});
+
+	it('uses a later node when the preferred one fails outright', async () => {
+		stubFetchPerNode(new Error('connect ETIMEDOUT'), {
+			data: { findPendingContractUpdates: [FIXTURE_KNOWN] }
+		});
+
+		const result = await loadPendingUpdates();
+
+		expect(result.source).toBe('live');
+		expect(result.updates).toHaveLength(1);
+	});
+
+	it('reports live + empty only when every node reports none', async () => {
+		stubFetchPerNode(
+			{ data: { findPendingContractUpdates: [] } },
+			{ data: { findPendingContractUpdates: null } }
+		);
+
+		const result = await loadPendingUpdates();
+
+		expect(result.source).toBe('live');
+		expect(result.updates).toEqual([]);
+	});
+
+	it('falls back to mock only when no node can answer at all', async () => {
+		stubFetchPerNode(
+			{ errors: [{ message: 'Cannot query field "findPendingContractUpdates" on type "Query".' }] },
+			new Error('offline')
+		);
+
+		const result = await loadPendingUpdates();
+
+		expect(result.source).toBe('mock');
+		if (result.source !== 'mock') return;
+		expect(result.reason).toMatch(/Cannot query field/);
 	});
 });
 

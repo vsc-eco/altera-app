@@ -130,7 +130,12 @@
 			<p class="empty">No pending contract updates.</p>
 		{:else}
 			<ul class="list">
-				{#each pending as u (u.id)}
+				<!-- Keyed on the queued VERSION, not the contract: a contract can
+				     have several updates pending at once (mainnet queued
+				     vsc1BdZFXb8… twice, six seconds apart), and a duplicate key
+				     makes Svelte throw each_key_duplicate mid-render — the count
+				     updates while the list stays stuck on "Loading…". -->
+				{#each pending as u (`${u.id}-${u.creation_height}`)}
 					<li class="row pending-row">
 						<a class="row-main" href={`/witness-assistant/contract-update/${u.id}`}>
 							<div class="row-head">

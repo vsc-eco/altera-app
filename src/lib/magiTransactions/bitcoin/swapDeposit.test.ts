@@ -1,10 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
 	buildBtcSwapInstruction,
+	hasBtcSwapMinAmountOut,
 	btcAddressNetwork,
 	requestBtcSwapDepositAddress,
 	hiveAccountExists
 } from './swapDeposit';
+import { hasQuoteMinimum } from '$lib/magiTransactions/hive/vscOperations/swap';
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 import { BTC_MAINNET_CAIP } from '$lib/auth/btcCaip';
 
@@ -445,5 +447,49 @@ describe('swaps paid with Bitcoin into Ethereum wallets (sender refunds)', () =>
 				senderRefunds: true
 			}).ok
 		).toBe(true);
+	});
+});
+
+/**
+ * The deposit route's own min_amount_out rule, kept separate from
+ * `hasQuoteMinimum` on purpose. A UI gate that asks the wrong one waves a swap
+ * through to an instruction the builder then refuses, which is a dead step
+ * after Confirm rather than a disabled button before it.
+ */
+describe('hasBtcSwapMinAmountOut', () => {
+	it('takes a positive integer in smallest units', () => {
+		for (const min of ['1', '8000', '000000000001', '99999999999999999999'])
+			expect(hasBtcSwapMinAmountOut(min), min).toBe(true);
+	});
+
+	it('refuses nothing, blanks and non-integers', () => {
+		for (const min of [undefined, null, '', '   ', 'abc', '12.5', '-1', '1e3', '0x10'])
+			expect(hasBtcSwapMinAmountOut(min as string | undefined), String(min)).toBe(false);
+	});
+
+	it('refuses zero, where hasQuoteMinimum accepts it', () => {
+		// The divergence is the point: swap.ts counts a dust swap's 0 minimum as
+		// a quote, the mapping-bot instruction does not.
+		for (const min of ['0', '00', ' 0 ']) expect(hasBtcSwapMinAmountOut(min), min).toBe(false);
+		expect(hasQuoteMinimum('0'), 'hasQuoteMinimum still accepts 0').toBe(true);
+	});
+
+	it('is the rule both refund branches enforce', () => {
+		const base = {
+			recipient: 'innopay',
+			toCoin: Coin.hbd.value,
+			toNetwork: Network.hiveMainnet.value,
+			amountSats: 20_000,
+			refundTo: 'bc1qf87mytrp3dj9sm2y2yensj3g454n3p6k2t6sr5',
+			testnet: false
+		};
+		for (const branch of [{ senderRefunds: true }, { senderRefunds: false, refundsActive: true }]) {
+			for (const minAmountOut of ['0', '', undefined]) {
+				const r = buildBtcSwapInstruction({ ...base, ...branch, minAmountOut });
+				expect(r.ok, `${JSON.stringify(branch)} ${minAmountOut}`).toBe(false);
+				expect(!r.ok && r.error).toMatch(/quote is not ready/);
+			}
+			expect(buildBtcSwapInstruction({ ...base, ...branch, minAmountOut: '7900' }).ok).toBe(true);
+		}
 	});
 });

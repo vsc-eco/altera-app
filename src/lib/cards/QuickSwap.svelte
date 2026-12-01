@@ -101,6 +101,7 @@
 	import { ETH_NETWORK, ETH_PAYOUT_NOTE } from '$lib/sendswap/utils/ethNetworkCopy';
 	import {
 		buildBtcSwapInstruction,
+		hasBtcSwapMinAmountOut,
 		hiveAccountExists,
 		requestBtcSwapDepositAddress
 	} from '$lib/magiTransactions/bitcoin/swapDeposit';
@@ -279,8 +280,7 @@
 						// out on Ethereum and refunds the sender since 567c207.
 						(evmSwapCoins.has(opt.coin.value) &&
 							(auth.value?.provider === 'aioha' ||
-								(BTC_SENDER_REFUNDS_ACTIVE &&
-									!!auth.value?.did?.startsWith('did:pkh:bip122:')))))
+								(BTC_SENDER_REFUNDS_ACTIVE && !!auth.value?.did?.startsWith('did:pkh:bip122:')))))
 			)
 			.map((opt) => ({
 				...opt.coin,
@@ -1194,6 +1194,14 @@
 			auth.value.did?.startsWith('did:pkh:bip122:') &&
 			txState.from?.coin.value === Coin.btc.value
 		) {
+			// `noQuote` above asks `hasQuoteMinimum`, which counts a minimum of 0
+			// as a quote; the deposit instruction refuses it. Without this the card
+			// opened the deposit step onto the builder's own refusal.
+			if (!hasBtcSwapMinAmountOut(txState.minAmountOut)) {
+				setError(SWAP_NEEDS_QUOTE_MESSAGE);
+				swapLoading = false;
+				return;
+			}
 			btcDepositAddress = null;
 			btcDepositError = null;
 			btcDepositToggle(true);

@@ -20,3 +20,33 @@ export function canPayFrom(network: string, auth: AuthLike): boolean {
 	if (network === Network.btcMainnet.value) return !!auth?.did?.startsWith('did:pkh:bip122:');
 	return false;
 }
+
+/** The whole auth object, not just its value: `status` says whether `value`
+ *  being absent means "logged out" or "not known yet". */
+type AuthStateLike = { status?: string; value?: AuthLike } | undefined | null;
+
+/**
+ * Whether a source held in state must be moved to the same coin on Magi,
+ * because the signed-in wallet cannot pay from it.
+ *
+ * Only ever true for a login we have actually resolved. `_hiveAuthStore`
+ * starts `{ status: 'pending' }` with no `value` (auth/store.ts), and
+ * `SendSwap.applyStartDetails` restores the stored source synchronously at
+ * mount, so a "pending" login plus a stored Hive source reads exactly like a
+ * wallet login that cannot pay from Hive. Acting on it rewrote the source to
+ * Magi before the login landed, nothing put it back (Magi is payable by
+ * everyone, so this never fires again), and SendSwap's persistence effect
+ * wrote the result to localStorage — losing the preference for good rather
+ * than for the session.
+ *
+ * Logged out ('none') nothing is replaced either: there is no wallet for the
+ * source to be incompatible with, and the balance check already blocks Review.
+ */
+export function mustMoveSourceToMagi(network: string, auth: AuthStateLike): boolean {
+	// `value` as well as `status`: without it there is no wallet to judge the
+	// source against, and `canPayFrom` would refuse everything but Magi — the
+	// same bad write, from a half-built auth object instead of a pending one.
+	if (auth?.status !== 'authenticated' || !auth.value) return false;
+	if (network === Network.magi.value) return false;
+	return !canPayFrom(network, auth.value);
+}

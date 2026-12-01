@@ -99,6 +99,25 @@ export function btcAddressNetwork(raw: string | undefined): 'mainnet' | 'testnet
 }
 
 /**
+ * Whether a failed Ethereum payout can come back to this Bitcoin address: the
+ * router and the EVM bridge name the sender by its Magi identity, which the
+ * node derives for P2PKH, P2SH and P2WPKH only (go-vsc-node lib/dids btc.go).
+ * P2WPKH is a version-0 bech32 address with a 20-byte program (39 data
+ * characters); P2WSH (59) and Taproot (version 1) have none.
+ */
+export function btcPayoutCanReturnTo(raw: string | undefined): boolean {
+	const addr = (raw ?? '').trim();
+	if (!btcAddressNetwork(addr)) return false;
+	const lower = addr.toLowerCase();
+	const sep = lower.lastIndexOf('1');
+	if (sep > 0 && BECH32_HRP[lower.slice(0, sep)]) {
+		const data = lower.slice(sep + 1);
+		return data[0] === 'q' && data.length === 39;
+	}
+	return true; // base58: P2PKH or P2SH
+}
+
+/**
  * Build the mapping-bot instruction for a BTC deposit swap.
  *
  * Same keys and encoding as the QuickSwap card: `swap_to`, `swap_asset_out`,
@@ -179,16 +198,28 @@ function finishBtcSwapInstruction(
 	}
 
 	if (senderRefunds) {
-		// The contract refunds the address that sent the BTC (it proves it): no
-		// refund address to give, and a hive: one would not be used. A Bitcoin
-		// wallet login's own address still goes along, as a fallback when the
-		// sending transaction cannot be proven.
+		// The contract refunds the address that sent the BTC (the mapping bot
+		// proves it before the map; the mainnet bot takes these instructions, 12-01
+		// probe): no refund address to give, and a hive: one would not be used. A
+		// Bitcoin wallet login's own address still goes along, as a fallback when
+		// the sending transaction cannot be proven.
 		const refundTo = (input.refundTo ?? '').trim();
 		const refundNetwork = btcAddressNetwork(refundTo);
 		if (
 			refundNetwork &&
 			(input.testnet === undefined || refundNetwork === (input.testnet ? 'testnet' : 'mainnet'))
 		) {
+			// An Ethereum payout that fails is swapped back to BTC and paid to the
+			// sender, named by its Magi identity, which exists only for P2PKH, P2SH
+			// and P2WPKH: from Taproot or P2WSH the contract refunds the BTC at once
+			// instead of swapping (btc-mapping mapping.go, magiNamesBtcAddress).
+			if (destinationChain === 'ETH' && !btcPayoutCanReturnTo(refundTo)) {
+				return {
+					ok: false,
+					error:
+						'A payout on Ethereum needs a Bitcoin address starting with 1, 3 or bc1q (not bc1p Taproot) to come back to if it fails: send from one of those.'
+				};
+			}
 			params.set('refund_to', refundTo);
 		}
 		const min = (input.minAmountOut ?? '').trim();

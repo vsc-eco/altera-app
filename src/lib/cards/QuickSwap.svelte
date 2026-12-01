@@ -33,7 +33,7 @@
 		getBalanceSmallestUnits,
 		type AccountBalance
 	} from '$lib/stores/currentBalance';
-	import { EVM_BRIDGE_ENABLED } from '$lib/constants';
+	import { BTC_SENDER_REFUNDS_ACTIVE, EVM_BRIDGE_ENABLED } from '$lib/constants';
 	import { isEthAddress } from '$lib/sendswap/utils/magiRecipient';
 	import { btcSendFeeReserve, maxSendableSats } from '$lib/stores/btcSpendable';
 	import { untrack } from 'svelte';
@@ -273,10 +273,14 @@
 				(opt) =>
 					opt.coin.value !== Coin.shbd?.value &&
 					(!isEvmBridgeCoin(opt.coin) ||
-						// Paid on Ethereum, which needs the router called with the
-						// 0x address: a Hive login does that; a swap paid with
-						// Bitcoin cannot (its swap_to must be a Magi account).
-						(evmSwapCoins.has(opt.coin.value) && auth.value?.provider === 'aioha'))
+						// Paid on Ethereum (destination_chain ETH, the 0x address
+						// as did:pkh): a Hive login through the router, a Bitcoin
+						// wallet through the BTC contract's deposit swap, which pays
+						// out on Ethereum and refunds the sender since 567c207.
+						(evmSwapCoins.has(opt.coin.value) &&
+							(auth.value?.provider === 'aioha' ||
+								(BTC_SENDER_REFUNDS_ACTIVE &&
+									!!auth.value?.did?.startsWith('did:pkh:bip122:')))))
 			)
 			.map((opt) => ({
 				...opt.coin,

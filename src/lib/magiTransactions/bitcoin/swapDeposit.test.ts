@@ -28,7 +28,9 @@ function quickSwapInstruction(receiver: string, toAsset: string) {
 // These pin the instruction SHAPE (swap_to / swap_asset_out /
 // destination_chain), so they set refundsActive explicitly rather than reading
 // DEPOSIT_SWAP_REFUNDS_ACTIVE — the live flag is now on, and a shape test
-// should not change meaning when it is flipped. The flag-on shape has its own
+// should not change meaning when it is flipped. They test the refund_to branch
+// used while sender refunds are off, so they pin senderRefunds: false (the
+// live flag is on since 12-01). The flag-on shape has its own
 // coverage in the 'deposit-swap refunds' block below.
 describe('buildBtcSwapInstruction', () => {
 	it.each(['innopay', '@innopay', 'hive:innopay', '  innopay  '])(
@@ -39,7 +41,8 @@ describe('buildBtcSwapInstruction', () => {
 					recipient,
 					toCoin: coin.value,
 					toNetwork: Network.hiveMainnet.value,
-					refundsActive: false
+					refundsActive: false,
+					senderRefunds: false
 				});
 				expect(r).toEqual({
 					ok: true,
@@ -55,7 +58,8 @@ describe('buildBtcSwapInstruction', () => {
 			recipient: 'innopay',
 			toCoin: Coin.hbd.value,
 			toNetwork: Network.hiveMainnet.value,
-			refundsActive: false
+			refundsActive: false,
+			senderRefunds: false
 		});
 		expect(r.ok && r.instruction).toBe(
 			'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE'
@@ -67,7 +71,8 @@ describe('buildBtcSwapInstruction', () => {
 			recipient: BTC_ADDR,
 			toCoin: Coin.hbd.value,
 			toNetwork: Network.magi.value,
-			refundsActive: false
+			refundsActive: false,
+			senderRefunds: false
 		});
 		const did = `did:pkh:bip122:${BTC_MAINNET_CAIP}:${BTC_ADDR}`;
 		expect(r).toEqual({
@@ -83,14 +88,16 @@ describe('buildBtcSwapInstruction', () => {
 			recipient: did,
 			toCoin: 'hive',
 			toNetwork: 'magi',
-			refundsActive: false
+			refundsActive: false,
+			senderRefunds: false
 		});
 		expect(a.ok && a.recipient).toBe(did);
 		const b = buildBtcSwapInstruction({
 			recipient: 'innopay',
 			toCoin: 'hive',
 			toNetwork: 'magi',
-			refundsActive: false
+			refundsActive: false,
+			senderRefunds: false
 		});
 		expect(b.ok && b.instruction).toBe('swap_to=hive%3Ainnopay&swap_asset_out=hive');
 	});
@@ -178,7 +185,8 @@ describe('deposit-swap refunds (refund_to, min_amount_out, minimum)', () => {
 			...base,
 			refundTo: 'hive:sender',
 			minAmountOut: '7900',
-			refundsActive: false
+			refundsActive: false,
+			senderRefunds: false
 		});
 		expect(r.ok && r.instruction).toBe(
 			'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE'
@@ -190,7 +198,8 @@ describe('deposit-swap refunds (refund_to, min_amount_out, minimum)', () => {
 			...base,
 			refundTo: 'bc1qf87mytrp3dj9sm2y2yensj3g454n3p6k2t6sr5',
 			minAmountOut: '7900',
-			refundsActive: true
+			refundsActive: true,
+			senderRefunds: false
 		});
 		expect(btc.ok && btc.instruction).toBe(
 			'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE&refund_to=bc1qf87mytrp3dj9sm2y2yensj3g454n3p6k2t6sr5&min_amount_out=7900'
@@ -199,7 +208,8 @@ describe('deposit-swap refunds (refund_to, min_amount_out, minimum)', () => {
 			...base,
 			refundTo: 'hive:sender',
 			minAmountOut: '7900',
-			refundsActive: true
+			refundsActive: true,
+			senderRefunds: false
 		});
 		expect(hive.ok && hive.instruction).toBe(
 			'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE&refund_to=hive%3Asender&min_amount_out=7900'
@@ -212,22 +222,28 @@ describe('deposit-swap refunds (refund_to, min_amount_out, minimum)', () => {
 				...base,
 				refundTo: 'hive:sender',
 				minAmountOut,
-				refundsActive: true
+				refundsActive: true,
+				senderRefunds: false
 			});
 			expect(r.ok, String(minAmountOut)).toBe(false);
 		}
 		// While refunds are off nothing changes: no min is sent, as today.
-		expect(buildBtcSwapInstruction({ ...base, refundsActive: false }).ok).toBe(true);
+		expect(
+			buildBtcSwapInstruction({ ...base, refundsActive: false, senderRefunds: false }).ok
+		).toBe(true);
 	});
 
 	it('refuses without a refund target once active (an EVM-only login)', () => {
 		const r = buildBtcSwapInstruction({
 			...base,
 			refundTo: 'did:pkh:eip155:1:0xabc',
-			refundsActive: true
+			refundsActive: true,
+			senderRefunds: false
 		});
 		expect(r.ok).toBe(false);
-		expect(buildBtcSwapInstruction({ ...base, refundsActive: true }).ok).toBe(false);
+		expect(buildBtcSwapInstruction({ ...base, refundsActive: true, senderRefunds: false }).ok).toBe(
+			false
+		);
 	});
 
 	it('refuses a swap too small to refund on Bitcoin', () => {
@@ -237,9 +253,14 @@ describe('deposit-swap refunds (refund_to, min_amount_out, minimum)', () => {
 			error:
 				'A swap paid with Bitcoin needs at least 0.0001 BTC, so a refund can always cover its network fee.'
 		});
-		expect(buildBtcSwapInstruction({ ...base, amountSats: 10_000, refundsActive: false }).ok).toBe(
-			true
-		);
+		expect(
+			buildBtcSwapInstruction({
+				...base,
+				amountSats: 10_000,
+				refundsActive: false,
+				senderRefunds: false
+			}).ok
+		).toBe(true);
 	});
 
 	it('checks a Hive payout account exists', async () => {
@@ -298,7 +319,8 @@ describe('a refund address on the wrong network is caught here, not at the bot',
 		toNetwork: Network.hiveMainnet.value,
 		amountSats: 20_000,
 		minAmountOut: '7900',
-		refundsActive: true
+		refundsActive: true,
+		senderRefunds: false
 	};
 
 	it('refuses a testnet refund address on mainnet, and the reverse', () => {
@@ -384,5 +406,44 @@ describe('swaps paid with Bitcoin into Ethereum wallets (sender refunds)', () =>
 	});
 	it('with sender refunds off, Ethereum is refused as before', () => {
 		expect(buildBtcSwapInstruction({ ...eth, senderRefunds: false }).ok).toBe(false);
+	});
+	it('is on by default since 12-01 (the live flag)', () => {
+		const { senderRefunds: _omit, ...byDefault } = eth;
+		expect(buildBtcSwapInstruction(byDefault).ok).toBe(true);
+	});
+	// A failed Ethereum payout is swapped back to BTC and paid to the sender's Magi
+	// identity, which exists for P2PKH, P2SH and P2WPKH only: from Taproot or
+	// P2WSH the contract refunds at once (mapping.go magiNamesBtcAddress), so
+	// that payout is refused here, before any BTC is sent.
+	it('refuses an Ethereum payout whose sender is Taproot or P2WSH', () => {
+		for (const refundTo of [
+			'bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297',
+			'bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3'
+		]) {
+			const r = buildBtcSwapInstruction({ ...eth, refundTo, testnet: false });
+			expect(r.ok, refundTo).toBe(false);
+			expect(!r.ok && r.error).toMatch(/1, 3 or bc1q/);
+		}
+	});
+	it('accepts P2WPKH, P2PKH and P2SH senders for an Ethereum payout, and Taproot for Hive', () => {
+		for (const refundTo of [
+			'bc1qf87mytrp3dj9sm2y2yensj3g454n3p6k2t6sr5',
+			'1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2',
+			'3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy'
+		]) {
+			expect(buildBtcSwapInstruction({ ...eth, refundTo, testnet: false }).ok, refundTo).toBe(true);
+		}
+		expect(
+			buildBtcSwapInstruction({
+				recipient: 'innopay',
+				toCoin: Coin.hbd.value,
+				toNetwork: Network.hiveMainnet.value,
+				amountSats: 20_000,
+				minAmountOut: '7900',
+				refundTo: 'bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297',
+				testnet: false,
+				senderRefunds: true
+			}).ok
+		).toBe(true);
 	});
 });

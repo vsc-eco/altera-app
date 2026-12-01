@@ -118,6 +118,23 @@ export function btcPayoutCanReturnTo(raw: string | undefined): boolean {
 }
 
 /**
+ * Whether `min_amount_out` is one the mapping-bot instruction will take: a
+ * positive integer in the output asset's smallest units.
+ *
+ * Deliberately NOT `hasQuoteMinimum` (vscOperations/swap.ts), which counts a
+ * minimum of 0 as a quote ("a dust swap is still a quote"). Both refund
+ * branches below refuse 0, because `min_amount_out=0` lets the router fill at
+ * any price an hour later, when the deposit has its confirmations — which is
+ * the whole thing a refundable deposit swap is protecting. A UI that gates the
+ * deposit route must therefore ask THIS, not that, or it waves a dust swap
+ * through to a deposit step that then refuses to issue an address.
+ */
+export function hasBtcSwapMinAmountOut(min: string | undefined | null): boolean {
+	const s = (min ?? '').trim();
+	return /^[0-9]+$/.test(s) && !/^0+$/.test(s);
+}
+
+/**
  * Build the mapping-bot instruction for a BTC deposit swap.
  *
  * Same keys and encoding as the QuickSwap card: `swap_to`, `swap_asset_out`,
@@ -223,7 +240,7 @@ function finishBtcSwapInstruction(
 			params.set('refund_to', refundTo);
 		}
 		const min = (input.minAmountOut ?? '').trim();
-		if (!/^[0-9]+$/.test(min) || /^0+$/.test(min)) {
+		if (!hasBtcSwapMinAmountOut(min)) {
 			return {
 				ok: false,
 				error: 'The quote is not ready yet: wait for the minimum amount received, then try again.'
@@ -264,7 +281,7 @@ function finishBtcSwapInstruction(
 		// (the deposit needs its confirmations first): never issue an address
 		// without one.
 		const min = (input.minAmountOut ?? '').trim();
-		if (!/^[0-9]+$/.test(min) || /^0+$/.test(min)) {
+		if (!hasBtcSwapMinAmountOut(min)) {
 			return {
 				ok: false,
 				error: 'The quote is not ready yet: wait for the minimum amount received, then try again.'

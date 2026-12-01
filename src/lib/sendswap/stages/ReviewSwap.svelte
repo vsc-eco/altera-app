@@ -21,6 +21,7 @@
 		estimateBtcUnmapFee,
 		type BtcFeeEstimate
 	} from '$lib/magiTransactions/bitcoin/btcFeeEstimate';
+	import { hasBtcSwapMinAmountOut } from '$lib/magiTransactions/bitcoin/swapDeposit';
 	import {
 		ALTERA_FEE_BPS,
 		ALTERA_FEE_USD_THRESHOLD,
@@ -133,12 +134,34 @@
 			toCoin.value !== Coin.btc.value
 	);
 	let btcDepositOpen = $state(false);
+
+	/**
+	 * The BTC-wallet route is the one swap route that does NOT go through
+	 * `send()`, and `send()` is where every other route gets its
+	 * SWAP_NEEDS_QUOTE_MESSAGE gate (sendUtils.ts). So this route had no quote
+	 * gate at all: Confirm opened the Send Bitcoin step, which asked
+	 * `buildBtcSwapInstruction` for an instruction, which refuses a swap with no
+	 * `min_amount_out` — both refund branches do, and DEPOSIT_SWAP_REFUNDS_ACTIVE
+	 * has been on for a while. The user confirmed a swap and landed on a dead
+	 * step reading "The quote is not ready yet", with Back as the only way out.
+	 *
+	 * Asking the builder's own predicate, not `hasQuoteMinimum`: the latter
+	 * accepts a minimum of 0 and the instruction does not, so gating on it would
+	 * still let a dust swap through to the same dead end.
+	 */
+	const btcWalletNeedsQuote = $derived(
+		payWithBtcWallet && !hasBtcSwapMinAmountOut(asSwap?.minAmountOut)
+	);
+
 	// Start from the review every time the stage opens.
 	$effect(() => {
 		if (!isActive) btcDepositOpen = false;
 	});
 	function onConfirm() {
 		if (payWithBtcWallet) {
+			// Backstop for the disabled button, the same belt-and-braces
+			// QuickSwap.requestSwap keeps: this route broadcasts outside send().
+			if (btcWalletNeedsQuote) return;
 			btcDepositOpen = true;
 		} else {
 			next?.();
@@ -696,6 +719,13 @@
 		</p>
 	{/if}
 
+	{#if btcWalletNeedsQuote}
+		<p class="fee-guard-warning">
+			Prices have not loaded yet, so this swap would have no price protection. Wait a moment, then
+			confirm.
+		</p>
+	{/if}
+
 	{#if popup}
 		<div class="popup-buttons">
 			<PillButton
@@ -710,7 +740,7 @@
 				onclick={onConfirm}
 				theme="accent"
 				styleType="invert"
-				disabled={waiting || feeGuardTripped}
+				disabled={waiting || feeGuardTripped || btcWalletNeedsQuote}
 			>
 				{waiting ? 'Waiting…' : confirmLabel}
 			</PillButton>

@@ -44,14 +44,26 @@ vi.mock('$lib/magiTransactions/dhive', () => ({
 }));
 
 // refund_to and min_amount_out go into the instruction only once the contract
-// that refunds to refund_to is live; the flag is read at call time.
+// that refunds to refund_to is live; the flags are read at call time.
+//
+// BOTH flags are stubbed. Stubbing only DEPOSIT_SWAP_REFUNDS_ACTIVE left
+// BTC_SENDER_REFUNDS_ACTIVE at its real value, so turning that one on sent
+// every case in this file down the sender-refunds branch no matter what
+// `refundsActive` said — and that branch requires min_amount_out, which
+// `swapState` did not set. Every test then stopped at "The quote is not ready
+// yet" instead of reaching the Send Bitcoin step. `senderRefunds` is the knob
+// for that branch; tests that want it set it.
 let refundsActive = false;
+let senderRefunds = false;
 vi.mock('$lib/constants', async (importOriginal) => {
 	const orig = await importOriginal<typeof import('$lib/constants')>();
 	return {
 		...orig,
 		get DEPOSIT_SWAP_REFUNDS_ACTIVE() {
 			return refundsActive;
+		},
+		get BTC_SENDER_REFUNDS_ACTIVE() {
+			return senderRefunds;
 		}
 	};
 });
@@ -68,6 +80,7 @@ function swapState(opts: {
 	to?: Coin;
 	toNet?: Network;
 	toUsername?: string;
+	minAmountOut?: string;
 }) {
 	const s = new SwapTxState();
 	s.from = { coin: opts.from ?? Coin.btc, network: opts.fromNet ?? Network.btcMainnet };
@@ -75,6 +88,10 @@ function swapState(opts: {
 	s.fromAmount = '0.0001';
 	s.toAmount = '8.643';
 	s.toUsername = opts.toUsername ?? 'innopay';
+	// Both refund branches refuse an instruction with no min_amount_out, and
+	// ReviewSwap now disables Confirm without one, so a fixture that means to
+	// reach the deposit step has to carry a quote like the real card does.
+	s.minAmountOut = opts.minAmountOut ?? '8000';
 	return s;
 }
 
@@ -85,6 +102,7 @@ function mappingBotCalls() {
 beforeEach(() => {
 	auth = LEATHER;
 	refundsActive = false;
+	senderRefunds = false;
 	getAccounts.mockReset();
 	getAccounts.mockImplementation(async (names: string[]) => names.map((name) => ({ name })));
 	sendBtc.mockReset();
@@ -289,5 +307,45 @@ describe('ReviewSwap: every other swap still confirms through next()', () => {
 		await clickSwap();
 		expect(next).toHaveBeenCalledTimes(1);
 		expect(mappingBotCalls()).toHaveLength(0);
+	});
+
+	/**
+	 * The quote gate. This route does not go through send(), so it never got
+	 * send()'s SWAP_NEEDS_QUOTE_MESSAGE check: Confirm opened the Send Bitcoin
+	 * step, which asked for an instruction, which both refund branches refuse
+	 * without min_amount_out. The user ended up on a dead step reading "The
+	 * quote is not ready yet" with Back as the only way out.
+	 */
+	describe('without a quote', () => {
+		for (const [label, minAmountOut] of [
+			['no minimum at all', ''],
+			['a minimum of 0 — hasQuoteMinimum accepts it, the instruction does not', '0']
+		] as const) {
+			it(`disables Confirm and asks for no address: ${label}`, async () => {
+				refundsActive = true;
+				senderRefunds = true;
+				render(Harness, { txState: swapState({ minAmountOut }), next: vi.fn(), goHome: vi.fn() });
+
+				const btn = await screen.findByRole('button', { name: 'Swap' });
+				expect(btn, 'Confirm is disabled').toHaveProperty('disabled', true);
+				expect(screen.getByText(/Prices have not loaded yet/)).toBeTruthy();
+
+				// Belt and braces: clicking it anyway must not open the step.
+				await fireEvent.click(btn);
+				expect(mappingBotCalls(), 'no deposit address requested').toHaveLength(0);
+				expect(screen.queryByText('Send with connected wallet')).toBeNull();
+			});
+		}
+
+		it('a quote lets the same swap through', async () => {
+			refundsActive = true;
+			senderRefunds = true;
+			render(Harness, { txState: swapState({}), next: vi.fn(), goHome: vi.fn() });
+			const btn = await screen.findByRole('button', { name: 'Swap' });
+			expect(btn).toHaveProperty('disabled', false);
+			await fireEvent.click(btn);
+			await screen.findByText('Send with connected wallet');
+			expect(mappingBotCalls()).toHaveLength(1);
+		});
 	});
 });

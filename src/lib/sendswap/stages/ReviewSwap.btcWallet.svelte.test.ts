@@ -23,12 +23,28 @@ const KEYCHAIN = {
 	status: 'authenticated',
 	value: { provider: 'aioha', did: 'hive:innopay', username: 'innopay', address: 'innopay' }
 };
+const TAPROOT_ADDR = 'bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297';
+const LEATHER_TAPROOT = {
+	status: 'authenticated',
+	value: {
+		provider: 'reown',
+		did: `did:pkh:bip122:000000000019d6689c085ae165831e93:${TAPROOT_ADDR}`,
+		address: TAPROOT_ADDR
+	}
+};
 let auth: unknown = LEATHER;
 vi.mock('$lib/auth/store', () => ({ getAuth: () => () => auth }));
 
 const sendBtc = vi.fn();
 vi.mock('$lib/magiTransactions/bitcoin/walletSend', () => ({
 	sendBtcFromConnectedWallet: (p: unknown) => sendBtc(p)
+}));
+
+// An ETH payout sizes its recipient's gas from chain state. Not under test here,
+// and a fixed value keeps payout_gas_limit assertable.
+const gasLimit = vi.fn();
+vi.mock('$lib/magiTransactions/eth/payoutFee', () => ({
+	ethPayoutGasLimit: (...a: unknown[]) => gasLimit(...a)
 }));
 
 // USD readouts on the review are not under test: no price feed here.
@@ -106,6 +122,8 @@ beforeEach(() => {
 	getAccounts.mockReset();
 	getAccounts.mockImplementation(async (names: string[]) => names.map((name) => ({ name })));
 	sendBtc.mockReset();
+	gasLimit.mockReset();
+	gasLimit.mockResolvedValue(42_000);
 	fetchMock.mockReset();
 	fetchMock.mockImplementation(async (url: string) => {
 		if (url === '/api/mapping-bot') {
@@ -344,6 +362,98 @@ describe('ReviewSwap: every other swap still confirms through next()', () => {
 			const btn = await screen.findByRole('button', { name: 'Swap' });
 			expect(btn).toHaveProperty('disabled', false);
 			await fireEvent.click(btn);
+			await screen.findByText('Send with connected wallet');
+			expect(mappingBotCalls()).toHaveLength(1);
+		});
+	});
+
+	/**
+	 * BTC on Bitcoin -> ETH/USDC on Ethereum: the route BTC_SENDER_REFUNDS_ACTIVE
+	 * turns on. Driven here with a faked Bitcoin wallet login rather than a real
+	 * one, so the instruction the mapping bot receives is pinned without a wallet
+	 * or any BTC. The contract side of the same rule is
+	 * TestSenderRefund_TaprootSenderIsNotPaidOutOnEthereum in utxo-mapping.
+	 */
+	describe('paid out on Ethereum', () => {
+		const ETH_RECIPIENT = '0x1111111111111111111111111111111111111111';
+
+		beforeEach(() => {
+			refundsActive = true;
+			senderRefunds = true;
+		});
+
+		it('USDC: swap_to is the 0x address as a DID, destination_chain ETH, no gas limit', async () => {
+			render(Harness, {
+				txState: swapState({
+					to: Coin.usdc,
+					toNet: Network.ethMainnet,
+					toUsername: ETH_RECIPIENT,
+					minAmountOut: '3000000'
+				}),
+				next: vi.fn(),
+				goHome: vi.fn()
+			});
+			await clickSwap();
+			await screen.findByText('Send with connected wallet');
+
+			const calls = mappingBotCalls();
+			expect(calls).toHaveLength(1);
+			const params = new URLSearchParams(JSON.parse(calls[0][1].body).instruction);
+			expect(Object.fromEntries(params)).toEqual({
+				swap_to: `did:pkh:eip155:1:${ETH_RECIPIENT}`,
+				swap_asset_out: Coin.usdc.value,
+				destination_chain: 'ETH',
+				refund_to: BTC_ADDR,
+				min_amount_out: '3000000'
+			});
+			// An ERC-20 payout carries no gas for its recipient.
+			expect(gasLimit).not.toHaveBeenCalled();
+		});
+
+		it('ETH: carries payout_gas_limit for its recipient', async () => {
+			render(Harness, {
+				txState: swapState({
+					to: Coin.eth,
+					toNet: Network.ethMainnet,
+					toUsername: ETH_RECIPIENT,
+					minAmountOut: '5000000000000000'
+				}),
+				next: vi.fn(),
+				goHome: vi.fn()
+			});
+			await clickSwap();
+			await screen.findByText('Send with connected wallet');
+
+			const params = new URLSearchParams(JSON.parse(mappingBotCalls()[0][1].body).instruction);
+			expect(params.get('destination_chain')).toBe('ETH');
+			expect(params.get('payout_gas_limit')).toBe('42000');
+			expect(gasLimit).toHaveBeenCalledTimes(1);
+		});
+
+		it('a Taproot sender is refused before any address is issued', async () => {
+			auth = LEATHER_TAPROOT;
+			render(Harness, {
+				txState: swapState({
+					to: Coin.usdc,
+					toNet: Network.ethMainnet,
+					toUsername: ETH_RECIPIENT,
+					minAmountOut: '3000000'
+				}),
+				next: vi.fn(),
+				goHome: vi.fn()
+			});
+			await clickSwap();
+			await screen.findByText(/not bc1p Taproot/);
+			expect(
+				mappingBotCalls(),
+				'no deposit address for a sender that cannot be repaid'
+			).toHaveLength(0);
+		});
+
+		it('a Hive payout from the same Taproot sender is still fine', async () => {
+			auth = LEATHER_TAPROOT;
+			render(Harness, { txState: swapState({}), next: vi.fn(), goHome: vi.fn() });
+			await clickSwap();
 			await screen.findByText('Send with connected wallet');
 			expect(mappingBotCalls()).toHaveLength(1);
 		});

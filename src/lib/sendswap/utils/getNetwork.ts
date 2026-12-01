@@ -22,9 +22,15 @@ function throughLightning(from: CoinOnNetwork, to: CoinOnNetwork) {
 	);
 }
 
+// A plain Hive transfer: the same coin from one Hive account to another. HIVE
+// to HBD on Hive is a swap: it goes through Magi (deposit, then the router pays
+// out on Hive). On this rail send() signs a Hive transfer of the OUTPUT coin, so
+// a swap here paid the receiver from the wallet's own HBD and swapped nothing.
 function throughHive(from: CoinOnNetwork, to: CoinOnNetwork) {
 	return (
-		from.network.value == Network.hiveMainnet.value && to.network.value == Network.hiveMainnet.value
+		from.network.value == Network.hiveMainnet.value &&
+		to.network.value == Network.hiveMainnet.value &&
+		from.coin.value == to.coin.value
 	);
 }
 

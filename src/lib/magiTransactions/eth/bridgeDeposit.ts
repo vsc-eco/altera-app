@@ -130,7 +130,14 @@ export async function sendBridgeDepositFromWallet(
 	vaultAddress: string,
 	/** The address the user is logged in with: the deposit is credited to the
 	 *  sender, so a wallet switched to another account must not send. */
-	expectedAddress: string
+	expectedAddress: string,
+	/**
+	 * Routing intent as UTF-8 calldata, for a swap paid with ETH
+	 * (evmSwapDeposit.ts). ETH only: an ERC-20 Transfer carries no
+	 * depositor-signed intent, so the bridge never reads it and the deposit
+	 * would settle to the sender while the user was told it swapped.
+	 */
+	instruction?: string
 ): Promise<Hex> {
 	initModal();
 	const config = wagmiConfig;
@@ -149,6 +156,14 @@ export async function sendBridgeDepositFromWallet(
 	const isEth = amount.coin.value === Coin.eth.value;
 	if (!isEth && amount.coin.value !== Coin.usdc.value)
 		throw new Error(`${amount.coin.label} cannot be deposited through the EVM bridge`);
+	if (instruction && !isEth)
+		throw new Error(
+			`A swap cannot be paid with ${amount.coin.label} from Ethereum: only a plain ETH ` +
+				'transfer carries routing intent the bridge reads. Deposit it first, then swap on Magi.'
+		);
+	// The bridge reads this as the raw tx data field, so it goes on the wire as
+	// the hex of its UTF-8 bytes — not as an ABI-encoded call.
+	const instructionData: Hex | undefined = instruction ? toHex(instruction) : undefined;
 	// The same checks as the browser-wallet deposit (magiDeposit.ts): the wallet
 	// must hold the amount and the ETH for the gas, and the transfer must
 	// simulate, before anything is signed. A transfer the wallet cannot cover
@@ -178,7 +193,7 @@ export async function sendBridgeDepositFromWallet(
 			to: isEth ? vault : usdc,
 			value: isEth ? value : 0n,
 			data: isEth
-				? undefined
+				? instructionData
 				: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [vault, value] }),
 			chainId: ETH_CHAIN_ID
 		});
@@ -194,7 +209,12 @@ export async function sendBridgeDepositFromWallet(
 		);
 	let hash: Hex;
 	if (amount.coin.value === Coin.eth.value) {
-		hash = await sendTransaction(config, { to: vault, value, chainId: ETH_CHAIN_ID });
+		hash = await sendTransaction(config, {
+			to: vault,
+			value,
+			data: instructionData,
+			chainId: ETH_CHAIN_ID
+		});
 	} else if (amount.coin.value === Coin.usdc.value) {
 		hash = await writeContract(config, {
 			address: getAddress(USDC_TOKEN_ADDRESS),

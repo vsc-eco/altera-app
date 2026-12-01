@@ -1,4 +1,5 @@
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
+import { hasPositiveMinAmountOut } from '$lib/sendswap/utils/minAmountOut';
 import { getDidFromUsername } from '$lib/getAccountName';
 import {
 	BTC_SENDER_REFUNDS_ACTIVE,
@@ -130,8 +131,7 @@ export function btcPayoutCanReturnTo(raw: string | undefined): boolean {
  * through to a deposit step that then refuses to issue an address.
  */
 export function hasBtcSwapMinAmountOut(min: string | undefined | null): boolean {
-	const s = (min ?? '').trim();
-	return /^[0-9]+$/.test(s) && !/^0+$/.test(s);
+	return hasPositiveMinAmountOut(min);
 }
 
 /**

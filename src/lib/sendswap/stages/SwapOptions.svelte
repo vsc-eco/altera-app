@@ -40,7 +40,7 @@
 		getBalanceSmallestUnits
 	} from '$lib/stores/currentBalance';
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
-	import { canPayFrom } from '$lib/sendswap/utils/sourceNetworks';
+	import { canPayFrom, mustMoveSourceToMagi } from '$lib/sendswap/utils/sourceNetworks';
 	import { isAddress } from 'viem';
 	import { getUsernameFromAuth } from '$lib/getAccountName';
 	import { isEthAddress, magiRecipient } from '$lib/sendswap/utils/magiRecipient';
@@ -1154,9 +1154,15 @@
 
 	// A source the wallet cannot pay from (kept from before a login switch)
 	// falls back to the same coin on Magi.
+	//
+	// `mustMoveSourceToMagi`, not `canPayFrom`: this effect WRITES, and
+	// SendSwap persists what it writes, so it must not fire on a login that has
+	// not resolved yet (`{ status: 'pending' }`, no `value`) or the stored Hive
+	// source of a Hive login is rewritten to Magi at every page load and saved
+	// that way. See sourceNetworks.ts.
 	$effect(() => {
 		const from = txState.from;
-		if (from && !canPayFrom(from.network.value, auth.value)) {
+		if (from && mustMoveSourceToMagi(from.network.value, auth)) {
 			untrack(() => {
 				txState.from = { coin: from.coin, network: Network.magi };
 			});

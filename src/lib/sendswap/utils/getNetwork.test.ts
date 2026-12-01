@@ -55,13 +55,25 @@ describe('getIntermediaryNetwork — routing rules', () => {
 		expect(result.value).toBe(Network.magi.value);
 	});
 
-	it('hiveMainnet → hiveMainnet routes via hiveMainnet (not magi)', () => {
-		// This is the only pair that bypasses magi.
+	it('hiveMainnet → hiveMainnet, same coin (a Hive transfer) routes via hiveMainnet', () => {
+		// The only pair that bypasses magi.
 		const result = getIntermediaryNetwork(
-			on(Coin.hive, Network.hiveMainnet),
+			on(Coin.hbd, Network.hiveMainnet),
 			on(Coin.hbd, Network.hiveMainnet)
 		);
 		expect(result.value).toBe(Network.hiveMainnet.value);
+	});
+
+	it('hiveMainnet → hiveMainnet, different coins (a swap) routes via magi', () => {
+		// HIVE on Hive to HBD on Hive is a deposit + router swap paid out on Hive.
+		// On the hive rail send() signed a Hive transfer of the output coin instead.
+		for (const [a, b] of [
+			[Coin.hive, Coin.hbd],
+			[Coin.hbd, Coin.hive]
+		]) {
+			const result = getIntermediaryNetwork(on(a, Network.hiveMainnet), on(b, Network.hiveMainnet));
+			expect(result.value).toBe(Network.magi.value);
+		}
 	});
 
 	it('lightning on from → routes via lightning (BTC mainnet deposit via LN)', () => {

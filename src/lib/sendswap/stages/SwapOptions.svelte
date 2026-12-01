@@ -40,6 +40,7 @@
 		getBalanceSmallestUnits
 	} from '$lib/stores/currentBalance';
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
+	import { canPayFrom } from '$lib/sendswap/utils/sourceNetworks';
 	import { isAddress } from 'viem';
 	import { getUsernameFromAuth } from '$lib/getAccountName';
 	import { isEthAddress, magiRecipient } from '$lib/sendswap/utils/magiRecipient';
@@ -1142,10 +1143,25 @@
 	const canSwapPositions = $derived(!!(txState.from && txState.to));
 
 	/** The networks the source step would actually offer — it hides Lightning,
-	 *  so the count has to be computed the same way to stay in step with it. */
+	 *  and any network the signed-in wallet cannot pay from (a wallet login on
+	 *  Hive, a Hive login on Bitcoin), so the count has to be computed the same
+	 *  way to stay in step with it. */
 	function selectableNetworks(opt: AssetOption): Network[] {
-		return opt.networks.filter((n) => n.value !== Network.lightning.value);
+		return opt.networks.filter(
+			(n) => n.value !== Network.lightning.value && canPayFrom(n.value, auth.value)
+		);
 	}
+
+	// A source the wallet cannot pay from (kept from before a login switch)
+	// falls back to the same coin on Magi.
+	$effect(() => {
+		const from = txState.from;
+		if (from && !canPayFrom(from.network.value, auth.value)) {
+			untrack(() => {
+				txState.from = { coin: from.coin, network: Network.magi };
+			});
+		}
+	});
 
 	/**
 	 * Move to the network step, or skip it when there's nothing to choose.
@@ -1352,7 +1368,7 @@
 				{@render tokenChips(generalChips, tempCoinOpt.coin.value)}
 				<span class="dialog-section-label">ALL ASSETS</span>
 				<div class="network-cards">
-					{#each tempCoinOpt.networks.filter((n) => n.value !== Network.lightning.value) as net (net.value)}
+					{#each selectableNetworks(tempCoinOpt) as net (net.value)}
 						<button class="network-card" onclick={() => confirmFromSelection(tempCoinOpt!, net)}>
 							<img src={tempCoinOpt.coin.icon} alt="" class="network-card-icon" />
 							<div class="network-card-info">

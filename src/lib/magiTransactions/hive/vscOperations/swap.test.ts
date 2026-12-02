@@ -6,10 +6,37 @@ vi.mock('$lib/sendswap/v4v/api-types/cryptoprices', () => ({ getCryptoPrices: vi
 // The account's RC, as the node reports it (fetchAccountRc).
 const accountRc = vi.hoisted(() => ({ value: undefined as number | undefined }));
 vi.mock('./rcSizing', () => ({ fetchAccountRc: vi.fn(async () => accountRc.value) }));
+// The node's dry run (estimateSwapRcUsed). Default: a failed simulation, which
+// is what a swap funded from the Hive wallet always gets — its funding op is
+// not part of the simulation, so the node answers "insufficient balance".
+const sim = vi.hoisted(() => ({
+	result: {
+		success: false,
+		err: 'ledger_error',
+		err_msg: 'insufficient balance',
+		rc_used: 100
+	} as { success: boolean; err?: string | null; err_msg?: string | null; rc_used: number } | null,
+	throws: false
+}));
+vi.mock(import('$houdini'), async (importOriginal) => ({
+	...(await importOriginal()),
+	SimulateContractCallsStore: class {}
+}));
+vi.mock('$lib/queryOnce', () => ({
+	queryOnce: vi.fn(async () => {
+		if (sim.throws) throw new Error('node unreachable');
+		return { data: { simulateContractCalls: sim.result ? [sim.result] : [] } };
+	})
+}));
 
 import { CoinAmount } from '$lib/currency/CoinAmount';
 import { Coin } from '$lib/sendswap/utils/sendOptions';
-import { getHiveSwapOp, hivePaidSwapRcShortfall, hiveSwapRcLimit } from './swap';
+import {
+	getHiveSwapOp,
+	hivePaidSwapRcNeeded,
+	hivePaidSwapRcShortfall,
+	hiveSwapRcLimit
+} from './swap';
 
 async function rcLimitOf(destinationChain?: string, payoutRcLimit?: number) {
 	const swapOp = await getHiveSwapOp(
@@ -19,7 +46,9 @@ async function rcLimitOf(destinationChain?: string, payoutRcLimit?: number) {
 		Coin.btc,
 		1454,
 		destinationChain,
-		destinationChain === 'BTC' ? 'bc1qk90rvuqpmewgplaxt2x9s46pce6rh0vdjcpw20csf77x99rcqn9qnjdj97' : undefined,
+		destinationChain === 'BTC'
+			? 'bc1qk90rvuqpmewgplaxt2x9s46pce6rh0vdjcpw20csf77x99rcqn9qnjdj97'
+			: undefined,
 		payoutRcLimit
 	);
 	return JSON.parse(swapOp[1].json).rc_limit;
@@ -38,8 +67,14 @@ describe('getHiveSwapOp rc_limit', () => {
 		expect(await rcLimitOf('ETH', 21_812)).toBe(21_812);
 	});
 
-	it('ignores a payout limit for a HIVE destination', async () => {
-		expect(await rcLimitOf('HIVE', 50_000)).toBe(10_000);
+	it('ignores a payout limit for a HIVE destination, and uses the route limit', async () => {
+		// A Hive destination is always one hop (HIVE<->HBD is the only pair that
+		// settles there), so it takes the hop limit, not the 10,000 that a
+		// BTC/ETH payout falls back to. Measured cost 410 rc_used (12-02).
+		// This helper's pair is HIVE->BTC, which is two hops (neither side is
+		// HBD), so it takes the two-hop limit. A Hive destination is not always
+		// one hop: BTC->HIVE goes BTC->HBD->HIVE.
+		expect(await rcLimitOf('HIVE', 50_000)).toBe(2_400);
 	});
 
 	// 11-21: by route (one hop 1,400, two 2,400; 1.5x the measured cost). An
@@ -50,7 +85,13 @@ describe('getHiveSwapOp rc_limit', () => {
 	});
 
 	it('gives a one-hop swap that stays on Magi 1,400, so an HBD input keeps less HBD back', async () => {
-		const op = await getHiveSwapOp('audiohive-me', new CoinAmount('20', Coin.hbd), Coin.hbd, Coin.btc, 1454);
+		const op = await getHiveSwapOp(
+			'audiohive-me',
+			new CoinAmount('20', Coin.hbd),
+			Coin.hbd,
+			Coin.btc,
+			1454
+		);
 		expect(JSON.parse(op[1].json).rc_limit).toBe(1_400);
 	});
 });
@@ -108,7 +149,8 @@ describe('getHiveSwapOp rc_limit with return_address on HIVE', () => {
 	}
 	it('adds the self-call headroom to a fixed route limit', async () => {
 		expect(await rcOf()).toBe(1_400 + 600);
-		expect(await rcOf('HIVE')).toBe(10_000 + 600);
+		// Was 10,000 + 600: a Hive payout is no longer a reason for a bigger cap.
+		expect(await rcOf('HIVE')).toBe(1_400 + 600);
 	});
 	it('leaves a payout sized from the account alone', async () => {
 		expect(await rcOf('ETH', 21_812)).toBe(21_812);
@@ -122,7 +164,10 @@ describe('hiveSwapRcLimit for a swap paid from the Hive wallet', () => {
 	});
 	it('adds none to an HBD input (the node holds rc_limit back from an HBD draw)', () => {
 		expect(hiveSwapRcLimit(Coin.hbd, Coin.hive, undefined, undefined, true)).toBe(1_400);
-		expect(hiveSwapRcLimit(Coin.hbd, Coin.hive, 'HIVE', undefined, true)).toBe(10_000);
+		// The HBD hold is max(0, rc_limit - free RC)/1000 HBD, so the old 10,000
+		// here held ~0.41 HBD against an account with 9,589 free RC and blocked a
+		// 0.300 HBD swap outright. At 1,400 the hold is nil.
+		expect(hiveSwapRcLimit(Coin.hbd, Coin.hive, 'HIVE', undefined, true)).toBe(1_400);
 	});
 	it('keeps a sized payout limit', () => {
 		expect(hiveSwapRcLimit(Coin.hive, Coin.usdc, 'ETH', 21_812, true)).toBe(21_812);
@@ -130,20 +175,33 @@ describe('hiveSwapRcLimit for a swap paid from the Hive wallet', () => {
 });
 
 describe('hivePaidSwapRcShortfall', () => {
-	it('refuses an HBD swap paid out on Hive when the RC is below its 10,000 limit (the draw would fail)', async () => {
-		accountRc.value = 9_999;
+	/**
+	 * The regression. This asserted `needed: 10_000` for an HBD swap paid out on
+	 * Hive — the exact case a user hit on 12-02 with 9,589 RC: "it needs 10,000
+	 * RC and you have 9,589". 10,000 was the call's rc_limit, a CAP, and the
+	 * call uses ~410. The guard existed because that same 10,000 cap held back
+	 * ~0.41 HBD from the draw; with the cap at 1,400 (below the free RC) the
+	 * hold is nil and there is nothing left to guard against.
+	 */
+	it('lets an HBD swap paid out on Hive through on the measured cost', async () => {
+		accountRc.value = 9_589; // the user's actual RC
+		expect(await hivePaidSwapRcShortfall('hive:a', Coin.hbd, Coin.hive, 'HIVE')).toBeNull();
+		accountRc.value = 1_399;
 		expect(await hivePaidSwapRcShortfall('hive:a', Coin.hbd, Coin.hive, 'HIVE')).toEqual({
-			needed: 10_000,
-			available: 9_999
+			needed: 1_400,
+			available: 1_399
 		});
 	});
-	it('lets a HIVE swap paid out on Hive go on the route cost, not the 10,000 limit', async () => {
-		accountRc.value = 2_000;
+	it('lets a HIVE swap paid out on Hive go on the measured cost, not any rc_limit', async () => {
+		// 1,400 = the one-hop fallback (worst measured one-hop route x1.5), used
+		// when the node cannot simulate — which is always, for a swap funded
+		// from the Hive wallet.
+		accountRc.value = 1_400;
 		expect(await hivePaidSwapRcShortfall('hive:a', Coin.hive, Coin.hbd, 'HIVE')).toBeNull();
-		accountRc.value = 1_999;
+		accountRc.value = 1_399;
 		expect(await hivePaidSwapRcShortfall('hive:a', Coin.hive, Coin.hbd, 'HIVE')).toEqual({
-			needed: 2_000,
-			available: 1_999
+			needed: 1_400,
+			available: 1_399
 		});
 	});
 	it('goes on as before when the node cannot say', async () => {
@@ -178,5 +236,62 @@ describe('getHiveSwapOp payout_gas_limit', () => {
 	it('leaves it out for a token payout or when there is no estimate', async () => {
 		expect((await payloadOf(Coin.usdc, 25_200)).payout_gas_limit).toBeUndefined();
 		expect((await payloadOf(Coin.eth, null)).payout_gas_limit).toBeUndefined();
+	});
+});
+
+/**
+ * The point of the change: ask the node what the call costs instead of reading
+ * its rc_limit, which is a cap. The cap and the cost were conflated, and the
+ * cap for a Hive payout was a flat 10,000 borrowed from a BTC/ETH fallback.
+ */
+describe('hivePaidSwapRcNeeded: measured, not capped', () => {
+	it('uses the dry run when the node can answer, with margin', async () => {
+		sim.result = { success: true, rc_used: 410 };
+		// 410 is the real cost measured on mainnet for HIVE->HBD settling on Hive.
+		expect(await hivePaidSwapRcNeeded('hive:a', Coin.hive, Coin.hbd, 'HIVE')).toBe(615);
+	});
+
+	it('rounds the margin up rather than down', async () => {
+		sim.result = { success: true, rc_used: 411 };
+		expect(await hivePaidSwapRcNeeded('hive:a', Coin.hive, Coin.hbd, 'HIVE')).toBe(617);
+	});
+
+	/**
+	 * A Hive-paid swap's simulation ALWAYS fails: the HIVE/HBD is deposited in
+	 * the same transaction and `simulateContractCalls` covers only the call, so
+	 * the node answers `ledger_error / insufficient balance` (or
+	 * `ledger_intent_error` with the intent left off). That is an artefact, not
+	 * a verdict — it must fall back to the measured cost, never be reported as
+	 * "this swap cannot run".
+	 */
+	it('falls back to the measured cost when the simulation fails', async () => {
+		sim.result = {
+			success: false,
+			err: 'ledger_error',
+			err_msg: 'insufficient balance',
+			rc_used: 100
+		};
+		expect(await hivePaidSwapRcNeeded('hive:a', Coin.hive, Coin.hbd, 'HIVE')).toBe(1_400);
+		expect(await hivePaidSwapRcNeeded('hive:a', Coin.btc, Coin.eth)).toBe(2_400);
+	});
+
+	it('falls back when the node is unreachable or answers nothing', async () => {
+		sim.throws = true;
+		expect(await hivePaidSwapRcNeeded('hive:a', Coin.hive, Coin.hbd, 'HIVE')).toBe(1_400);
+		sim.throws = false;
+		sim.result = null;
+		expect(await hivePaidSwapRcNeeded('hive:a', Coin.hive, Coin.hbd, 'HIVE')).toBe(1_400);
+	});
+
+	it('never returns the old flat 10,000 for a Hive payout', async () => {
+		for (const r of [
+			{ success: true, rc_used: 410 },
+			{ success: false, err: 'ledger_error', err_msg: 'insufficient balance', rc_used: 100 }
+		]) {
+			sim.result = r;
+			expect(await hivePaidSwapRcNeeded('hive:a', Coin.hbd, Coin.hive, 'HIVE')).toBeLessThan(
+				10_000
+			);
+		}
 	});
 });

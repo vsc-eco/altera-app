@@ -860,6 +860,13 @@
 		const btcWalletLogin =
 			auth.value?.provider === 'reown' && !!auth.value.did?.startsWith('did:pkh:bip122:');
 		if (btcFromL1 && !btcWalletLogin) return false;
+		// ETH paid from Ethereum (an EVM wallet login, #196): what pays is the
+		// wallet's ETH on Ethereum, which `accountBalance` does not hold (it is the
+		// Magi balance, so a wallet with no ETH on Magi read 0 and could never
+		// swap). The deposit itself checks the wallet's balance and gas before
+		// anything is signed (sendBridgeDepositFromWallet), as for BTC above.
+		if (from.coin.value === Coin.eth.value && from.network.value === Network.ethMainnet.value)
+			return false;
 		const bal = customTokens.some((t) => t.symbol === from.coin.value)
 			? ($customTokenBalances.bal[from.coin.value] ?? 0)
 			: getBalanceSmallestUnits($accountBalance, from.coin, from.network);
@@ -1768,10 +1775,12 @@
 					{/if}
 				{:else}
 					<p class="dest-hint sm-caption">
-						{coinDisplayLabel(toCoin)} arrives on {destNetworkChoice === 'magi'
+						<!-- The RESOLVED destination (destNetwork.ts), not the toggle: a
+						     blocked mainnet settles on Magi, and the hint must say so. -->
+						{coinDisplayLabel(toCoin)} arrives on {destNetwork.value === Network.magi.value
 							? 'Magi'
 							: chainLabel} &mdash;
-						{destNetworkChoice === 'magi'
+						{destNetwork.value === Network.magi.value
 							? 'a Hive account, an Ethereum 0x address or a Bitcoin address'
 							: txState.to?.network.value === Network.btcMainnet.value
 								? 'a Bitcoin address'

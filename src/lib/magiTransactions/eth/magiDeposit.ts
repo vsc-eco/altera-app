@@ -254,7 +254,7 @@ const hexInt = (v: unknown) => BigInt((v as string) || '0x0');
 /** Gas a depositToken call takes when it cannot be simulated yet (before the
  *  approve lands). Measured: 65,269 (Sepolia, 11-20), 78,497 (mainnet
  *  estimate, a vault holding no USDC yet). */
-const DEPOSIT_TOKEN_GAS_BEFORE_APPROVE = 100_000n;
+export const DEPOSIT_TOKEN_GAS_BEFORE_APPROVE = 100_000n;
 
 /** Polling: the receipt every 4 s; the allowance may lag the approve's
  *  receipt (wallet RPCs are load-balanced; seen on Sepolia 11-21), so up to

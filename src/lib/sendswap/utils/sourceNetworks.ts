@@ -23,6 +23,15 @@ export function canPayFrom(network: string, auth: AuthLike): boolean {
 	// the address that sent it, proven by the bot, so the login not being a
 	// Bitcoin one costs nothing (BtcSwapDeposit, swapDeposit.ts).
 	if (network === Network.btcMainnet.value) return true;
+	// Ethereum: an EVM wallet login, which signs the transfer to the bridge
+	// vault carrying the swap in its calldata (eth/evmSwapDeposit.ts). Only
+	// native ETH for now: a USDC swap from Ethereum goes through MagiDeposit once
+	// the bridge reads instructions there (EXPLICIT-1), never as a deposit first.
+	//
+	// Unlike BTC this DOES need the matching login: the instruction rides in the
+	// calldata of a transfer the depositor signs, so there is no address a user
+	// on another chain could pay instead.
+	if (network === Network.ethMainnet.value) return !!auth?.did?.startsWith('did:pkh:eip155:');
 	return false;
 }
 

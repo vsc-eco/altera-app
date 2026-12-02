@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'vitest';
+import { buildEvmSwapInstruction } from './evmSwapDeposit';
+import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
+
+/** A swap paid with ETH, settling on Hive — the common case. */
+const toHive = {
+	recipient: 'alice',
+	toCoin: Coin.hbd.value,
+	toNetwork: Network.hiveMainnet.value,
+	minAmountOut: '8000'
+};
+
+/** Parse an instruction back into pairs, so assertions do not depend on order. */
+const pairs = (instruction: string) =>
+	Object.fromEntries(instruction.split('&').map((p) => p.split(/=(.*)/s).slice(0, 2)));
+
+describe('buildEvmSwapInstruction', () => {
+	it('uses asset_out, NOT the BTC route’s swap_asset_out', () => {
+		const r = buildEvmSwapInstruction(toHive);
+		expect(r.ok).toBe(true);
+		if (!r.ok) return;
+		expect(pairs(r.instruction)).toEqual({
+			swap_to: 'hive:alice',
+			asset_out: Coin.hbd.value,
+			min_amount_out: '8000',
+			destination_chain: 'HIVE'
+		});
+		expect(r.instruction).not.toContain('swap_asset_out');
+	});
+
+	it('is a plain query string, not ABI-encoded, and carries no percent-encoding', () => {
+		const r = buildEvmSwapInstruction(toHive);
+		expect(r.ok && r.instruction).toMatch(/^[\w:=&.-]+$/);
+		expect(r.ok && r.instruction).not.toContain('%');
+	});
+
+	/**
+	 * RP-8: routeDeposit runs a swap only with the depositor's floor, and
+	 * otherwise credits the deposit in its own asset. Sending without one would
+	 * silently turn a swap into a deposit.
+	 */
+	it('refuses without a usable min_amount_out, zero included', () => {
+		for (const minAmountOut of [undefined, '', '0', '00', 'abc', '1.5', '-1']) {
+			const r = buildEvmSwapInstruction({ ...toHive, minAmountOut });
+			expect(r.ok, String(minAmountOut)).toBe(false);
+			expect(!r.ok && r.error).toMatch(/quote is not ready/);
+		}
+	});
+
+	/**
+	 * MAGI is named, not left out. The router normalizes it to empty before
+	 * every swap path, so it runs exactly as an absent key does today — but
+	 * after the bridge update an Ethereum-paid swap with no destination_chain
+	 * is refunded rather than swapped.
+	 */
+	it('names MAGI explicitly when settling on Magi', () => {
+		const r = buildEvmSwapInstruction({
+			...toHive,
+			toCoin: Coin.hbd.value,
+			toNetwork: Network.magi.value
+		});
+		expect(r.ok).toBe(true);
+		if (!r.ok) return;
+		expect(pairs(r.instruction).destination_chain).toBe('MAGI');
+		expect(pairs(r.instruction).swap_to).toBe('hive:alice');
+	});
+
+	/** Every route names its chain: a missing key is the refund case. */
+	it('always carries a destination_chain', () => {
+		for (const toNetwork of [
+			Network.magi.value,
+			Network.hiveMainnet.value,
+			Network.ethMainnet.value
+		]) {
+			const r = buildEvmSwapInstruction({
+				...toHive,
+				toCoin: toNetwork === Network.ethMainnet.value ? Coin.usdc.value : Coin.hbd.value,
+				toNetwork,
+				recipient:
+					toNetwork === Network.ethMainnet.value
+						? '0x1111111111111111111111111111111111111111'
+						: 'alice'
+			});
+			expect(r.ok, toNetwork).toBe(true);
+			if (!r.ok) continue;
+			expect(pairs(r.instruction).destination_chain, toNetwork).toBeTruthy();
+		}
+	});
+
+	describe('an Ethereum payout', () => {
+		const toEth = {
+			recipient: '0x1111111111111111111111111111111111111111',
+			toCoin: Coin.usdc.value,
+			toNetwork: Network.ethMainnet.value,
+			minAmountOut: '3000000'
+		};
+
+		it('addresses the recipient as a DID and sets destination_chain ETH', () => {
+			const r = buildEvmSwapInstruction(toEth);
+			expect(r.ok).toBe(true);
+			if (!r.ok) return;
+			expect(pairs(r.instruction)).toEqual({
+				swap_to: `did:pkh:eip155:1:${toEth.recipient}`,
+				asset_out: Coin.usdc.value,
+				min_amount_out: '3000000',
+				destination_chain: 'ETH'
+			});
+		});
+
+		it('never carries payout_gas_limit: ETH to ETH on Ethereum is not a swap', () => {
+			// The field exists on the BTC route because BTC to ETH is a real pair.
+			// Here the input already IS ETH on Ethereum, so the only pair that
+			// could want it is refused outright.
+			const r = buildEvmSwapInstruction({ ...toEth, toCoin: Coin.eth.value });
+			expect(r.ok).toBe(false);
+		});
+
+		it('refuses a recipient that is not an Ethereum address, and the zero address', () => {
+			for (const recipient of ['alice', 'hive:alice', '0xnope', '0x' + '0'.repeat(40)]) {
+				const r = buildEvmSwapInstruction({ ...toEth, recipient });
+				expect(r.ok, recipient).toBe(false);
+			}
+		});
+
+		it('refuses ETH to ETH, which is not a swap', () => {
+			const r = buildEvmSwapInstruction({ ...toEth, toCoin: Coin.eth.value });
+			expect(r.ok).toBe(false);
+			expect(!r.ok && r.error).toMatch(/other than ETH on Ethereum/);
+		});
+	});
+
+	it('refuses a Bitcoin payout: an Ethereum sender has no BTC return address', () => {
+		const r = buildEvmSwapInstruction({
+			...toHive,
+			toCoin: Coin.btc.value,
+			toNetwork: Network.btcMainnet.value
+		});
+		expect(r.ok).toBe(false);
+		expect(!r.ok && r.error).toMatch(/Magi, Hive or Ethereum/);
+	});
+
+	/**
+	 * A5: a swap_to that is not a Magi identity is IGNORED by the contract and
+	 * the deposit stays with the depositor — the calldata is depositor-signed
+	 * and final, so it cannot refuse the map. It has to be right before signing.
+	 */
+	it('refuses a receiver the contract would ignore', () => {
+		for (const recipient of ['', '   ', 'not a name!', 'UPPER', 'a']) {
+			expect(buildEvmSwapInstruction({ ...toHive, recipient }).ok, recipient).toBe(false);
+		}
+	});
+
+	it('requires a Hive account for a Hive payout', () => {
+		const r = buildEvmSwapInstruction({
+			...toHive,
+			recipient: '0x1111111111111111111111111111111111111111'
+		});
+		expect(r.ok).toBe(false);
+		expect(!r.ok && r.error).toMatch(/Hive account/);
+	});
+
+	it('strips a leading @ and an existing eip155 DID prefix', () => {
+		expect(buildEvmSwapInstruction({ ...toHive, recipient: '@alice' }).ok).toBe(true);
+		const r = buildEvmSwapInstruction({
+			recipient: 'did:pkh:eip155:1:0x1111111111111111111111111111111111111111',
+			toCoin: Coin.usdc.value,
+			toNetwork: Network.ethMainnet.value,
+			minAmountOut: '3000000'
+		});
+		expect(r.ok && pairs(r.instruction).swap_to).toBe(
+			'did:pkh:eip155:1:0x1111111111111111111111111111111111111111'
+		);
+	});
+});
+
+describe('meetsEthDepositMinimum (the bridge never acts on less: DUST-1)', () => {
+	it('0.001 ETH and above may be sent; less, empty or junk may not', async () => {
+		const { meetsEthDepositMinimum, ETH_DEPOSIT_MINIMUM_TEXT } = await import('./evmSwapDeposit');
+		expect(ETH_DEPOSIT_MINIMUM_TEXT).toBe('0.001 ETH');
+		for (const ok of ['0.001', '0.0010', '0.5', '2']) expect(meetsEthDepositMinimum(ok)).toBe(true);
+		for (const no of ['0.000999999', '0.0005', '0', '', 'abc'])
+			expect(meetsEthDepositMinimum(no)).toBe(false);
+	});
+});

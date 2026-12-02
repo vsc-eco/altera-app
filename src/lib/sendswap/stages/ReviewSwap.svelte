@@ -29,6 +29,15 @@
 	} from '$lib/magiTransactions/bitcoin/swapDeposit';
 	import { isVscTestnet } from '$lib/../client';
 	import {
+		buildEvmSwapInstruction,
+		ETH_DEPOSIT_MINIMUM_TEXT,
+		meetsEthDepositMinimum
+	} from '$lib/magiTransactions/eth/evmSwapDeposit';
+	import {
+		fetchActiveVaultAddress,
+		sendBridgeDepositFromWallet
+	} from '$lib/magiTransactions/eth/bridgeDeposit';
+	import {
 		ALTERA_FEE_BPS,
 		ALTERA_FEE_USD_THRESHOLD,
 		getAlteraFeePct
@@ -154,6 +163,69 @@
 			fromCoin.value === Coin.btc.value &&
 			toCoin.value !== Coin.btc.value
 	);
+	/**
+	 * A swap paid with ETH that is still on Ethereum. Like the BTC-wallet case
+	 * there is no Magi transaction to sign — the swap rides in the calldata of
+	 * an L1 transfer to the bridge vault — so send() has no route for it and
+	 * confirming does that transfer here instead.
+	 *
+	 * Native ETH only: an ERC-20 Transfer event carries no depositor-signed
+	 * intent, so the bridge reads none for USDC.
+	 */
+	const payWithEthWallet = $derived(
+		txState.kind === 'swap' &&
+			auth.value?.provider === 'reown' &&
+			!!auth.value.did?.startsWith('did:pkh:eip155:') &&
+			txState.from?.network.value === Network.ethMainnet.value &&
+			fromCoin.value === Coin.eth.value
+	);
+
+	/** The instruction this swap would send, or why it cannot be built. */
+	const ethSwapInstruction = $derived(
+		payWithEthWallet && txState.to
+			? buildEvmSwapInstruction({
+					recipient: txState.toUsername,
+					toCoin: txState.to.coin.value,
+					toNetwork: txState.to.network.value,
+					minAmountOut: asSwap?.minAmountOut
+				})
+			: null
+	);
+	const ethSwapBlocked = $derived(
+		ethSwapInstruction && !ethSwapInstruction.ok
+			? ethSwapInstruction.error
+			: payWithEthWallet && !meetsEthDepositMinimum(txState.fromAmount || '0')
+				? `A swap paid from Ethereum needs at least ${ETH_DEPOSIT_MINIMUM_TEXT}: the bridge does not act on less, so it would be neither swapped nor sent back.`
+				: undefined
+	);
+
+	let ethSending = $state(false);
+	let ethSendError = $state<string | null>(null);
+	let ethSentHash = $state<string | null>(null);
+
+	async function sendEthSwap() {
+		if (!ethSwapInstruction?.ok || ethSending) return;
+		ethSending = true;
+		ethSendError = null;
+		try {
+			const did = auth.value?.did;
+			if (!did) throw new Error('Connect your Ethereum wallet first.');
+			const vault = await fetchActiveVaultAddress(did);
+			if (!vault)
+				throw new Error('The bridge vault could not be read just now. Try again in a moment.');
+			ethSentHash = await sendBridgeDepositFromWallet(
+				new CoinAmount(txState.fromAmount || '0', fromCoin),
+				vault,
+				auth.value?.address ?? '',
+				{ instruction: ethSwapInstruction.instruction }
+			);
+		} catch (err) {
+			ethSendError = err instanceof Error ? err.message : String(err);
+		} finally {
+			ethSending = false;
+		}
+	}
+
 	let btcDepositOpen = $state(false);
 
 	/**
@@ -214,6 +286,12 @@
 		if (!isActive) btcDepositOpen = false;
 	});
 	function onConfirm() {
+		if (payWithEthWallet) {
+			// Backstop for the disabled button: this route signs outside send().
+			if (ethSwapBlocked) return;
+			void sendEthSwap();
+			return;
+		}
 		if (payWithBtcWallet) {
 			// Backstop for the disabled button, the same belt-and-braces
 			// QuickSwap.requestSwap keeps: this route broadcasts outside send().
@@ -779,6 +857,28 @@
 		</p>
 	{/if}
 
+	{#if payWithEthWallet && !ethSwapBlocked}
+		<p class="dest-hint sm-caption">
+			If the price moves past your minimum before the swap runs, the ETH is sent back to your
+			wallet on Ethereum, less network fees.
+		</p>
+	{/if}
+
+	{#if ethSwapBlocked}
+		<p class="fee-guard-warning">{ethSwapBlocked}</p>
+	{/if}
+
+	{#if ethSendError}
+		<p class="fee-guard-warning">{ethSendError}</p>
+	{/if}
+
+	{#if ethSentHash}
+		<p class="dest-hint sm-caption">
+			Sent on Ethereum. The bridge credits it and runs the swap once the transfer has its
+			confirmations and a header proof.
+		</p>
+	{/if}
+
 	{#if btcWalletNeedsQuote}
 		<p class="fee-guard-warning">
 			Prices have not loaded yet, so this swap would have no price protection. Wait a moment, then
@@ -808,7 +908,13 @@
 				onclick={onConfirm}
 				theme="accent"
 				styleType="invert"
-				disabled={waiting || feeGuardTripped || btcWalletNeedsQuote || !btcRefundCheck.ok}
+				disabled={waiting ||
+					feeGuardTripped ||
+					btcWalletNeedsQuote ||
+					!btcRefundCheck.ok ||
+					ethSending ||
+					!!ethSwapBlocked ||
+					!!ethSentHash}
 			>
 				{waiting ? 'Waiting…' : confirmLabel}
 			</PillButton>

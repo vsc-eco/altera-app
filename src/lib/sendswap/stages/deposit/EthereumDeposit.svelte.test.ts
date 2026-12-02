@@ -125,9 +125,33 @@ describe('EthereumDeposit per login', () => {
 		render(EthereumDeposit);
 		await waitFor(() => expect(screen.getByText(/Sent from your connected wallet/)).toBeTruthy());
 		expect(screen.queryByRole('button', { name: /with MetaMask/ })).toBeNull();
-		// this login gets the vault address to copy: warned, and the copy box names the network
 		expect(screen.getByRole('note').textContent).toMatch(/Ethereum Mainnet only\./);
-		expect(screen.getByText('Bridge vault address (Ethereum Mainnet)')).toBeTruthy();
+		// EXPLICIT-1: no raw vault address to copy (a send without instructions is
+		// refunded), and the exchange / copy warnings are shown
+		expect(screen.queryByText(/Bridge vault address/)).toBeNull();
+		expect(screen.getByText(/Don't send from an exchange/)).toBeTruthy();
+		expect(screen.getByText(/never by copying an address/)).toBeTruthy();
+	});
+
+	it("Ethereum-wallet login: the deposit names the login's own account (EXPLICIT-1)", async () => {
+		const addr = '0x6266b79f55A3F0873e6d92FE76D33233ffCcbAeC';
+		const did = `did:pkh:eip155:1:${addr}`;
+		loginAs({ did, address: addr, provider: 'reown' });
+		render(EthereumDeposit);
+		const btn = await screen.findByRole('button', { name: /Deposit ETH/ });
+		const input = document.querySelector('input[inputmode=decimal]') as HTMLInputElement;
+		input.focus();
+		await fireEvent.input(input, { target: { value: '0.005' } });
+		await fireEvent.change(input, { target: { value: '0.005' } });
+		await fireEvent.blur(input);
+		await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
+		await fireEvent.click(btn);
+		await waitFor(() => expect(sendBridgeDepositFromWallet).toHaveBeenCalledTimes(1));
+		const [amount, vault, expected, route] = vi.mocked(sendBridgeDepositFromWallet).mock.calls[0];
+		expect(amount.amount).toBe(5_000_000_000_000_000);
+		expect(vault).toBe('0x88161a75f8519d0d333c83012df78ada5fff796a');
+		expect(expected).toBe(addr);
+		expect(route).toEqual({ creditTo: did, depositContract: DC });
 	});
 
 	it('Bitcoin-wallet login: no browser-wallet deposit at all', async () => {

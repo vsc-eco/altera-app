@@ -118,6 +118,84 @@ export function btcPayoutCanReturnTo(raw: string | undefined): boolean {
 }
 
 /**
+ * Whether the signed-in login already supplies a Bitcoin address the contract
+ * can refund to.
+ *
+ * A `hive:` account or an 0x address is not one: the sender-refunds branch
+ * drops it (btcAddressNetwork rejects both), so the instruction carries no
+ * `refund_to` at all. That is harmless while the bot proves the sender, which
+ * is the primary path — but when the proof races the map or cannot be made,
+ * the BTC is HELD for a manual release (RefundNone, btc-mapping refund.go)
+ * instead of going home by itself. Such a login can name a fallback by hand.
+ */
+export function loginHasBtcRefundAddress(loginRefundTo: string | undefined): boolean {
+	return !!btcAddressNetwork(loginRefundTo);
+}
+
+export type BtcRefundAddressCheck = { ok: true } | { ok: false; reason: string };
+
+/**
+ * Check a Bitcoin refund address the user typed, for the field that offers one
+ * to a login that has none.
+ *
+ * Empty is `ok`: the address is OPTIONAL. Left blank the instruction carries no
+ * `refund_to` and behaves exactly as it does today, so the field can never make
+ * a swap worse than not having it.
+ *
+ * Typing one is safe in the ordinary case because the PROVEN sender always
+ * wins: btc-mapping `mapping.go` (SENDER-REFUND-1) sets the refund target from
+ * the proven sending address first and only falls back to the instruction's
+ * `refund_to`. A mistyped-but-valid address can therefore only matter in the
+ * branch that today means "held for a manual release" — which is the branch
+ * this field exists to fix.
+ *
+ * The Ethereum rule is not cosmetic. For a payout that settles asynchronously
+ * (anything but Magi or Hive — `settlesSynchronously`) the contract needs the
+ * return address to have a Magi identity, which the node derives for P2PKH,
+ * P2SH and P2WPKH only. Given a Taproot or P2WSH `refund_to` it declares the
+ * swap unusable and sends the BTC straight back instead of swapping, so a
+ * Taproot address here would silently turn the swap into a refund. Refused
+ * with the reason rather than accepted, since clearing the field is strictly
+ * better than that outcome.
+ */
+export function checkBtcRefundAddress(args: {
+	address: string | undefined;
+	/** The network the swap OUTPUT settles on (txState.to.network.value). */
+	toNetwork: string;
+	testnet: boolean;
+}): BtcRefundAddressCheck {
+	const addr = (args.address ?? '').trim();
+	if (!addr) return { ok: true };
+
+	const net = btcAddressNetwork(addr);
+	if (!net) {
+		return {
+			ok: false,
+			reason: args.testnet
+				? 'That is not a Bitcoin testnet address.'
+				: 'That is not a Bitcoin address. It starts with 1, 3 or bc1.'
+		};
+	}
+	const want = args.testnet ? 'testnet' : 'mainnet';
+	if (net !== want) {
+		return {
+			ok: false,
+			reason: `That address is for Bitcoin ${net}, but this swap is on ${want}.`
+		};
+	}
+	// Mirrors the builder's own refusal, so the user reads it while typing
+	// rather than on the dead deposit step.
+	if (args.toNetwork === Network.ethMainnet.value && !btcPayoutCanReturnTo(addr)) {
+		return {
+			ok: false,
+			reason:
+				'A payout on Ethereum can only come back to an address starting with 1, 3 or bc1q — not a bc1p (Taproot) one.'
+		};
+	}
+	return { ok: true };
+}
+
+/**
  * Whether `min_amount_out` is one the mapping-bot instruction will take: a
  * positive integer in the output asset's smallest units.
  *

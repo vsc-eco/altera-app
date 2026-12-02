@@ -1,8 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
 	buildBtcSwapInstruction,
+	checkBtcRefundAddress,
 	hasBtcSwapMinAmountOut,
 	btcAddressNetwork,
+	loginHasBtcRefundAddress,
 	requestBtcSwapDepositAddress,
 	hiveAccountExists
 } from './swapDeposit';
@@ -491,5 +493,129 @@ describe('hasBtcSwapMinAmountOut', () => {
 			}
 			expect(buildBtcSwapInstruction({ ...base, ...branch, minAmountOut: '7900' }).ok).toBe(true);
 		}
+	});
+});
+
+/**
+ * The optional Bitcoin fallback refund address, offered to a login that has
+ * none of its own.
+ *
+ * Why it is safe to offer at all: in btc-mapping `mapping.go`
+ * (SENDER-REFUND-1) the PROVEN sender wins — `case sender != "":` overwrites
+ * the refund target before the instruction's `refund_to` is ever consulted,
+ * and a `hive:` value is downgraded (RefundMagi -> RefundNone). So a wrong
+ * address here cannot redirect a refund in the ordinary case; it only decides
+ * the branch that today means "held for a manual release".
+ */
+describe('the optional Bitcoin refund address', () => {
+	const TAPROOT = 'bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297';
+	const base = { toNetwork: Network.magi.value, testnet: false };
+
+	describe('loginHasBtcRefundAddress', () => {
+		it('is true only for a Bitcoin address', () => {
+			expect(loginHasBtcRefundAddress(BTC_ADDR)).toBe(true);
+		});
+
+		/** The two cases the field exists for: both are dropped by the builder. */
+		it('is false for a hive: account and an 0x address', () => {
+			for (const v of ['hive:alice', '0x1111111111111111111111111111111111111111', undefined, '']) {
+				expect(loginHasBtcRefundAddress(v), String(v)).toBe(false);
+			}
+		});
+	});
+
+	describe('checkBtcRefundAddress', () => {
+		/** Blank is the "no fallback" state, which is exactly today's behaviour,
+		 *  so it must never read as an error. */
+		it('accepts an empty address: the field is optional', () => {
+			for (const address of [undefined, '', '   ']) {
+				expect(checkBtcRefundAddress({ ...base, address }).ok, String(address)).toBe(true);
+			}
+		});
+
+		it('accepts a Bitcoin address for the active network', () => {
+			expect(checkBtcRefundAddress({ ...base, address: BTC_ADDR }).ok).toBe(true);
+			expect(
+				checkBtcRefundAddress({
+					...base,
+					address: 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx',
+					testnet: true
+				}).ok
+			).toBe(true);
+		});
+
+		it('refuses a Hive name and an Ethereum address', () => {
+			for (const address of ['alice', 'hive:alice', '0x1111111111111111111111111111111111111111']) {
+				const r = checkBtcRefundAddress({ ...base, address });
+				expect(r.ok, address).toBe(false);
+				expect(!r.ok && r.reason).toMatch(/not a Bitcoin address/);
+			}
+		});
+
+		it('refuses the other network, and names which one it got', () => {
+			const r = checkBtcRefundAddress({ ...base, address: BTC_ADDR, testnet: true });
+			expect(r.ok).toBe(false);
+			expect(!r.ok && r.reason).toMatch(/mainnet.*testnet|testnet/);
+		});
+
+		/**
+		 * Taproot is a fine BTC *payout* destination, so this is specifically
+		 * about the return path. For a payout that settles asynchronously the
+		 * contract needs the return address to have a Magi identity, which the
+		 * node derives for P2PKH/P2SH/P2WPKH only; given a Taproot `refund_to`
+		 * it declares the swap unusable and refunds instead of swapping. Refused
+		 * here so the swap does not silently become a refund.
+		 */
+		it('refuses Taproot for an Ethereum payout, and accepts it otherwise', () => {
+			const eth = checkBtcRefundAddress({
+				address: TAPROOT,
+				toNetwork: Network.ethMainnet.value,
+				testnet: false
+			});
+			expect(eth.ok).toBe(false);
+			expect(!eth.ok && eth.reason).toMatch(/1, 3 or bc1q/);
+
+			// Magi and Hive settle inside the swap call (settlesSynchronously), so
+			// the return path is never taken and any address type is fine.
+			for (const toNetwork of [Network.magi.value, Network.hiveMainnet.value]) {
+				expect(checkBtcRefundAddress({ address: TAPROOT, toNetwork, testnet: false }).ok).toBe(
+					true
+				);
+			}
+		});
+
+		/** The check and the builder must agree: the builder is what actually
+		 *  refuses, and a check that passed what it rejects would strand the user
+		 *  on the deposit step. */
+		it('agrees with the builder on a Taproot fallback for Ethereum', () => {
+			const built = buildBtcSwapInstruction({
+				recipient: '0x1111111111111111111111111111111111111111',
+				toCoin: Coin.usdc.value,
+				toNetwork: Network.ethMainnet.value,
+				refundTo: TAPROOT,
+				minAmountOut: '7900',
+				senderRefunds: true,
+				testnet: false
+			});
+			expect(built.ok).toBe(false);
+			expect(!built.ok && built.error).toMatch(/1, 3 or bc1q/);
+		});
+	});
+
+	/** A typed fallback reaches the instruction, which is the whole point: with
+	 *  it the contract sends a failed swap home by itself instead of holding it. */
+	it('a typed address becomes refund_to for a login that has none', () => {
+		const built = buildBtcSwapInstruction({
+			recipient: 'innopay',
+			toCoin: Coin.hbd.value,
+			toNetwork: Network.hiveMainnet.value,
+			refundTo: BTC_ADDR,
+			minAmountOut: '7900',
+			senderRefunds: true,
+			testnet: false
+		});
+		expect(built.ok).toBe(true);
+		if (!built.ok) return;
+		expect(built.instruction).toContain(`refund_to=${BTC_ADDR}`);
 	});
 });

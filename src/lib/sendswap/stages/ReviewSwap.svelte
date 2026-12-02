@@ -13,6 +13,7 @@
 	import Dialog from '$lib/zag/Dialog.svelte';
 	import TxStatus from '../components/shared/TxStatus.svelte';
 	import BtcSwapDeposit from '../components/BtcSwapDeposit.svelte';
+	import BtcRefundAddressField from '../components/BtcRefundAddressField.svelte';
 	import { getHiveAssetName, getHbdAssetName } from '../../../client';
 	import { swapFeeExceedsGuard } from '$lib/pools/swapCalc';
 	import { numberFormatLanguage } from '$lib/constants';
@@ -21,7 +22,12 @@
 		estimateBtcUnmapFee,
 		type BtcFeeEstimate
 	} from '$lib/magiTransactions/bitcoin/btcFeeEstimate';
-	import { hasBtcSwapMinAmountOut } from '$lib/magiTransactions/bitcoin/swapDeposit';
+	import {
+		checkBtcRefundAddress,
+		hasBtcSwapMinAmountOut,
+		loginHasBtcRefundAddress
+	} from '$lib/magiTransactions/bitcoin/swapDeposit';
+	import { isVscTestnet } from '$lib/../client';
 	import {
 		ALTERA_FEE_BPS,
 		ALTERA_FEE_USD_THRESHOLD,
@@ -168,6 +174,41 @@
 		payWithBtcWallet && !hasBtcSwapMinAmountOut(asSwap?.minAmountOut)
 	);
 
+	/**
+	 * The login's own refund target: a Bitcoin wallet login's address, or a Hive
+	 * login's `hive:` account. Only the first is one the contract can pay BTC
+	 * back to — a `hive:` value is dropped by the instruction builder, and the
+	 * contract downgrades it to "held" (RefundMagi -> RefundNone).
+	 */
+	const loginRefundTo = $derived(
+		auth.value?.provider === 'aioha' && auth.value.username
+			? `hive:${auth.value.username}`
+			: auth.value?.address
+	);
+	/**
+	 * An optional Bitcoin fallback for a login that has none. The PROVEN sender
+	 * outranks it in the contract, so it only decides what happens when the
+	 * sender cannot be proven — today, a hold waiting for a manual release.
+	 */
+	let btcRefundAddress = $state('');
+	const showBtcRefundField = $derived(
+		payWithBtcWallet && !loginHasBtcRefundAddress(loginRefundTo)
+	);
+	const btcRefundCheck = $derived(
+		checkBtcRefundAddress({
+			address: btcRefundAddress,
+			toNetwork: txState.to?.network.value ?? '',
+			testnet: isVscTestnet()
+		})
+	);
+	/** What the instruction carries: the login's Bitcoin address when it has
+	 *  one, else what was typed. Blank stays blank, which is today's behaviour. */
+	const btcRefundTo = $derived(
+		loginHasBtcRefundAddress(loginRefundTo)
+			? loginRefundTo
+			: btcRefundAddress.trim() || loginRefundTo
+	);
+
 	// Start from the review every time the stage opens.
 	$effect(() => {
 		if (!isActive) btcDepositOpen = false;
@@ -177,6 +218,10 @@
 			// Backstop for the disabled button, the same belt-and-braces
 			// QuickSwap.requestSwap keeps: this route broadcasts outside send().
 			if (btcWalletNeedsQuote) return;
+			// A refund address that cannot be used is refused rather than
+			// dropped: the builder would leave it out of the instruction and the
+			// user would believe they had a fallback they do not have.
+			if (!btcRefundCheck.ok) return;
 			btcDepositOpen = true;
 		} else {
 			next?.();
@@ -741,6 +786,14 @@
 		</p>
 	{/if}
 
+	{#if showBtcRefundField}
+		<BtcRefundAddressField
+			bind:value={btcRefundAddress}
+			error={btcRefundCheck.ok ? null : btcRefundCheck.reason}
+			testnet={isVscTestnet()}
+		/>
+	{/if}
+
 	{#if popup}
 		<div class="popup-buttons">
 			<PillButton
@@ -755,7 +808,7 @@
 				onclick={onConfirm}
 				theme="accent"
 				styleType="invert"
-				disabled={waiting || feeGuardTripped || btcWalletNeedsQuote}
+				disabled={waiting || feeGuardTripped || btcWalletNeedsQuote || !btcRefundCheck.ok}
 			>
 				{waiting ? 'Waiting…' : confirmLabel}
 			</PillButton>
@@ -772,9 +825,7 @@
 			toNetwork={txState.to.network}
 			fallbackAddress={auth.value?.address}
 			walletCanSend={btcWalletLogin}
-			refundTo={auth.value?.provider === 'aioha' && auth.value.username
-				? `hive:${auth.value.username}`
-				: auth.value?.address}
+			refundTo={btcRefundTo}
 			minAmountOut={asSwap?.minAmountOut}
 			callerDid={auth.value?.did}
 			onback={() => (btcDepositOpen = false)}

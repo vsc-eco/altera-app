@@ -6,7 +6,6 @@
 	import { evmMinDeposit } from '$lib/stores/currentBalance';
 	import { Coin } from '$lib/sendswap/utils/sendOptions';
 	import { CoinAmount } from '$lib/currency/CoinAmount';
-	import Clipboard from '$lib/zag/Clipboard.svelte';
 	import PillButton from '$lib/PillButton.svelte';
 	import AmountInput from '$lib/currency/AmountInput.svelte';
 	import { Network } from '$lib/sendswap/utils/sendOptions';
@@ -25,7 +24,6 @@
 	import { onMount } from 'svelte';
 	import { withSideWallet } from '$lib/auth/sideWallet';
 	import EthNetworkNotice from '$lib/sendswap/components/EthNetworkNotice.svelte';
-	import { ETH_NETWORK } from '$lib/sendswap/utils/ethNetworkCopy';
 
 	const txState = useDepositState();
 	const auth = $derived(getAuth()());
@@ -115,10 +113,16 @@
 		sendError = null;
 		sentHash = null;
 		try {
+			// EXPLICIT-1: name the login's own account; a deposit that names none
+			// is sent back on Ethereum by the bridge, never credited.
 			sentHash = await sendBridgeDepositFromWallet(
 				coinAmount,
 				vaultAddress,
-				auth.value?.address ?? ''
+				auth.value?.address ?? '',
+				{
+					creditTo: auth.value?.did ?? '',
+					depositContract: depositContract ?? undefined
+				}
 			);
 			coinAmount = new CoinAmount(0, asset);
 		} catch (err) {
@@ -202,7 +206,6 @@
 				</p>
 			{/if}
 		</div>
-		<Clipboard value={vaultAddress} label="Bridge vault address ({ETH_NETWORK})" disabled={false} />
 	{:else if isBtcWallet}
 		<p class="hint">
 			You are logged in with a Bitcoin wallet. To deposit ETH or USDC, log in with Hive or with the
@@ -273,6 +276,19 @@
 	{/if}
 	{#if vaultAddress}
 		<p class="hint">{depositHint}</p>
+		<!-- EXPLICIT-1: the bridge credits only a deposit that names its account,
+		     and sends anything else back on Ethereum; no raw address is shown to
+		     copy (THORChain's apps never show one either). -->
+		<ul class="hint deposit-warnings">
+			<li>
+				Don't send from an exchange: it cannot attach what the bridge needs, so the deposit is
+				refunded to the exchange's address and only their support can return it to you.
+			</li>
+			<li>
+				Deposit with the button above, never by copying an address: a send without it is refunded,
+				not credited, and the bridge's address changes over time.
+			</li>
+		</ul>
 	{/if}
 </div>
 

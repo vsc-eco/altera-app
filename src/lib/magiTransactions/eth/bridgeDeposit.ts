@@ -1,12 +1,13 @@
 /**
  * Deposits from Ethereum into the Magi EVM bridge.
  *
- * The bridge credits a plain ETH or ERC-20 transfer to the active vault to the
- * SENDER's Magi account (did:pkh:eip155), and a plain ETH transfer may carry
- * UTF-8 calldata "deposit_to=<Magi account>" to credit someone else
- * (evm-mapping-contract handlers.go parseCalldataInstructions). So:
- *  - logged in with an Ethereum wallet: a plain transfer from that wallet, sent
- *    here through wagmi, lands on the same account;
+ * Every deposit names what it is for (EXPLICIT-1, the THORChain memo rule): the
+ * bridge credits or swaps a deposit only on its depositor's own signed
+ * instructions and sends anything else back on Ethereum. ETH carries them as
+ * UTF-8 calldata to the vault ("deposit_to=<Magi account>", or a swap); a token
+ * goes through MagiDeposit.depositToken, which names the account. So:
+ *  - logged in with an Ethereum wallet: sent here through wagmi, naming the
+ *    login's own account (sendBridgeDepositFromWallet);
  *  - any login (Hive included): ETH or USDC through the MagiDeposit contract,
  *    whose call names the account to credit (sendMagiDepositFromBrowserWallet);
  *    The page lists the wallets installed in the browser (EIP-6963) and asks the
@@ -20,19 +21,9 @@ import {
 	readContract,
 	sendTransaction,
 	switchChain,
-	waitForTransactionReceipt,
-	writeContract
+	waitForTransactionReceipt
 } from '@wagmi/core';
-import {
-	encodeFunctionData,
-	erc20Abi,
-	formatEther,
-	formatUnits,
-	getAddress,
-	isAddress,
-	toHex,
-	type Hex
-} from 'viem';
+import { erc20Abi, formatEther, formatUnits, getAddress, isAddress, toHex, type Hex } from 'viem';
 import { SimulateContractCallsStore } from '$houdini';
 import { queryOnce } from '$lib/queryOnce';
 import { initModal, wagmiConfig } from '$lib/auth/reown';
@@ -40,6 +31,7 @@ import { CoinAmount } from '$lib/currency/CoinAmount';
 import { toChainUnits } from '$lib/currency/chainAmount';
 import { Coin } from '$lib/sendswap/utils/sendOptions';
 import { ETH_CHAIN_ID, EVM_BRIDGE_CONTRACT_ID, USDC_TOKEN_ADDRESS } from '$lib/constants';
+import { DEPOSIT_TOKEN_GAS_BEFORE_APPROVE, depositTiming, magiDepositTxs } from './magiDeposit';
 
 /**
  * The address deposits go to: the bridge's active vault generation, read with
@@ -121,23 +113,47 @@ export async function fetchDepositContractAddress(callerDid: string): Promise<st
 }
 
 /**
- * Send ETH or USDC from the connected Ethereum wallet to the vault, credited to
- * that wallet's own Magi account. Returns the Ethereum transaction hash once it
- * is mined (the bridge credits it after finality and a header proof).
+ * What a deposit from the Ethereum-wallet login carries. The bridge credits or
+ * swaps a deposit ONLY on its depositor's own signed instructions (EXPLICIT-1,
+ * THORChain's memo rule); a deposit with none is sent back on Ethereum, never
+ * credited, so nothing is ever sent here without one:
+ *  - `creditTo`: the Magi account to credit (the login's own did:pkh).
+ *    ETH: the transfer to the vault carries "deposit_to=<account>" as calldata.
+ *    USDC: MagiDeposit.depositToken(USDC, amount, <account>), after an approve
+ *    when the allowance is short (a plain ERC-20 transfer cannot carry one).
+ *    `depositContract` is the active MagiDeposit (read here when absent).
+ *  - `instruction`: a swap paid with ETH (evmSwapDeposit.ts), as calldata.
+ * Both work on the bridge as it is today and after its EXPLICIT-1 update.
+ */
+export type WalletDepositRoute =
+	| { creditTo: string; depositContract?: string }
+	| { instruction: string };
+
+/** A Magi account a deposit may name: a Hive account or an Ethereum did:pkh.
+ *  Nothing else, so the calldata can never carry a second instruction. */
+export function isCreditableAccount(account: string): boolean {
+	return (
+		/^hive:[a-z][a-z0-9.-]{2,15}$/.test(account) ||
+		/^did:pkh:eip155:[0-9]+:0x[0-9a-fA-F]{40}$/.test(account)
+	);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Send ETH or USDC from the connected Ethereum wallet into the bridge, credited
+ * to the account `route` names or swapped by its instruction. Returns the hash
+ * of the transaction that carries the deposit once it is mined (the bridge acts
+ * on it after finality and a header proof).
  */
 export async function sendBridgeDepositFromWallet(
 	amount: CoinAmount<Coin>,
 	vaultAddress: string,
-	/** The address the user is logged in with: the deposit is credited to the
-	 *  sender, so a wallet switched to another account must not send. */
+	/** The address the user is logged in with: a refund of anything that does
+	 *  not go through goes back to the sending address, so a wallet switched to
+	 *  another account must not send. */
 	expectedAddress: string,
-	/**
-	 * Routing intent as UTF-8 calldata, for a swap paid with ETH
-	 * (evmSwapDeposit.ts). ETH only: an ERC-20 Transfer carries no
-	 * depositor-signed intent, so the bridge never reads it and the deposit
-	 * would settle to the sender while the user was told it swapped.
-	 */
-	instruction?: string
+	route: WalletDepositRoute
 ): Promise<Hex> {
 	initModal();
 	const config = wagmiConfig;
@@ -147,27 +163,26 @@ export async function sendBridgeDepositFromWallet(
 	if (account.address.toLowerCase() !== expectedAddress.toLowerCase()) {
 		throw new Error(
 			`Your wallet is on ${account.address}, not ${expectedAddress} that you are logged in with. ` +
-				'Switch back to that account: a deposit is credited to the address that sends it.'
+				'Switch back to that account: anything that cannot be credited is refunded to the address that sent it.'
 		);
 	}
-	if (account.chainId !== ETH_CHAIN_ID) await switchChain(config, { chainId: ETH_CHAIN_ID });
-	const vault = getAddress(vaultAddress);
-	const value = BigInt(toChainUnits(amount));
 	const isEth = amount.coin.value === Coin.eth.value;
 	if (!isEth && amount.coin.value !== Coin.usdc.value)
 		throw new Error(`${amount.coin.label} cannot be deposited through the EVM bridge`);
-	if (instruction && !isEth)
-		throw new Error(
-			`A swap cannot be paid with ${amount.coin.label} from Ethereum: only a plain ETH ` +
-				'transfer carries routing intent the bridge reads. Deposit it first, then swap on Magi.'
-		);
-	// The bridge reads this as the raw tx data field, so it goes on the wire as
-	// the hex of its UTF-8 bytes — not as an ABI-encoded call.
-	const instructionData: Hex | undefined = instruction ? toHex(instruction) : undefined;
+	const instruction = 'instruction' in route ? route.instruction.trim() : undefined;
+	const creditTo = 'creditTo' in route ? route.creditTo.trim() : '';
+	if (instruction === undefined && !isCreditableAccount(creditTo))
+		throw new Error('The deposit does not name a Magi account to credit, so nothing was sent.');
+	if (instruction !== undefined && !instruction)
+		throw new Error('The swap has no instructions, so nothing was sent.');
+	if (instruction !== undefined && !isEth)
+		throw new Error(`A swap from Ethereum can be paid with ETH only, not ${amount.coin.label}.`);
+	if (account.chainId !== ETH_CHAIN_ID) await switchChain(config, { chainId: ETH_CHAIN_ID });
+	const vault = getAddress(vaultAddress);
+	const value = BigInt(toChainUnits(amount));
 	// The same checks as the browser-wallet deposit (magiDeposit.ts): the wallet
-	// must hold the amount and the ETH for the gas, and the transfer must
-	// simulate, before anything is signed. A transfer the wallet cannot cover
-	// can only be priced with a fallback gas limit (owner 11-20: "$11 ... $79").
+	// must hold the amount and the ETH for the gas, and every transaction must
+	// simulate, before anything is signed (owner 11-20: "$11 ... $79").
 	const from = account.address;
 	const usdc = getAddress(USDC_TOKEN_ADDRESS);
 	const ethHeld = (await getBalance(config, { address: from, chainId: ETH_CHAIN_ID })).value;
@@ -186,49 +201,97 @@ export async function sendBridgeDepositFromWallet(
 			`The wallet holds ${formatUnits(held, d)} ${amount.coin.label}, less than the ${formatUnits(value, d)} ${amount.coin.label} to deposit, so nothing was sent.`
 		);
 	}
-	let gas: bigint;
-	try {
-		gas = await estimateGas(config, {
-			account: from,
-			to: isEth ? vault : usdc,
-			value: isEth ? value : 0n,
-			data: isEth
-				? instructionData
-				: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [vault, value] }),
-			chainId: ETH_CHAIN_ID
-		});
-	} catch (err) {
+	const failed = (err: unknown) => {
 		const m = (err as { shortMessage?: string; message?: string })?.shortMessage ?? String(err);
-		throw new Error(`The deposit would fail on Ethereum (${m}), so nothing was sent.`);
-	}
+		return new Error(`The deposit would fail on Ethereum (${m}), so nothing was sent.`);
+	};
 	const gasPrice = await getGasPrice(config, { chainId: ETH_CHAIN_ID });
-	const needEth = (gas * gasPrice * 12n) / 10n + (isEth ? value : 0n);
-	if (ethHeld < needEth)
-		throw new Error(
-			`The wallet holds ${formatEther(ethHeld)} ETH; ${isEth ? 'the deposit plus its gas' : 'the gas'} needs about ${formatEther(needEth)} ETH, so nothing was sent.`
-		);
-	let hash: Hex;
-	if (amount.coin.value === Coin.eth.value) {
-		hash = await sendTransaction(config, {
-			to: vault,
-			value,
-			data: instructionData,
-			chainId: ETH_CHAIN_ID
-		});
-	} else if (amount.coin.value === Coin.usdc.value) {
-		hash = await writeContract(config, {
-			address: getAddress(USDC_TOKEN_ADDRESS),
-			abi: erc20Abi,
-			functionName: 'transfer',
-			args: [vault, value],
-			chainId: ETH_CHAIN_ID
-		});
-	} else {
-		throw new Error(`${amount.coin.label} cannot be deposited through the EVM bridge`);
+	const coverGas = (gas: bigint) => {
+		const needEth = (gas * gasPrice * 12n) / 10n + (isEth ? value : 0n);
+		if (ethHeld < needEth)
+			throw new Error(
+				`The wallet holds ${formatEther(ethHeld)} ETH; ${isEth ? 'the deposit plus its gas' : 'the gas'} needs about ${formatEther(needEth)} ETH, so nothing was sent.`
+			);
+	};
+	const mined = async (hash: Hex) => {
+		const receipt = await waitForTransactionReceipt(config, { hash, chainId: ETH_CHAIN_ID });
+		if (receipt.status !== 'success')
+			throw new Error(`The deposit transaction reverted (${hash}).`);
+		return hash;
+	};
+
+	if (isEth) {
+		// The instructions ride as the raw tx data field: the hex of their UTF-8
+		// bytes, not an ABI-encoded call (parseCalldataInstructions).
+		const data = toHex(instruction ?? `deposit_to=${creditTo}`);
+		let gas: bigint;
+		try {
+			gas = await estimateGas(config, {
+				account: from,
+				to: vault,
+				value,
+				data,
+				chainId: ETH_CHAIN_ID
+			});
+		} catch (err) {
+			throw failed(err);
+		}
+		coverGas(gas);
+		return mined(await sendTransaction(config, { to: vault, value, data, chainId: ETH_CHAIN_ID }));
 	}
-	const receipt = await waitForTransactionReceipt(config, { hash, chainId: ETH_CHAIN_ID });
-	if (receipt.status !== 'success') throw new Error(`The deposit transaction reverted (${hash}).`);
-	return hash;
+
+	// USDC through the MagiDeposit contract, whose depositToken names the account.
+	const routeContract = 'depositContract' in route ? route.depositContract : undefined;
+	const found = routeContract ?? (await fetchDepositContractAddress(creditTo));
+	if (!found)
+		throw new Error(
+			'The bridge deposit contract could not be read just now. Try again in a moment.'
+		);
+	const dc = getAddress(found);
+	const allowanceOf = () =>
+		readContract(config, {
+			address: usdc,
+			abi: erc20Abi,
+			functionName: 'allowance',
+			args: [from, dc],
+			chainId: ETH_CHAIN_ID
+		});
+	const txs = magiDepositTxs(amount, dc, creditTo, await allowanceOf());
+	const approve = txs.length > 1 ? txs[0] : undefined;
+	const deposit = txs[txs.length - 1];
+	let gas = DEPOSIT_TOKEN_GAS_BEFORE_APPROVE;
+	try {
+		if (approve) {
+			gas += await estimateGas(config, {
+				account: from,
+				to: approve.to,
+				data: approve.data,
+				chainId: ETH_CHAIN_ID
+			});
+		} else {
+			gas = await estimateGas(config, {
+				account: from,
+				to: deposit.to,
+				data: deposit.data,
+				chainId: ETH_CHAIN_ID
+			});
+		}
+	} catch (err) {
+		throw failed(err);
+	}
+	coverGas(gas);
+	if (approve) {
+		await mined(
+			await sendTransaction(config, { to: approve.to, data: approve.data, chainId: ETH_CHAIN_ID })
+		);
+		// A load-balanced RPC can lag the approve's receipt (Sepolia 11-21).
+		for (let i = 0; i < depositTiming.allowanceReads && (await allowanceOf()) < value; i++) {
+			await sleep(depositTiming.allowanceReadGapMs);
+		}
+	}
+	return mined(
+		await sendTransaction(config, { to: deposit.to, data: deposit.data, chainId: ETH_CHAIN_ID })
+	);
 }
 
 /** Block explorer link for an Ethereum transaction (Sepolia on testnet). */

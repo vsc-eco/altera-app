@@ -26,15 +26,37 @@
  *    depositor-signed and final, so the contract will not refuse the map and
  *    strand the ETH on L1. It therefore has to be right before signing.
  *
- * USDC cannot take this route at all: an ERC-20 Transfer event carries no
- * depositor-signed intent, so `routeDeposit` is not called for it and the
- * deposit settles to the sender's own DID. Swapping USDC means depositing it
- * first and then signing a swap on Magi.
+ * USDC cannot take this route: an ERC-20 Transfer carries no depositor-signed
+ * intent. A USDC swap from Ethereum goes through MagiDeposit.depositToken with
+ * the instructions in its recipient, once the bridge reads them there
+ * (EXPLICIT-1); never "deposit first, then swap on Magi" (owner 12-02).
  */
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 import { hasPositiveMinAmountOut } from '$lib/sendswap/utils/minAmountOut';
 import { getDidFromUsername } from '$lib/getAccountName';
 import { hiveRegex } from '$lib/auth/validateHiveUsername';
+import { CoinAmount } from '$lib/currency/CoinAmount';
+import { toChainUnits } from '$lib/currency/chainAmount';
+import { EVM_MIN_ETH_DEPOSIT_WEI } from '$lib/constants';
+
+/**
+ * Whether `amountEth` (ETH, as typed) reaches the bridge's minimum deposit. The
+ * bridge never acts on a smaller transfer to the vault (DUST-1: not mapped), so
+ * it would be neither swapped nor sent back: it must not be sent at all.
+ */
+export function meetsEthDepositMinimum(amountEth: string): boolean {
+	try {
+		return (
+			BigInt(toChainUnits(new CoinAmount(amountEth || '0', Coin.eth))) >=
+			BigInt(EVM_MIN_ETH_DEPOSIT_WEI)
+		);
+	} catch {
+		return false;
+	}
+}
+
+/** The minimum as text, e.g. "0.001 ETH". */
+export const ETH_DEPOSIT_MINIMUM_TEXT = `${EVM_MIN_ETH_DEPOSIT_WEI / 1e18} ETH`;
 
 /** The contract's cap on the instruction list; over it, parsing is skipped
  *  entirely and the depositor is credited (MaxDepositInstructions = 16). */

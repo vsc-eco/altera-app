@@ -25,8 +25,8 @@ export function canPayFrom(network: string, auth: AuthLike): boolean {
 	if (network === Network.btcMainnet.value) return true;
 	// Ethereum: an EVM wallet login, which signs the transfer to the bridge
 	// vault carrying the swap in its calldata (eth/evmSwapDeposit.ts). Only
-	// native ETH — an ERC-20 Transfer carries no intent the bridge reads, so
-	// USDC is deposited first and swapped from Magi.
+	// native ETH for now: a USDC swap from Ethereum goes through MagiDeposit once
+	// the bridge reads instructions there (EXPLICIT-1), never as a deposit first.
 	//
 	// Unlike BTC this DOES need the matching login: the instruction rides in the
 	// calldata of a transfer the depositor signs, so there is no address a user

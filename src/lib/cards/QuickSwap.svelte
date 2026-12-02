@@ -253,9 +253,9 @@
 	});
 
 	// From tokens: all available coins (BTC, HIVE, HBD) — exclude sHBD. ETH and
-	// USDC are not a source here: this card pays from a mainnet wallet, and the
-	// EVM bridge runs no swap on a MagiDeposit or USDC deposit (only a plain ETH
-	// transfer can carry one). They are swapped from Magi on the /swap page.
+	// USDC are not a source on this card: a payment from Ethereum must carry its
+	// instructions in a transaction the user's own Ethereum wallet signs (the
+	// /swap page). ETH and USDC already held on Magi are swapped on /swap too.
 	const fromAssetObjs: AssetObject[] = $derived(
 		swapOptions.from
 			.filter((opt) => opt.coin.value !== Coin.shbd?.value && !isEvmBridgeCoin(opt.coin))

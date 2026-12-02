@@ -172,3 +172,13 @@ describe('buildEvmSwapInstruction', () => {
 		);
 	});
 });
+
+describe('meetsEthDepositMinimum (the bridge never acts on less: DUST-1)', () => {
+	it('0.001 ETH and above may be sent; less, empty or junk may not', async () => {
+		const { meetsEthDepositMinimum, ETH_DEPOSIT_MINIMUM_TEXT } = await import('./evmSwapDeposit');
+		expect(ETH_DEPOSIT_MINIMUM_TEXT).toBe('0.001 ETH');
+		for (const ok of ['0.001', '0.0010', '0.5', '2']) expect(meetsEthDepositMinimum(ok)).toBe(true);
+		for (const no of ['0.000999999', '0.0005', '0', '', 'abc'])
+			expect(meetsEthDepositMinimum(no)).toBe(false);
+	});
+});

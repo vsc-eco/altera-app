@@ -28,7 +28,11 @@
 		loginHasBtcRefundAddress
 	} from '$lib/magiTransactions/bitcoin/swapDeposit';
 	import { isVscTestnet } from '$lib/../client';
-	import { buildEvmSwapInstruction } from '$lib/magiTransactions/eth/evmSwapDeposit';
+	import {
+		buildEvmSwapInstruction,
+		ETH_DEPOSIT_MINIMUM_TEXT,
+		meetsEthDepositMinimum
+	} from '$lib/magiTransactions/eth/evmSwapDeposit';
 	import {
 		fetchActiveVaultAddress,
 		sendBridgeDepositFromWallet
@@ -188,7 +192,11 @@
 			: null
 	);
 	const ethSwapBlocked = $derived(
-		ethSwapInstruction && !ethSwapInstruction.ok ? ethSwapInstruction.error : undefined
+		ethSwapInstruction && !ethSwapInstruction.ok
+			? ethSwapInstruction.error
+			: payWithEthWallet && !meetsEthDepositMinimum(txState.fromAmount || '0')
+				? `A swap paid from Ethereum needs at least ${ETH_DEPOSIT_MINIMUM_TEXT}: the bridge does not act on less, so it would be neither swapped nor sent back.`
+				: undefined
 	);
 
 	let ethSending = $state(false);
@@ -209,7 +217,7 @@
 				new CoinAmount(txState.fromAmount || '0', fromCoin),
 				vault,
 				auth.value?.address ?? '',
-				ethSwapInstruction.instruction
+				{ instruction: ethSwapInstruction.instruction }
 			);
 		} catch (err) {
 			ethSendError = err instanceof Error ? err.message : String(err);
@@ -846,6 +854,13 @@
 			This swap is temporarily blocked: the network would charge an abnormally high fee
 			(~{((asSwap?.swapFeeBps ?? 0) / 100).toFixed(1)}%) on it right now. Try a smaller amount, or
 			wait until it's resolved.
+		</p>
+	{/if}
+
+	{#if payWithEthWallet && !ethSwapBlocked}
+		<p class="dest-hint sm-caption">
+			If the price moves past your minimum before the swap runs, the ETH is sent back to your
+			wallet on Ethereum, less network fees.
 		</p>
 	{/if}
 

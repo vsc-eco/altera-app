@@ -458,4 +458,57 @@ describe('ReviewSwap: every other swap still confirms through next()', () => {
 			expect(mappingBotCalls()).toHaveLength(1);
 		});
 	});
+
+	/**
+	 * BTC as a source from a login that cannot sign Bitcoin. The deposit address
+	 * is what funds the swap and the user pays it from anywhere, so the flow
+	 * never needed the wallet — but it was gated on one, and a Hive or EVM user
+	 * picking BTC reached nothing at all.
+	 */
+	describe('paid with BTC from a login that is not a Bitcoin wallet', () => {
+		beforeEach(() => {
+			auth = KEYCHAIN;
+			refundsActive = true;
+			senderRefunds = true;
+		});
+
+		it('still issues a deposit address, and offers no wallet send', async () => {
+			render(Harness, { txState: swapState({}), next: vi.fn(), goHome: vi.fn() });
+			await clickSwap();
+
+			// The address and the manual path are there...
+			expect(await screen.findByText(/Deposit address/)).toBeTruthy();
+			expect(screen.getByText('Done')).toBeTruthy();
+			// ...and the button that would ask a Bitcoin wallet to sign is not.
+			expect(screen.queryByText('Send with connected wallet')).toBeNull();
+			expect(screen.queryByText("I'll send manually")).toBeNull();
+			expect(mappingBotCalls()).toHaveLength(1);
+		});
+
+		/**
+		 * A Hive login has no Bitcoin address, so `refundTo` is `hive:<name>`,
+		 * which is not one the contract can pay BTC back to. The sender-refunds
+		 * branch drops it rather than sending it, and the contract refunds the
+		 * address that SENT the BTC once the bot proves it. The instruction must
+		 * therefore carry no refund_to at all — never the hive: name, which would
+		 * put a refund on a Magi balance instead of back on Bitcoin.
+		 */
+		it('sends no refund_to: the contract pays the proven sender instead', async () => {
+			render(Harness, { txState: swapState({}), next: vi.fn(), goHome: vi.fn() });
+			await clickSwap();
+			await screen.findByText(/Deposit address/);
+
+			const params = new URLSearchParams(JSON.parse(mappingBotCalls()[0][1].body).instruction);
+			expect(params.get('refund_to')).toBeNull();
+			expect(params.get('swap_to')).toBe('hive:innopay');
+			expect(params.get('min_amount_out')).toBeTruthy();
+		});
+
+		it('a Bitcoin wallet login still gets the wallet send', async () => {
+			auth = LEATHER;
+			render(Harness, { txState: swapState({}), next: vi.fn(), goHome: vi.fn() });
+			await clickSwap();
+			expect(await screen.findByText('Send with connected wallet')).toBeTruthy();
+		});
+	});
 });

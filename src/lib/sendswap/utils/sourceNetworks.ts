@@ -17,7 +17,12 @@ type AuthLike = { provider?: string; did?: string } | undefined | null;
 export function canPayFrom(network: string, auth: AuthLike): boolean {
 	if (network === Network.magi.value) return true;
 	if (network === Network.hiveMainnet.value) return auth?.provider === 'aioha';
-	if (network === Network.btcMainnet.value) return !!auth?.did?.startsWith('did:pkh:bip122:');
+	// Bitcoin: ANY login. Only a Bitcoin wallet login can have the app send the
+	// BTC, but the swap is funded by paying an address the mapping bot issues,
+	// which a Hive or EVM user pays by hand or by QR. A failed swap goes back to
+	// the address that sent it, proven by the bot, so the login not being a
+	// Bitcoin one costs nothing (BtcSwapDeposit, swapDeposit.ts).
+	if (network === Network.btcMainnet.value) return true;
 	return false;
 }
 

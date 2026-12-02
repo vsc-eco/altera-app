@@ -20,10 +20,16 @@ describe('canPayFrom: the sources each login can pay a swap from', () => {
 		expect(canPayFrom(Network.hiveMainnet.value, evm)).toBe(false);
 		expect(canPayFrom(Network.hiveMainnet.value, btc)).toBe(false);
 	});
-	it('Bitcoin: only a Bitcoin wallet login', () => {
-		expect(canPayFrom(Network.btcMainnet.value, btc)).toBe(true);
-		expect(canPayFrom(Network.btcMainnet.value, hive)).toBe(false);
-		expect(canPayFrom(Network.btcMainnet.value, evm)).toBe(false);
+	/**
+	 * Bitcoin is payable from ANY login. Only a Bitcoin wallet login can have the
+	 * app send the BTC, but the swap is funded by paying an address the mapping
+	 * bot issues — a Hive or EVM user pays it by hand or by QR, and a failed swap
+	 * goes back to the address that sent it (proven by the bot), so the login not
+	 * being a Bitcoin one costs nothing. Gating it here left those users picking a
+	 * source that dead-ended with no explanation.
+	 */
+	it('Bitcoin: every login, because the sender need not be the login', () => {
+		for (const a of [btc, hive, evm]) expect(canPayFrom(Network.btcMainnet.value, a)).toBe(true);
 	});
 	it('nothing without a login, and no unknown network', () => {
 		expect(canPayFrom(Network.hiveMainnet.value, undefined)).toBe(false);
@@ -37,7 +43,11 @@ describe('mustMoveSourceToMagi: only replaces a source for a login we know', () 
 	it('replaces a source the signed-in wallet cannot pay from', () => {
 		expect(mustMoveSourceToMagi(Network.hiveMainnet.value, authed(evm))).toBe(true);
 		expect(mustMoveSourceToMagi(Network.hiveMainnet.value, authed(btc))).toBe(true);
-		expect(mustMoveSourceToMagi(Network.btcMainnet.value, authed(hive))).toBe(true);
+	});
+
+	it('leaves a Bitcoin source alone on any login — it is funded externally', () => {
+		for (const a of [btc, hive, evm])
+			expect(mustMoveSourceToMagi(Network.btcMainnet.value, authed(a))).toBe(false);
 	});
 
 	it('leaves a source the signed-in wallet can pay from', () => {

@@ -803,6 +803,17 @@
 		const from = txState.from;
 		const fromAmount = txState.fromAmount;
 		if (!from || !fromAmount || fromAmount === '0') return false;
+		// BTC on Bitcoin, paid by an account that is not a Bitcoin wallet login:
+		// there is no balance here to check. The swap is funded by sending BTC to
+		// an address the mapping bot issues, from any wallet or exchange, so the
+		// app cannot see — and must not gate on — what the sender holds. Gating on
+		// it is what made this source a dead end for a Hive or EVM login: the
+		// balance read 0 and Review stayed disabled with no explanation.
+		const btcFromL1 =
+			from.coin.value === Coin.btc.value && from.network.value === Network.btcMainnet.value;
+		const btcWalletLogin =
+			auth.value?.provider === 'reown' && !!auth.value.did?.startsWith('did:pkh:bip122:');
+		if (btcFromL1 && !btcWalletLogin) return false;
 		const bal = customTokens.some((t) => t.symbol === from.coin.value)
 			? ($customTokenBalances.bal[from.coin.value] ?? 0)
 			: getBalanceSmallestUnits($accountBalance, from.coin, from.network);

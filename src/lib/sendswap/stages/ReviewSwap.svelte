@@ -125,10 +125,25 @@
 	// "Send Bitcoin" step instead (deposit address + wallet send), the same flow
 	// as the QuickSwap card. Going through send() here threw and left the
 	// "Waiting for signature" overlay up with no wallet prompt.
+	/** A Bitcoin wallet login can send the BTC from the app; every other login
+	 *  pays the issued address by hand or by QR. */
+	const btcWalletLogin = $derived(
+		auth.value?.provider === 'reown' && !!auth.value.did?.startsWith('did:pkh:bip122:')
+	);
+
+	/**
+	 * A swap paid with BTC that is still on L1 — from ANY login.
+	 *
+	 * This was gated on a Bitcoin wallet login, which meant a Hive or EVM user
+	 * could pick BTC as a source and then reach nothing: send() has no route for
+	 * BTC on L1, so the review simply dead-ended. The deposit flow never needed
+	 * the wallet though — the address comes from the mapping bot and the user can
+	 * pay it from anywhere. The contract refunds a failed swap to the address
+	 * that SENT the BTC (proven by the bot), so a login that cannot produce a
+	 * Bitcoin refund address is not a reason to refuse the swap.
+	 */
 	const payWithBtcWallet = $derived(
 		txState.kind === 'swap' &&
-			auth.value?.provider === 'reown' &&
-			!!auth.value.did?.startsWith('did:pkh:bip122:') &&
 			txState.from?.network.value === Network.btcMainnet.value &&
 			fromCoin.value === Coin.btc.value &&
 			toCoin.value !== Coin.btc.value
@@ -756,6 +771,7 @@
 			toCoin={txState.to.coin}
 			toNetwork={txState.to.network}
 			fallbackAddress={auth.value?.address}
+			walletCanSend={btcWalletLogin}
 			refundTo={auth.value?.provider === 'aioha' && auth.value.username
 				? `hive:${auth.value.username}`
 				: auth.value?.address}

@@ -100,6 +100,7 @@
 	import BtcSenderNotice from '$lib/sendswap/components/BtcSenderNotice.svelte';
 	import { ETH_NETWORK, ETH_PAYOUT_NOTE } from '$lib/sendswap/utils/ethNetworkCopy';
 	import {
+		btcAddressNetwork,
 		buildBtcSwapInstruction,
 		hasBtcSwapMinAmountOut,
 		hiveAccountExists,
@@ -1905,7 +1906,7 @@
 				<p class="btc-deposit-error">{btcDepositError}</p>
 			{:else if btcDepositAddress}
 				<DepositAddressNotice />
-				<BtcSenderNotice />
+				<BtcSenderNotice hasBtcRefundFallback={!!btcAddressNetwork(auth.value?.address)} />
 				{#if btcDepositQr}
 					<div class="btc-deposit-qr">
 						<img src={btcDepositQr} alt="Deposit address QR code" width="220" height="220" />

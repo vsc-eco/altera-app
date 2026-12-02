@@ -504,11 +504,37 @@ describe('ReviewSwap: every other swap still confirms through next()', () => {
 			expect(params.get('min_amount_out')).toBeTruthy();
 		});
 
+		/**
+		 * These users have no `refund_to` fallback at all, so the proven sender is
+		 * the only route a refund can take — and they are the ones most likely to
+		 * pay out of an exchange, whose withdrawal cannot be traced to them. The
+		 * warning has to say so, not just the general "send from your own wallet".
+		 */
+		it('warns that the proven sender is the only route a refund can take', async () => {
+			render(Harness, { txState: swapState({}), next: vi.fn(), goHome: vi.fn() });
+			await clickSwap();
+			await screen.findByText(/Deposit address/);
+			expect(screen.getByText(/no second address to fall back on/)).toBeTruthy();
+			expect(screen.getByText(/Do not send from an exchange/)).toBeTruthy();
+		});
+
 		it('a Bitcoin wallet login still gets the wallet send', async () => {
 			auth = LEATHER;
 			render(Harness, { txState: swapState({}), next: vi.fn(), goHome: vi.fn() });
 			await clickSwap();
 			expect(await screen.findByText('Send with connected wallet')).toBeTruthy();
 		});
+	});
+
+	it('a Bitcoin wallet login is not told that, because it has a fallback', async () => {
+		auth = LEATHER;
+		refundsActive = true;
+		senderRefunds = true;
+		render(Harness, { txState: swapState({}), next: vi.fn(), goHome: vi.fn() });
+		await clickSwap();
+		await screen.findByText('Send with connected wallet');
+		expect(screen.queryByText(/no second address to fall back on/)).toBeNull();
+		// The general sender guidance still shows for everyone.
+		expect(screen.getByText(/goes back to the address that sent it/)).toBeTruthy();
 	});
 });

@@ -9,6 +9,7 @@
 	import BtcSenderNotice from '$lib/sendswap/components/BtcSenderNotice.svelte';
 	import { isVscTestnet } from '$lib/../client';
 	import {
+		btcAddressNetwork,
 		buildBtcSwapInstruction,
 		hiveAccountExists,
 		requestBtcSwapDepositAddress
@@ -191,7 +192,7 @@
 		</div>
 	{:else}
 		<DepositAddressNotice />
-		<BtcSenderNotice />
+		<BtcSenderNotice hasBtcRefundFallback={!!btcAddressNetwork(refundTo)} />
 		{#if qr}
 			<div class="btc-deposit-qr">
 				<img src={qr} alt="Deposit address QR code" width="220" height="220" />

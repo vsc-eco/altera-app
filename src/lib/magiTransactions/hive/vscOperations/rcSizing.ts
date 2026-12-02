@@ -20,10 +20,22 @@ import { queryOnce } from '$lib/queryOnce';
 /** The node rejects `rc_limit` outside [1, 100000] (schema.resolvers.go). */
 export const MAX_RC_LIMIT = 100_000;
 
-/** Headroom over the simulated cost: chain state (e.g. which vault UTXOs an
- *  unmap picks) can move between the dry run and block inclusion. Same
- *  factor the VSC explorer uses for its broadcast limit. */
-export const RC_MARGIN = 1.25;
+/**
+ * Headroom over the simulated cost: chain state (e.g. which vault UTXOs an
+ * unmap picks) can move between the dry run and block inclusion.
+ *
+ * The margin is not symmetric, which is why it is this wide. A limit set
+ * higher than the call needs costs nothing: the node charges what the call
+ * uses, not the cap. A limit set lower makes the call hit `gas_limit_hit`,
+ * and a call that runs out of its limit is charged the WHOLE limit and still
+ * fails — the user pays for the attempt and gets nothing. So the two
+ * directions are not comparable, and we buy the headroom.
+ *
+ * 1.5x, the factor the swap path already sizes with (RC_COST_MARGIN in
+ * swap.ts). It was 1.25 (the VSC explorer's factor) until review pointed out
+ * the two paths disagreed for no reason.
+ */
+export const RC_MARGIN = 1.5;
 
 /** `needed` is the exact cost when the dry run completed; absent when it ran
  *  out of RC first, in which case all we know is "more than `available`". */
@@ -46,7 +58,12 @@ export type RcSizing = { ok: true; rcLimit: number } | InsufficientRc;
 export function sizeRcLimit(rcUsed: number, available: number): RcSizing {
 	const cap = Math.min(Math.floor(available), MAX_RC_LIMIT);
 	if (rcUsed > cap) {
-		return { ok: false, reason: 'insufficient-rc', needed: rcUsed, available: Math.floor(available) };
+		return {
+			ok: false,
+			reason: 'insufficient-rc',
+			needed: rcUsed,
+			available: Math.floor(available)
+		};
 	}
 	const padded = Math.ceil(rcUsed * RC_MARGIN);
 	return { ok: true, rcLimit: Math.max(1, Math.min(padded, cap)) };

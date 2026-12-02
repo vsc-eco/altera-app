@@ -34,7 +34,7 @@
 		type AccountBalance
 	} from '$lib/stores/currentBalance';
 	import { BTC_SENDER_REFUNDS_ACTIVE, EVM_BRIDGE_ENABLED } from '$lib/constants';
-	import { isEthAddress } from '$lib/sendswap/utils/magiRecipient';
+	import { checkReceiverFormat, receiverPlaceholder } from '$lib/sendswap/utils/receiverFormat';
 	import { btcSendFeeReserve, maxSendableSats } from '$lib/stores/btcSpendable';
 	import { untrack } from 'svelte';
 	import { ArrowDown, ArrowUpDown, ChevronDown, Search } from '@lucide/svelte';
@@ -94,7 +94,6 @@
 	import { wagmiConfig } from '$lib/auth/reown';
 	import ReviewSwap from '$lib/sendswap/stages/ReviewSwap.svelte';
 	import PillButton from '$lib/PillButton.svelte';
-	import { validate as validateBtcAddr, Network as BtcNetwork } from 'bitcoin-address-validation';
 	import QRCode from 'qrcode';
 	import DepositAddressNotice from '$lib/sendswap/components/DepositAddressNotice.svelte';
 	import BtcSenderNotice from '$lib/sendswap/components/BtcSenderNotice.svelte';
@@ -845,6 +844,21 @@
 	 * connected wallet. Hive (aioha) → hive/hbd; Bitcoin/EVM (reown) →
 	 * btc. Everything else is disabled in the picker.
 	 */
+	/**
+	 * Whether the typed receiver suits the output, read as you type. The rules
+	 * live in receiverFormat.ts because `validateSwap()` below enforces the same
+	 * ones on submit — they were written out twice and only one of them ran.
+	 */
+	const receiverCheck = $derived(
+		checkReceiverFormat({
+			address: txState.toUsername,
+			toCoin: txState.to?.coin.value,
+			isEvmPayout: !!evmPayout,
+			ethNetworkLabel: ETH_NETWORK,
+			testnet: isVscTestnet()
+		})
+	);
+
 	/** Only a Bitcoin wallet login can send the BTC from the app. Everyone else
 	 *  pays the issued deposit address themselves. */
 	const btcWalletLogin = $derived(
@@ -1124,24 +1138,14 @@
 		// BTC target: receiver must be a valid Bitcoin address on the
 		// appropriate network. Reject early so we never send a swap
 		// instruction with a malformed/non-BTC recipient.
-		if (txState.to?.coin.value === Coin.btc.value) {
-			const addr = txState.toUsername?.trim() ?? '';
-			const net = isVscTestnet() ? BtcNetwork.testnet : BtcNetwork.mainnet;
-			if (!validateBtcAddr(addr, net)) {
-				setError(
-					isVscTestnet()
-						? 'Enter a valid Bitcoin testnet address'
-						: 'Enter a valid Bitcoin mainnet address'
-				);
-				return false;
-			}
+		// The same rule the field reports as you type (receiverFormat.ts), so the
+		// two cannot drift. Kept as a hard stop too: the field is advisory and
+		// this is what actually refuses to sign.
+		if (!receiverCheck.ok) {
+			setError(receiverCheck.reason);
+			return false;
 		}
 		if (evmPayout) {
-			const addr = txState.toUsername?.trim() ?? '';
-			if (!isEthAddress(addr) || /^0x0{40}$/i.test(addr)) {
-				setError('Enter a valid Ethereum address (0x...)');
-				return false;
-			}
 			if (evmPayout.belowMin) {
 				setError(
 					evmPayout.min == null
@@ -1634,17 +1638,28 @@
 	<!-- Receiver -->
 	<div class="receiver-field">
 		<label for="quickswap-receiver" class="field-label">Receiver *</label>
-		<div class="receiver-input-wrap" class:error={missingReceiver && hasAmount}>
+		<div
+			class="receiver-input-wrap"
+			class:error={(missingReceiver && hasAmount) || !receiverCheck.ok}
+		>
 			<input
 				id="quickswap-receiver"
 				type="text"
 				required
 				bind:value={txState.toUsername}
-				placeholder={evmPayout ? `${ETH_NETWORK} address (0x...)` : 'username or address'}
+				placeholder={receiverPlaceholder({
+					toCoin: txState.to?.coin.value,
+					isEvmPayout: !!evmPayout,
+					ethNetworkLabel: ETH_NETWORK,
+					testnet: isVscTestnet()
+				})}
 				autocomplete="off"
 				spellcheck="false"
 			/>
 		</div>
+		{#if !receiverCheck.ok}
+			<p class="receiver-hint receiver-warn">{receiverCheck.reason}</p>
+		{/if}
 		{#if evmPayout}
 			{@const unit = evmPayout.coin.label}
 			{@const dec = evmPayout.coin.decimalPlaces}

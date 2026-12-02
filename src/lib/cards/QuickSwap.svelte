@@ -97,11 +97,14 @@
 	import QRCode from 'qrcode';
 	import DepositAddressNotice from '$lib/sendswap/components/DepositAddressNotice.svelte';
 	import BtcSenderNotice from '$lib/sendswap/components/BtcSenderNotice.svelte';
+	import BtcRefundAddressField from '$lib/sendswap/components/BtcRefundAddressField.svelte';
 	import { ETH_NETWORK, ETH_PAYOUT_NOTE } from '$lib/sendswap/utils/ethNetworkCopy';
 	import {
 		btcAddressNetwork,
 		buildBtcSwapInstruction,
+		checkBtcRefundAddress,
 		hasBtcSwapMinAmountOut,
+		loginHasBtcRefundAddress,
 		hiveAccountExists,
 		requestBtcSwapDepositAddress
 	} from '$lib/magiTransactions/bitcoin/swapDeposit';
@@ -783,6 +786,30 @@
 		txState.from?.coin.value === Coin.btc.value &&
 			txState.from?.network.value === Network.btcMainnet.value
 	);
+	/**
+	 * An optional Bitcoin fallback refund address, for a login that has none of
+	 * its own. The proven sender outranks it, so it only decides what happens
+	 * when the sender cannot be proven: today that is a manual hold.
+	 */
+	let btcRefundAddress = $state('');
+	/** The login's own Bitcoin address, when it has one (a Bitcoin wallet login). */
+	const loginBtcRefund = $derived(loginHasBtcRefundAddress(auth.value?.address));
+	/** Offer the field only where it changes something: a BTC-funded swap on a
+	 *  login that cannot supply the address itself. */
+	const showBtcRefundField = $derived(paysBitcoinFee && !loginBtcRefund);
+	const btcRefundCheck = $derived(
+		checkBtcRefundAddress({
+			address: btcRefundAddress,
+			toNetwork: txState.to?.network.value ?? '',
+			testnet: isVscTestnet()
+		})
+	);
+	/** What goes in the instruction: the login's address when it has one, else
+	 *  whatever was typed (blank stays blank, which is today's behaviour). */
+	const btcRefundTo = $derived(
+		loginBtcRefund ? auth.value?.address : btcRefundAddress.trim() || undefined
+	);
+
 	const maxSendable = $derived.by(() => {
 		if (!maxAmount) return undefined;
 		if (!paysBitcoinFee) return maxAmount;
@@ -1145,6 +1172,13 @@
 			setError(receiverCheck.reason);
 			return false;
 		}
+		// An unusable refund address is refused rather than dropped: the builder
+		// would silently leave it out, and the user would believe they had a
+		// fallback they do not have. Blank is fine and means "no fallback".
+		if (!btcRefundCheck.ok) {
+			setError(btcRefundCheck.reason);
+			return false;
+		}
 		if (evmPayout) {
 			if (evmPayout.belowMin) {
 				setError(
@@ -1243,7 +1277,7 @@
 					toCoin: txState.to!.coin.value,
 					toNetwork: txState.to!.network.value,
 					amountSats: inputAmount.amount,
-					refundTo: auth.value?.address,
+					refundTo: btcRefundTo,
 					minAmountOut: txState.minAmountOut,
 					payoutGasLimit: btcPayoutGasLimit,
 					testnet: isVscTestnet()
@@ -1691,6 +1725,14 @@
 		{/if}
 	</div>
 
+	{#if showBtcRefundField}
+		<BtcRefundAddressField
+			bind:value={btcRefundAddress}
+			error={btcRefundCheck.ok ? null : btcRefundCheck.reason}
+			testnet={isVscTestnet()}
+		/>
+	{/if}
+
 	<!-- Slippage -->
 	<div class="slippage-row">
 		<span class="field-label">Slippage</span>
@@ -1921,7 +1963,7 @@
 				<p class="btc-deposit-error">{btcDepositError}</p>
 			{:else if btcDepositAddress}
 				<DepositAddressNotice />
-				<BtcSenderNotice hasBtcRefundFallback={!!btcAddressNetwork(auth.value?.address)} />
+				<BtcSenderNotice hasBtcRefundFallback={!!btcAddressNetwork(btcRefundTo)} />
 				{#if btcDepositQr}
 					<div class="btc-deposit-qr">
 						<img src={btcDepositQr} alt="Deposit address QR code" width="220" height="220" />

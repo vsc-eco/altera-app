@@ -41,6 +41,7 @@
 	} from '$lib/stores/currentBalance';
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
 	import { canPayFrom, mustMoveSourceToMagi } from '$lib/sendswap/utils/sourceNetworks';
+	import { checkReceiverFormat } from '$lib/sendswap/utils/receiverFormat';
 	import { isAddress } from 'viem';
 	import { getUsernameFromAuth } from '$lib/getAccountName';
 	import { isEthAddress, magiRecipient } from '$lib/sendswap/utils/magiRecipient';
@@ -70,7 +71,6 @@
 	import CoinNetworkIcon from '$lib/currency/CoinNetworkIcon.svelte';
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
 	import { browser } from '$app/environment';
-	import { validate as validateBtcAddr, Network as BtcNetwork } from 'bitcoin-address-validation';
 	import { isVscTestnet } from '../../../client';
 	import { getAlteraFeePct } from '$lib/magiTransactions/hive/vscOperations/swap';
 	import { ETH_NETWORK, ETH_PAYOUT_NOTE } from '$lib/sendswap/utils/ethNetworkCopy';
@@ -574,8 +574,15 @@
 		const isBtcTarget = txState.to?.coin.value === Coin.btc.value;
 		const wantsMainnet = destNetworkChoice === 'mainnet';
 		if (isBtcTarget && wantsMainnet) {
-			const net = isVscTestnet() ? BtcNetwork.testnet : BtcNetwork.mainnet;
-			return validateBtcAddr(addr, net);
+			// Same rule as `recipientError` below, which supplies the words. They
+			// were decided separately and the words were missing (see there).
+			return checkReceiverFormat({
+				address: addr,
+				toCoin: Coin.btc.value,
+				isEvmPayout: false,
+				ethNetworkLabel: ETH_NETWORK,
+				testnet: isVscTestnet()
+			}).ok;
 		}
 		if (evmPayout) {
 			// The bridge refuses the zero address; anything else that is not a
@@ -604,6 +611,20 @@
 		if (to.network.value === Network.hiveMainnet.value) {
 			const r = magiRecipient(addr, isVscTestnet());
 			return r.ok && r.did.startsWith('hive:') ? null : 'Enter a Hive account to receive on Hive.';
+		}
+		// A Bitcoin payout said nothing at all: `destValid` refused a malformed
+		// address, so Review went quiet and disabled, and this returned null
+		// because it only covered the Magi and Hive cases. The Ethereum branch had
+		// its own message; Bitcoin had none.
+		if (to.network.value === Network.btcMainnet.value) {
+			const r = checkReceiverFormat({
+				address: addr,
+				toCoin: Coin.btc.value,
+				isEvmPayout: false,
+				ethNetworkLabel: ETH_NETWORK,
+				testnet: isVscTestnet()
+			});
+			return r.ok ? null : r.reason;
 		}
 		return null;
 	});

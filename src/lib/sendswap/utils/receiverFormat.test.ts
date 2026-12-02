@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkReceiverFormat, receiverPlaceholder } from './receiverFormat';
 import { Coin } from './sendOptions';
@@ -127,4 +129,40 @@ describe('receiverPlaceholder: the field says what it wants', () => {
 			/0x/
 		);
 	});
+});
+
+/**
+ * Drift guard, in the style of pools/swapCalcConsumers.test.ts.
+ *
+ * Both swap surfaces decided the receiver's format for themselves, and each got
+ * it half right: the card checked the address only on submit and never named
+ * the format, while /swap refused a malformed Bitcoin address and said nothing
+ * at all, because its `recipientError` covered only the Magi and Hive cases.
+ * The rule is one function now; these assert it stays the one both ask.
+ */
+describe('both swap surfaces route the receiver check through this module', () => {
+	const consumers = [
+		'src/lib/cards/QuickSwap.svelte',
+		'src/lib/sendswap/stages/SwapOptions.svelte'
+	];
+
+	for (const rel of consumers) {
+		describe(rel, () => {
+			const src = readFileSync(resolve(process.cwd(), rel), 'utf-8');
+
+			it('calls checkReceiverFormat', () => {
+				expect(src).toMatch(/\bcheckReceiverFormat\s*\(/);
+			});
+
+			/**
+			 * The copy-paste regression: a surface re-deriving the rule with
+			 * `validate()` from bitcoin-address-validation drifts from the reason
+			 * text, and that is how /swap ended up refusing an address silently.
+			 */
+			it('does not validate a Bitcoin address inline', () => {
+				expect(src).not.toMatch(/validateBtcAddr\s*\(/);
+				expect(src).not.toMatch(/from 'bitcoin-address-validation'/);
+			});
+		});
+	}
 });

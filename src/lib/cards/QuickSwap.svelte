@@ -844,16 +844,30 @@
 	 * connected wallet. Hive (aioha) → hive/hbd; Bitcoin/EVM (reown) →
 	 * btc. Everything else is disabled in the picker.
 	 */
+	/** Only a Bitcoin wallet login can send the BTC from the app. Everyone else
+	 *  pays the issued deposit address themselves. */
+	const btcWalletLogin = $derived(
+		auth.value?.provider === 'reown' && !!auth.value.did?.startsWith('did:pkh:bip122:')
+	);
+
 	const fromAllowedValues = $derived.by(() => {
 		const provider = auth.value?.provider;
 		const did = auth.value?.did ?? '';
-		// QuickSwap is strictly mainnet ↔ mainnet — the FROM side must
-		// be an asset the connected wallet can actually sign for on
-		// its native chain. Aioha = Hive L1 → HIVE/HBD; reown BTC
-		// (Leather/Xverse via BitcoinAdapter) → BTC; reown EVM = no
-		// QuickSwap source yet.
-		if (provider === 'aioha') return new Set([Coin.hive.value, Coin.hbd.value]);
-		if (provider === 'reown' && did.startsWith('did:pkh:bip122:')) return new Set([Coin.btc.value]);
+		// QuickSwap is strictly mainnet ↔ mainnet — the FROM side must be an asset
+		// the user can actually pay from on its native chain. Aioha = Hive L1 →
+		// HIVE/HBD; reown BTC (Leather/Xverse via BitcoinAdapter) → BTC.
+		//
+		// BTC is offered to EVERY login, which it was not before. Paying with BTC
+		// does not need a Bitcoin wallet login: the mapping bot issues a deposit
+		// address and the user pays it from any wallet or exchange, by hand or by
+		// scanning the QR. Only SENDING it from the app needs the login
+		// (btcWalletLogin below). A failed swap goes back to the address that sent
+		// the BTC — proven by the bot, not taken from the login — so a Hive or EVM
+		// login costs nothing here. Showing BTC as "Not supported by your wallet"
+		// hid a route that works.
+		const btc = new Set([Coin.btc.value]);
+		if (provider === 'aioha') return new Set([Coin.hive.value, Coin.hbd.value, ...btc]);
+		if (provider === 'reown') return btc;
 		return new Set<string>();
 	});
 
@@ -1189,11 +1203,9 @@
 		// and the mapping bot's `swap_to` instruction routes it through
 		// the DEX router on Magi so the recipient ends up with the
 		// swapped `toCoin`.
-		if (
-			auth.value?.provider === 'reown' &&
-			auth.value.did?.startsWith('did:pkh:bip122:') &&
-			txState.from?.coin.value === Coin.btc.value
-		) {
+		// Any login, not just a Bitcoin wallet one: the deposit address is what
+		// funds the swap, and it is paid from wherever the user keeps their BTC.
+		if (txState.from?.coin.value === Coin.btc.value) {
 			// `noQuote` above asks `hasQuoteMinimum`, which counts a minimum of 0
 			// as a quote; the deposit instruction refuses it. Without this the card
 			// opened the deposit step onto the builder's own refusal.
@@ -1916,15 +1928,22 @@
 				</div>
 
 				<div class="btc-deposit-actions">
+					<!-- Only a Bitcoin wallet login can send it from here; every other
+					     login pays the address above by hand or by scanning the QR. -->
+					{#if btcWalletLogin}
+						<PillButton
+							styleType="invert submit"
+							onclick={sendBtcViaConnectedWallet}
+							disabled={swapLoading || btcSending}
+						>
+							Send with connected wallet
+						</PillButton>
+					{/if}
 					<PillButton
-						styleType="invert submit"
-						onclick={sendBtcViaConnectedWallet}
-						disabled={swapLoading || btcSending}
+						styleType={btcWalletLogin ? 'outline' : 'invert submit'}
+						onclick={() => btcDepositToggle(false)}
 					>
-						Send with connected wallet
-					</PillButton>
-					<PillButton styleType="outline" onclick={() => btcDepositToggle(false)}>
-						I'll send manually
+						{btcWalletLogin ? "I'll send manually" : 'Done'}
 					</PillButton>
 				</div>
 				{#if swapStatus}

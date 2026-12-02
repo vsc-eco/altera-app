@@ -42,6 +42,7 @@
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
 	import { canPayFrom, mustMoveSourceToMagi } from '$lib/sendswap/utils/sourceNetworks';
 	import { checkReceiverFormat } from '$lib/sendswap/utils/receiverFormat';
+	import { resolveDestNetwork } from '$lib/sendswap/utils/destNetwork';
 	import { isAddress } from 'viem';
 	import { getUsernameFromAuth } from '$lib/getAccountName';
 	import { isEthAddress, magiRecipient } from '$lib/sendswap/utils/magiRecipient';
@@ -240,7 +241,17 @@
 	 *  a custom token isn't in the static catalog, so a bare
 	 *  `swapOptions.from.find(...)` returns undefined and the click does
 	 *  nothing at all. */
-	const fromOptions = $derived<AssetOption[]>([...swapOptions.from, ...customAssetOptions]);
+	// ETH can also be PAID FROM Ethereum: the transfer to the bridge vault
+	// carries the swap in its calldata (eth/evmSwapDeposit.ts). ETH only — an
+	// ERC-20 Transfer carries no intent the bridge reads, so USDC is deposited
+	// first and swapped from Magi. Kept local, like toOptions: the shared
+	// catalog drives the deposit, withdraw and transfer pages too.
+	const fromOptions = $derived<AssetOption[]>([
+		...swapOptions.from.map((o) =>
+			o.coin.value === Coin.eth.value ? { ...o, networks: [Network.magi, Network.ethMainnet] } : o
+		),
+		...customAssetOptions
+	]);
 	// ETH and USDC can also be paid out on Ethereum: the router withdraws the
 	// output through the EVM bridge (destination_chain ETH, settleToEVM). Kept
 	// local: the shared catalog drives the withdraw and transfer pages too.
@@ -505,24 +516,38 @@
 		}
 	});
 
-	// Update toNetwork based on destination choice
+	/**
+	 * Where the output settles. Both recipients go through the same rule now:
+	 * "pay myself" used to pin Magi unconditionally, which made the normal
+	 * swap — from your own mainnet balance, received on mainnet — impossible
+	 * to express. See destNetwork.ts for why the two questions are separate.
+	 */
+	const destResolution = $derived(
+		resolveDestNetwork({
+			toCoin: txState.to?.coin.value,
+			choice: destNetworkChoice === 'magi' ? 'magi' : 'mainnet',
+			recipient: destChoice,
+			did: auth.value?.did,
+			provider: auth.value?.provider
+		})
+	);
+	const destNetwork = $derived(destResolution.network);
+
+	/** The blocked reason as a sentence, or undefined when mainnet is open. */
+	const mainnetDestBlocked = $derived.by(() => {
+		switch (destResolution.blocked) {
+			case 'magi-only-asset':
+				return `${coinDisplayLabel(toCoin)} only exists on the Magi network.`;
+			case 'wallet-cannot-receive':
+				return `Your connected wallet cannot receive ${coinDisplayLabel(toCoin)} on ${chainLabel}. Choose "Send to address" and enter an address, or keep it on Magi.`;
+			default:
+				return undefined;
+		}
+	});
+
 	$effect(() => {
-		if (destChoice === 'wallet') {
-			if (txState.to && txState.to.network.value !== Network.magi.value) {
-				txState.to = { coin: txState.to.coin, network: Network.magi };
-			}
-		} else {
-			// A custom token has no mainnet form, so "settle to an address" has
-			// nowhere to go — fall back to Magi rather than the old blanket
-			// hiveMainnet default, which would have tried to settle a Magi-only
-			// token on Hive L1.
-			const externalNet = findToOption(txState.to?.coin.value)?.networks?.find(
-				(n: Network) => n.value !== Network.magi.value
-			);
-			const net = destNetworkChoice === 'magi' ? Network.magi : (externalNet ?? Network.magi);
-			if (txState.to && txState.to.network.value !== net.value) {
-				txState.to = { coin: txState.to.coin, network: net };
-			}
+		if (txState.to && txState.to.network.value !== destNetwork.value) {
+			txState.to = { coin: txState.to.coin, network: destNetwork };
 		}
 	});
 
@@ -1603,6 +1628,31 @@
 				</div>
 			{/if}
 
+			<!-- Target Network applies to BOTH recipients. It used to live inside
+			     the address-only section, which is why settling to your own
+			     wallet on mainnet could not be chosen at all. -->
+			<div class="dest-network-row">
+				<span class="dest-network-label">Target Network</span>
+				<div class="dest-network-toggle">
+					<button
+						class:active={destNetworkChoice === 'mainnet' && !mainnetDestBlocked}
+						disabled={!!mainnetDestBlocked}
+						onclick={() => {
+							destNetworkChoice = 'mainnet';
+						}}>{chainLabel}</button
+					>
+					<button
+						class:active={destNetworkChoice === 'magi' || !!mainnetDestBlocked}
+						onclick={() => {
+							destNetworkChoice = 'magi';
+						}}>Magi Network</button
+					>
+				</div>
+			</div>
+			{#if mainnetDestBlocked}
+				<p class="dest-hint sm-caption">{mainnetDestBlocked}</p>
+			{/if}
+
 			<div class="dest-options">
 				<button
 					class="dest-card"
@@ -1613,9 +1663,9 @@
 				>
 					<div class="dest-card-icon"><Wallet size={18} /></div>
 					<div class="dest-card-info">
-						<span class="dest-card-name">Keep on Magi Network</span>
+						<span class="dest-card-name">Pay myself</span>
 						<span class="dest-card-desc sm-caption"
-							>Swap to yourself &middot; Asset stays on Magi.</span
+							>Swap to your own account &middot; settles on the network above.</span
 						>
 					</div>
 					<div class="dest-radio" class:checked={destChoice === 'wallet'}></div>
@@ -1665,23 +1715,6 @@
 
 			<!-- Address Section -->
 			<div class="dest-address-section" class:hidden={destChoice !== 'address'}>
-				<div class="dest-network-row">
-					<span class="dest-network-label">Target Network</span>
-					<div class="dest-network-toggle">
-						<button
-							class:active={destNetworkChoice === 'mainnet'}
-							onclick={() => {
-								destNetworkChoice = 'mainnet';
-							}}>{chainLabel}</button
-						>
-						<button
-							class:active={destNetworkChoice === 'magi'}
-							onclick={() => {
-								destNetworkChoice = 'magi';
-							}}>Magi Network</button
-						>
-					</div>
-				</div>
 				<textarea
 					bind:value={destAddress}
 					placeholder={evmPayout

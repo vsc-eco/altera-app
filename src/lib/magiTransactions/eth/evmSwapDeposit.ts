@@ -74,16 +74,27 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 		return { ok: false, error: 'Pick something other than ETH on Ethereum to swap into.' };
 	}
 
-	let destinationChain: string | undefined;
+	let destinationChain: string;
 	if (input.toNetwork === Network.hiveMainnet.value) {
 		destinationChain = 'HIVE';
 	} else if (input.toNetwork === Network.ethMainnet.value) {
 		destinationChain = 'ETH';
+	} else if (input.toNetwork === Network.magi.value) {
+		// Settling on Magi names MAGI rather than leaving the key out. The
+		// router upper-cases the value and normalizes "MAGI" to empty before
+		// every swap path (dex-router-v2 `validateInstruction`, called from both
+		// `execute` and `swap_drawn`), so naming it behaves exactly as an absent
+		// key does today, and the bridge passes the value straight through
+		// without reading it (evm-mapping-contract `routeDeposit`). After the
+		// bridge update a swap from Ethereum carrying NO destination_chain is
+		// refunded instead of swapped, so the key has to be there — and an
+		// absent key cannot be told apart from a lost one.
+		destinationChain = 'MAGI';
 	} else if (input.toNetwork === Network.btcMainnet.value) {
 		// The router pays out on Bitcoin only with a Bitcoin return address for
 		// the sender, and an Ethereum sender has none the BTC contract can name.
 		return { ok: false, error: 'A swap paid with ETH can settle on Magi, Hive or Ethereum.' };
-	} else if (input.toNetwork !== Network.magi.value) {
+	} else {
 		return { ok: false, error: 'A swap paid with ETH can settle on Magi, Hive or Ethereum.' };
 	}
 
@@ -126,8 +137,12 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 	// bytes on "&" and reads each part as `key=value`, so percent-encoding a
 	// value would be stored and compared encoded. The pieces here are a DID, a
 	// coin value, a chain name and digits — none can contain "&" or "=".
-	const parts = [`swap_to=${recipient}`, `asset_out=${input.toCoin}`, `min_amount_out=${min}`];
-	if (destinationChain) parts.push(`destination_chain=${destinationChain}`);
+	const parts = [
+		`swap_to=${recipient}`,
+		`asset_out=${input.toCoin}`,
+		`min_amount_out=${min}`,
+		`destination_chain=${destinationChain}`
+	];
 	if (parts.length > MAX_DEPOSIT_INSTRUCTIONS) {
 		// Unreachable with today's fields; the cap is the contract's, so the
 		// check belongs here rather than in a comment.

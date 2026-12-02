@@ -47,7 +47,13 @@ describe('buildEvmSwapInstruction', () => {
 		}
 	});
 
-	it('settles on Magi with no destination_chain', () => {
+	/**
+	 * MAGI is named, not left out. The router normalizes it to empty before
+	 * every swap path, so it runs exactly as an absent key does today — but
+	 * after the bridge update an Ethereum-paid swap with no destination_chain
+	 * is refunded rather than swapped.
+	 */
+	it('names MAGI explicitly when settling on Magi', () => {
 		const r = buildEvmSwapInstruction({
 			...toHive,
 			toCoin: Coin.hbd.value,
@@ -55,8 +61,30 @@ describe('buildEvmSwapInstruction', () => {
 		});
 		expect(r.ok).toBe(true);
 		if (!r.ok) return;
-		expect(pairs(r.instruction).destination_chain).toBeUndefined();
+		expect(pairs(r.instruction).destination_chain).toBe('MAGI');
 		expect(pairs(r.instruction).swap_to).toBe('hive:alice');
+	});
+
+	/** Every route names its chain: a missing key is the refund case. */
+	it('always carries a destination_chain', () => {
+		for (const toNetwork of [
+			Network.magi.value,
+			Network.hiveMainnet.value,
+			Network.ethMainnet.value
+		]) {
+			const r = buildEvmSwapInstruction({
+				...toHive,
+				toCoin: toNetwork === Network.ethMainnet.value ? Coin.usdc.value : Coin.hbd.value,
+				toNetwork,
+				recipient:
+					toNetwork === Network.ethMainnet.value
+						? '0x1111111111111111111111111111111111111111'
+						: 'alice'
+			});
+			expect(r.ok, toNetwork).toBe(true);
+			if (!r.ok) continue;
+			expect(pairs(r.instruction).destination_chain, toNetwork).toBeTruthy();
+		}
 	});
 
 	describe('an Ethereum payout', () => {

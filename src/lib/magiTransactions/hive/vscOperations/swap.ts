@@ -1,4 +1,6 @@
 import { fetchAccountRc } from './rcSizing';
+import { SimulateContractCallsStore } from '$houdini';
+import { queryOnce } from '$lib/queryOnce';
 import type { CustomJsonOperation } from '@hiveio/dhive';
 import { Coin } from '$lib/sendswap/utils/sendOptions';
 import { CoinAmount } from '$lib/currency/CoinAmount';
@@ -84,6 +86,34 @@ export const SWAP_TWO_HOP_RC_LIMIT = 2400;
 export const HIVE_RETURN_EXTRA_RC = 600;
 
 /**
+ * What a swap COSTS, as opposed to the rc_limit it is given. Measured by dry
+ * run against mainnet on 12-02 for `hive:diyhub`, stable across rc_limit
+ * 1,400 / 2,000 / 10,000 (a dry run reports the same `rc_used` whatever cap it
+ * is given, so these are the call's real cost and not an artefact of the cap):
+ *
+ *   HIVE -> HBD, destination_chain HIVE, return address  410 rc_used
+ *   HIVE -> HBD on Magi                                  322 rc_used
+ *
+ * The Hive payout adds ~90 RC, not the ~9,600 the old flat limit implied. The
+ * margin covers a route costing more than the pair measured; a swap that would
+ * still exceed it is caught by the node, not by a guess here.
+ */
+export const RC_COST_MARGIN = 1.5;
+/**
+ * Fallback cost when the node cannot simulate, which for a swap funded from
+ * the Hive wallet is always.
+ *
+ * Sized from the WORST measured route, not the cheapest: the 410 above is
+ * HIVE->HBD, while a one-hop BTC->HBD used 896 and a two-hop BTC->ETH used
+ * 1,550 (dry runs 11-21, recorded in getHiveSwapOp below). At 1.5x those are
+ * 1,344 and 2,325, so the route limits are reused — they were derived the same
+ * way. Sizing these off the 410 alone would wave a dearer route through to a
+ * failure on chain.
+ */
+export const HIVE_PAID_SWAP_ONE_HOP_RC = SWAP_ONE_HOP_RC_LIMIT;
+export const HIVE_PAID_SWAP_TWO_HOP_RC = SWAP_TWO_HOP_RC_LIMIT;
+
+/**
  * A router swap goes out only with the quote's min_amount_out. Without a quote
  * (pool prices did not load) the router would take any price, and the pool fee
  * has no cap of its own. A quote whose minimum rounds to 0 (a dust swap) is
@@ -166,7 +196,12 @@ export function getEvmAssetApproveOp(
 	username: string,
 	amount: CoinAmount<Coin>
 ): CustomJsonOperation {
-	return getTokenApproveOp(username, EVM_BRIDGE_CONTRACT_ID, toChainUnits(amount), amount.coin.value);
+	return getTokenApproveOp(
+		username,
+		EVM_BRIDGE_CONTRACT_ID,
+		toChainUnits(amount),
+		amount.coin.value
+	);
 }
 
 /**
@@ -193,7 +228,30 @@ export function hiveSwapRcLimit(
 	const twoHop =
 		assetIn.value.toLowerCase() !== Coin.hbd.value &&
 		assetOut.value.toLowerCase() !== Coin.hbd.value;
-	let rcLimit = destinationChain ? 10000 : twoHop ? SWAP_TWO_HOP_RC_LIMIT : SWAP_ONE_HOP_RC_LIMIT;
+	// A payout on HIVE is NOT a reason for a bigger limit. It was given a flat
+	// 10,000, which is an rc_limit — a cap — chosen for a BTC/ETH payout and
+	// applied to every destination. Two things went wrong with that:
+	//
+	//  - the node holds back `rc_limit`/1000 HBD from an HBD draw once the free
+	//    RC is spent (measured above: 2,000 left 20.193 of 22.193 HBD
+	//    swappable), so a 10,000 limit reserved 10 HBD against a swap of any
+	//    size. A 0.300 HBD swap needed 10.3 HBD on Magi to go out at all.
+	//  - `hivePaidSwapRcShortfall` read the same number as the RC the account
+	//    must HAVE, so it refused swaps costing a fraction of it.
+	//
+	// The hop-based limit covers a Hive payout: measured 410 rc_used for
+	// HIVE->HBD with destination_chain HIVE and a return address, against a
+	// 1,400 limit, on mainnet 12-02 — the payout adds ~90 RC over the 322 the
+	// same swap costs kept on Magi, not the ~9,600 the flat limit implied. A
+	// two-hop pair can settle on Hive too (BTC->HBD->HIVE), and keeps the
+	// two-hop limit. The flat 10,000 stays only as the fallback for a BTC/ETH
+	// payout whose `payoutRcLimit` could not be sized.
+	const unsizedExternalPayout = destinationChain === 'BTC' || destinationChain === 'ETH';
+	let rcLimit = unsizedExternalPayout
+		? 10000
+		: twoHop
+			? SWAP_TWO_HOP_RC_LIMIT
+			: SWAP_ONE_HOP_RC_LIMIT;
 	if (returnToHive && assetIn.value === Coin.hive.value) rcLimit += HIVE_RETURN_EXTRA_RC;
 	return rcLimit;
 }
@@ -216,13 +274,111 @@ export async function hivePaidSwapRcShortfall(
 	destinationChain?: string
 ): Promise<{ needed: number; available: number } | null> {
 	if (destinationChain === 'BTC' || destinationChain === 'ETH') return null;
-	const needed =
-		assetIn.value === Coin.hbd.value
-			? hiveSwapRcLimit(assetIn, assetOut, destinationChain, undefined, true)
-			: hiveSwapRcLimit(assetIn, assetOut, undefined, undefined, true);
 	const available = await fetchAccountRc(did);
-	if (available == null || available >= needed) return null;
+	if (available == null) return null;
+	const needed = await hivePaidSwapRcNeeded(did, assetIn, assetOut, destinationChain);
+	if (available >= needed) return null;
 	return { needed, available };
+}
+
+/**
+ * What a Hive-paid swap actually COSTS in RC — measured where it can be, and a
+ * measured constant where it cannot.
+ *
+ * This used to return `hiveSwapRcLimit(...)`, which is the call's rc_limit: a
+ * CAP, not a cost. A call is charged what it uses unless it runs out, so
+ * reading the cap as the requirement refused swaps costing a fraction of it —
+ * a 0.300 HBD swap was told it needed 10,000 RC when the call uses ~410.
+ *
+ * A dry run is the honest answer, and for a swap paid from the Magi balance it
+ * works. For one paid from the Hive wallet it CANNOT: the HIVE/HBD is
+ * deposited in the same transaction as the call, and `simulateContractCalls`
+ * covers only the call. Measured against mainnet on 12-02 with an account
+ * holding no Magi HBD: with the `transfer.allow` intent the node answers
+ * `ledger_error / insufficient balance`, and without it
+ * `ledger_intent_error / no caller intent for: hbd`. Neither is a real
+ * verdict on the swap, so a failed simulation must not be read as one.
+ *
+ * Hence: ask the node, and fall back to the measured cost when it cannot
+ * answer. Never fall back to the rc_limit.
+ */
+/**
+ * The `rc_used` the node reports for this swap, or null when it cannot say.
+ *
+ * Null for every outcome that is not a successful simulation, including a
+ * failed one: the failures a Hive-paid swap produces (`ledger_error` /
+ * `insufficient balance`, `ledger_intent_error` / `no caller intent`) are
+ * artefacts of simulating a call whose funding op is not in the simulation,
+ * not statements about the swap. Reading them as "this cannot run" would be
+ * the same mistake as reading the rc_limit as the cost.
+ *
+ * The rc_limit sent here does not affect the answer — a dry run reports the
+ * same `rc_used` whatever cap it is given (verified at 1,400 / 2,000 / 10,000)
+ * — so it is sent low, to avoid the HBD hold a high one puts on the draw.
+ */
+export async function estimateSwapRcUsed(args: {
+	did: string;
+	assetIn: Coin;
+	assetOut: Coin;
+	destinationChain?: string;
+}): Promise<number | null> {
+	const { did, assetIn, assetOut, destinationChain } = args;
+	const payload: Record<string, unknown> = {
+		type: 'swap',
+		version: '1.0.0',
+		asset_in: assetIn.value.toUpperCase(),
+		asset_out: assetOut.value.toUpperCase(),
+		// A nominal amount: `rc_used` is the cost of the call's code path, which
+		// does not scale with the size of the trade.
+		amount_in: '1',
+		min_amount_out: '1',
+		recipient: did
+	};
+	if (destinationChain) {
+		payload.destination_chain = destinationChain;
+		payload.return_address = { chain: 'HIVE', address: did };
+	}
+	try {
+		const res = await queryOnce(new SimulateContractCallsStore(), {
+			variables: {
+				account: did,
+				input: {
+					tx_id: `altera-rc-${Date.now()}`,
+					required_auths: [did],
+					calls: [
+						{
+							contract_id: SWAP_CONTRACT_ID,
+							action: 'execute',
+							payload: JSON.stringify(payload),
+							rc_limit: SWAP_TWO_HOP_RC_LIMIT,
+							intents: [{ type: 'transfer.allow', args: { limit: '0.001', token: assetIn.value } }]
+						}
+					]
+				}
+			},
+			policy: 'NetworkOnly'
+		});
+		const sim = res.data?.simulateContractCalls?.[0];
+		if (!sim?.success) return null;
+		const used = Number(sim.rc_used);
+		return Number.isFinite(used) && used > 0 ? used : null;
+	} catch {
+		return null;
+	}
+}
+
+export async function hivePaidSwapRcNeeded(
+	did: string,
+	assetIn: Coin,
+	assetOut: Coin,
+	destinationChain?: string
+): Promise<number> {
+	const sim = await estimateSwapRcUsed({ did, assetIn, assetOut, destinationChain });
+	if (sim != null) return Math.ceil(sim * RC_COST_MARGIN);
+	const twoHop =
+		assetIn.value.toLowerCase() !== Coin.hbd.value &&
+		assetOut.value.toLowerCase() !== Coin.hbd.value;
+	return twoHop ? HIVE_PAID_SWAP_TWO_HOP_RC : HIVE_PAID_SWAP_ONE_HOP_RC;
 }
 
 export async function getHiveSwapOp(
@@ -256,7 +412,8 @@ export async function getHiveSwapOp(
 	// to re-enable. Note: refBps is a nil check on the contract, not a zero check,
 	// so we cannot disable by setting BPS to 0; we must omit the field entirely.
 	// const feeQualifies = await qualifiesForAlteraFee(amount, assetOut, destinationChain);
-	const feeQualifies = ALTERA_FEE_ACTIVE && await qualifiesForAlteraFee(amount, assetOut, destinationChain);
+	const feeQualifies =
+		ALTERA_FEE_ACTIVE && (await qualifiesForAlteraFee(amount, assetOut, destinationChain));
 	// Contract validates min_amount_out AFTER the referral/altera deduction.
 	// Scale the caller's pre-fee min down by the same bps so slippage
 	// tolerance is measured against what the user actually receives.

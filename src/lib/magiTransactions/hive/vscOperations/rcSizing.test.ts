@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 // rcSizing imports the houdini store for `estimateCallRc`; the pure helpers
@@ -16,14 +18,33 @@ import {
 	HIVE_RETURN_PAYOUT_EXTRA_RC,
 	interpretSimulation,
 	MAX_RC_LIMIT,
+	RC_MARGIN,
 	rcShortfallMessage,
 	sizeRcLimit
 } from './rcSizing';
 
 describe('sizeRcLimit', () => {
-	it('pads the measured cost by 25% when the account can afford it', () => {
+	it('pads the measured cost by half when the account can afford it', () => {
 		// 80,000-sat mainnet unmap measured at 19,153 RC (2026-10-17 dry run).
-		expect(sizeRcLimit(19_153, 40_000)).toEqual({ ok: true, rcLimit: 23_942 });
+		expect(sizeRcLimit(19_153, 40_000)).toEqual({ ok: true, rcLimit: 28_730 });
+	});
+
+	/**
+	 * The padding is deliberately generous: overshooting the cap is free (the
+	 * node charges what the call uses), while undershooting it charges the
+	 * whole limit AND fails. Pinned so the factor is not trimmed back without
+	 * that trade being considered.
+	 */
+	it('pads by half, the factor the swap path uses', () => {
+		expect(RC_MARGIN).toBe(1.5);
+		// Read rather than imported: swap.test.ts mocks this module out, and
+		// importing swap.ts here drags in the Houdini client. The two paths
+		// size the same calls, so they are kept at the same factor.
+		const swapSrc = readFileSync(
+			resolve(process.cwd(), 'src/lib/magiTransactions/hive/vscOperations/swap.ts'),
+			'utf-8'
+		);
+		expect(swapSrc).toMatch(/export const RC_COST_MARGIN = 1\.5;/);
 	});
 
 	it('clamps the padding to the RC the account has', () => {
@@ -54,7 +75,7 @@ describe('interpretSimulation', () => {
 	it('successful dry run → sized limit', () => {
 		expect(interpretSimulation({ success: true, rc_used: 5_624 }, 37_753)).toEqual({
 			ok: true,
-			rcLimit: 7_030,
+			rcLimit: 8_436,
 			rcUsed: 5_624,
 			available: 37_753
 		});

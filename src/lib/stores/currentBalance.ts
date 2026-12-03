@@ -17,6 +17,10 @@ import {
 } from '$lib/constants';
 import { fromChainUnits } from '$lib/currency/chainAmount';
 import { evmBalanceKey } from '$lib/magiTransactions/evmBridge';
+import {
+	chainIdFromDid,
+	fetchEvmOnChainBalances
+} from '$lib/cards/ConnectedWallet/evmOnChainBalances';
 import { queryOnce } from '$lib/queryOnce';
 import {
 	btcSendFeeReserve,
@@ -27,7 +31,7 @@ import {
 
 type AccountBalanceSnapshot = {
 	bal: AccountBalance;
-	connectedBal: HiveMainnetBalance | undefined;
+	connectedBal: ConnectedWalletBalance | undefined;
 };
 
 /**
@@ -36,8 +40,8 @@ type AccountBalanceSnapshot = {
  * combination.
  *
  * - Magi network reads from `bal` (on-chain VSC balances)
- * - Hive Mainnet reads from `connectedBal` (L1 Hive account balances)
- * - BTC is only tracked on Magi (mapping contract)
+ * - Every mainnet reads from `connectedBal` (what the connected wallet holds
+ *   on its own chain)
  * - All other network/coin combos fall back to 0
  */
 export function getBalanceSmallestUnits(
@@ -46,11 +50,18 @@ export function getBalanceSmallestUnits(
 	network: (typeof Network)[keyof typeof Network]
 ): number {
 	if (!snapshot) return 0;
-	// Mainnet reads from the connected wallet. BTC mainnet comes from
-	// the reown BitcoinAdapter's on-chain address (via mempool.space),
-	// Hive mainnet comes from the aioha L1 account snapshot.
-	if (network.value === Network.hiveMainnet.value || network.value === Network.btcMainnet.value) {
-		const val = snapshot.connectedBal?.[coin.value as keyof HiveMainnetBalance];
+	// Mainnet reads from the connected wallet. BTC mainnet comes from the reown
+	// BitcoinAdapter's on-chain address (via mempool.space), Hive mainnet from
+	// the aioha L1 account snapshot, Ethereum mainnet from the reown EVM
+	// address. eth_mainnet used to be missing from this list and fell through
+	// to `bal`, so the Max for an ETH-from-Ethereum swap was the user's
+	// MAGI-held ETH — a number from the wrong chain entirely.
+	if (
+		network.value === Network.hiveMainnet.value ||
+		network.value === Network.btcMainnet.value ||
+		network.value === Network.ethMainnet.value
+	) {
+		const val = snapshot.connectedBal?.[coin.value as keyof ConnectedWalletBalance];
 		return typeof val === 'number' ? val : 0;
 	}
 	const val = snapshot.bal?.[coin.value as keyof AccountBalance];
@@ -156,8 +167,7 @@ async function fetchEvmBalances(did: string): Promise<{ eth: number; usdc: numbe
 		});
 		evmMinWithdrawal.set({
 			eth: EVM_MIN_ETH_WITHDRAWAL_WEI,
-			usdc:
-				Number.isFinite(usdcMinWithdrawal) && usdcMinWithdrawal > 0 ? usdcMinWithdrawal : null
+			usdc: Number.isFinite(usdcMinWithdrawal) && usdcMinWithdrawal > 0 ? usdcMinWithdrawal : null
 		});
 		return {
 			eth: fromChainUnits(state[ethKey], Coin.eth),
@@ -227,21 +237,33 @@ export type AccountBalance = {
 };
 
 /**
- * Native mainnet balances for the user's connected wallets. `hive`
- * and `hbd` come from the Hive L1 account (aioha only). `btc` is the
- * on-chain Bitcoin wallet balance (reown Bitcoin adapter only) and
- * stays `undefined` when no Bitcoin wallet is connected.
+ * Native mainnet balances for the user's connected wallets — what the wallet
+ * itself holds on its own chain, never what the bridge holds for it on Magi
+ * (that is `AccountBalance`). It was named for Hive back when Hive L1 was the
+ * only mainnet a wallet could hold anything on; the name outlived that, and
+ * the EVM assets had no field to be stored in at all, so every Ethereum
+ * balance on screen was a hardcoded 0.
+ *
+ * `hive`/`hbd` come from the Hive L1 account (aioha only), `btc` from the
+ * on-chain Bitcoin wallet (reown Bitcoin adapter only), `eth`/`usdc` from
+ * Ethereum (reown EVM adapter only).
+ *
+ * Every field is in the app's smallest units. An asset is `undefined` when
+ * this login cannot hold it, or when its read failed — NOT zero: the picker
+ * shows "—" rather than claiming an empty wallet.
  */
-export type HiveMainnetBalance = {
+export type ConnectedWalletBalance = {
 	hbd: number;
 	hive: number;
 	btc?: number;
+	eth?: number;
+	usdc?: number;
 };
 
 // svelte store for current balance (updated in AccBalance.svelte)
 export const accountBalance = writable<{
 	bal: AccountBalance;
-	connectedBal: HiveMainnetBalance | undefined;
+	connectedBal: ConnectedWalletBalance | undefined;
 	loading: boolean;
 }>({
 	bal: getDefaultBalance(),
@@ -315,18 +337,30 @@ async function fetchAccountData(auth: Auth) {
 			auth.value?.provider === 'reown' && auth.value.did?.startsWith('did:pkh:bip122:');
 		const btcWalletAddress = isReownBtc ? auth.value!.address : undefined;
 
-		const [magiBal, btcBalance, connectedBal, onChainBtcBalance, evmBalances] = await Promise.all([
-			queryOnce(accBalancesStore, {
-				variables: { account: auth.value!.did },
-				policy: 'NetworkOnly'
-			}),
-			fetchBtcBalance(auth.value!.did),
-			auth.value?.provider === 'aioha' && username
-				? DHive.database.getAccounts([username])
-				: undefined,
-			btcWalletAddress ? fetchOnChainBtcBalance(btcWalletAddress) : Promise.resolve(undefined),
-			fetchEvmBalances(auth.value!.did)
-		]);
+		// The EVM equivalent: what the connected wallet holds ON ETHEREUM. The
+		// Magi-side figures below come from the bridge's ledger and are a
+		// different number; nothing read this one, so "Ethereum Mainnet" in the
+		// swap card's source picker showed 0 for every wallet that had funds.
+		const isReownEvm =
+			auth.value?.provider === 'reown' && auth.value.did?.startsWith('did:pkh:eip155:');
+		const evmWalletAddress = isReownEvm ? auth.value!.address : undefined;
+
+		const [magiBal, btcBalance, connectedBal, onChainBtcBalance, evmBalances, onChainEvm] =
+			await Promise.all([
+				queryOnce(accBalancesStore, {
+					variables: { account: auth.value!.did },
+					policy: 'NetworkOnly'
+				}),
+				fetchBtcBalance(auth.value!.did),
+				auth.value?.provider === 'aioha' && username
+					? DHive.database.getAccounts([username])
+					: undefined,
+				btcWalletAddress ? fetchOnChainBtcBalance(btcWalletAddress) : Promise.resolve(undefined),
+				fetchEvmBalances(auth.value!.did),
+				evmWalletAddress
+					? fetchEvmOnChainBalances(evmWalletAddress, chainIdFromDid(auth.value!.did))
+					: Promise.resolve(undefined)
+			]);
 
 		const magiBalanceObj = (() => {
 			if (magiBal.data) {
@@ -362,7 +396,7 @@ async function fetchAccountData(auth: Auth) {
 					typeof acc.hbd_balance === 'string'
 						? parseFloat(acc.hbd_balance.split(' ')[0])
 						: acc.hbd_balance.amount;
-				const balances: HiveMainnetBalance = {
+				const balances: ConnectedWalletBalance = {
 					hive: new CoinAmount(hiveBalance, Coin.hive).amount,
 					hbd: new CoinAmount(hbdBalance, Coin.hbd).amount
 				};
@@ -375,11 +409,23 @@ async function fetchAccountData(auth: Auth) {
 					hive: 0,
 					hbd: 0,
 					btc: onChainBtcBalance
-				} satisfies HiveMainnetBalance;
+				} satisfies ConnectedWalletBalance;
+			}
+			if (onChainEvm) {
+				// Same for a reown EVM wallet: no Hive account behind it, but it
+				// still has mainnet balances to report.
+				return { hive: 0, hbd: 0, ...onChainEvm } satisfies ConnectedWalletBalance;
 			}
 		})();
 		if (connectedBalanceObj && typeof onChainBtcBalance === 'number') {
 			connectedBalanceObj.btc = onChainBtcBalance;
+		}
+		// Only the keys that came back: a leg whose read failed is absent from
+		// `onChainEvm` and has to stay absent here too, so the picker can tell
+		// "not known" from "none" and a later poll that succeeds is not
+		// overwritten by an earlier one that did not.
+		if (connectedBalanceObj && onChainEvm) {
+			Object.assign(connectedBalanceObj, onChainEvm);
 		}
 
 		// The user may have switched account while these requests were in

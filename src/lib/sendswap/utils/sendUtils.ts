@@ -51,7 +51,7 @@ import { isVscTestnet } from '../../../client';
 import {
 	accountBalance,
 	type AccountBalance,
-	type HiveMainnetBalance
+	getBalanceSmallestUnits
 } from '$lib/stores/currentBalance';
 import {
 	fetchTxs,
@@ -82,20 +82,16 @@ import type { TxStateBase } from './txState.svelte';
 import { SwapTxState, TransferTxState, WithdrawTxState, type TxState } from './txState.svelte';
 import { swapFeeExceedsGuard, swapFeeGuardMessage } from '$lib/pools/swapCalc';
 
+/**
+ * The first option that has something in it. Resolved through
+ * `getBalanceSmallestUnits` rather than reading the two columns here: this
+ * used to understand only Magi and Hive mainnet, so an option on any other
+ * mainnet counted as empty no matter what the wallet held.
+ */
 export function scanForBalance(opts: CoinOnNetwork[]): CoinOnNetwork | undefined {
 	const accBal = get(accountBalance);
 	for (const opt of opts) {
-		if (opt.network.value === Network.magi.value) {
-			const bal = accBal.bal[opt.coin.value as keyof AccountBalance];
-			if (bal > 0) {
-				return opt;
-			}
-		} else if (opt.network.value === Network.hiveMainnet.value && accBal.connectedBal) {
-			const bal = accBal.connectedBal[opt.coin.value as keyof HiveMainnetBalance];
-			if ((bal ?? 0) > 0) {
-				return opt;
-			}
-		}
+		if (getBalanceSmallestUnits(accBal, opt.coin, opt.network) > 0) return opt;
 	}
 }
 

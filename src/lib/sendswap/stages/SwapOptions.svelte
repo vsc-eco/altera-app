@@ -1106,8 +1106,7 @@
 			// the swap could not be quoted. Until then they are listed, so they
 			// do not appear a few seconds into the page.
 			.filter(
-				(opt) =>
-					!isEvmBridgeCoin(opt.coin) || !evmPoolsSettled || swapAssets.has(opt.coin.value)
+				(opt) => !isEvmBridgeCoin(opt.coin) || !evmPoolsSettled || swapAssets.has(opt.coin.value)
 			)
 			.map((opt) => ({
 				...opt.coin,
@@ -1417,32 +1416,43 @@
 		);
 	}
 
-	function getNetworkBalance(coinValue: string, networkValue: string): string {
+	/**
+	 * The balance to print on a source card, or `undefined` when there is no
+	 * balance to print — which is NOT the same as zero and must not render as
+	 * one. A card shows a figure only for a chain we can actually read for this
+	 * login: the Magi ledger always, a mainnet only when the connected wallet
+	 * is on it and its read came back.
+	 *
+	 * Every mainnet used to print "0 available" — `connectedBal` had no eth or
+	 * usdc field at all, and `btc` is filled only for a Reown Bitcoin wallet —
+	 * so a MetaMask user with funds was shown a confident zero, and so was
+	 * anyone looking at the BTC card, where the mapping bot is paid from a
+	 * wallet we never see.
+	 */
+	function getNetworkBalance(coinValue: string, networkValue: string): string | undefined {
 		// Custom tokens aren't in the `Coin` catalog and their balances aren't in
 		// `accountBalance` (which is a fixed struct of native assets) — they come
 		// from the indexer's per-contract rows instead.
 		const customToken = customTokens.find((t) => t.symbol === coinValue);
 		if (customToken) {
-			if (networkValue !== Network.magi.value) return '0';
+			if (networkValue !== Network.magi.value) return undefined;
 			const raw = $customTokenBalances.bal[coinValue] ?? 0;
 			if (raw <= 0) return '0';
 			return new CoinAmount(raw, customTokenCoin(customToken), true).toPrettyAmountString();
 		}
 
 		const coinDef = Object.values(Coin).find((c) => c.value === coinValue);
+		const pretty = (bal: number) =>
+			new CoinAmount(bal, coinDef ?? Coin.unk, true).toPrettyAmountString();
 		if (networkValue === Network.magi.value) {
 			const bal = $accountBalance.bal?.[coinValue as keyof AccountBalance];
-			if (bal != null && typeof bal === 'number' && bal > 0) {
-				return new CoinAmount(bal, coinDef ?? Coin.unk, true).toPrettyAmountString();
-			}
-		} else if ($accountBalance.connectedBal) {
-			const bal =
-				$accountBalance.connectedBal[coinValue as keyof typeof $accountBalance.connectedBal];
-			if (bal != null && typeof bal === 'number' && bal > 0) {
-				return new CoinAmount(bal, coinDef ?? Coin.unk, true).toPrettyAmountString();
-			}
+			// The Magi ledger is always readable, so here zero IS the answer.
+			return typeof bal === 'number' && bal > 0 ? pretty(bal) : '0';
 		}
-		return '0';
+		const bal =
+			$accountBalance.connectedBal?.[coinValue as keyof typeof $accountBalance.connectedBal];
+		if (typeof bal !== 'number') return undefined;
+		return bal > 0 ? pretty(bal) : '0';
 	}
 
 	function getNetworkDescription(networkValue: string): string {
@@ -1620,14 +1630,8 @@
 	function setDestNetworkChoice(choice: 'magi' | 'mainnet', toCoinValue?: string) {
 		destNetworkChoice = choice;
 		const target =
-			choice === 'magi'
-				? Network.magi
-				: mainnetSwapDest(toCoinValue ?? txState.to?.coin.value);
-		const payableToSelf = canUseMainnetSelf(
-			target.value,
-			auth.value?.did,
-			auth.value?.provider
-		);
+			choice === 'magi' ? Network.magi : mainnetSwapDest(toCoinValue ?? txState.to?.coin.value);
+		const payableToSelf = canUseMainnetSelf(target.value, auth.value?.did, auth.value?.provider);
 		if (!payableToSelf && destChoice === 'wallet') {
 			destChoice = 'address';
 			destChoiceForcedByChain = true;
@@ -1816,8 +1820,11 @@
 									{/if}
 								</div>
 								<div class="network-card-balance">
+									<!-- Magi always has a readable figure, so this never falls back;
+									     the `?? '0'` is here so the type cannot print "undefined"
+									     if this list ever shows a mainnet. -->
 									<span class="balance-amount"
-										>{getNetworkBalance(token.value, Network.magi.value)}</span
+										>{getNetworkBalance(token.value, Network.magi.value) ?? '0'}</span
 									>
 									<span class="balance-label sm-caption">available</span>
 								</div>
@@ -1879,12 +1886,13 @@
 								{/if}
 							</div>
 							{#if !isDest}
-								<div class="network-card-balance">
-									<span class="balance-amount"
-										>{getNetworkBalance(tempCoinOpt.coin.value, net.value)}</span
-									>
-									<span class="balance-label sm-caption">available</span>
-								</div>
+								{@const bal = getNetworkBalance(tempCoinOpt.coin.value, net.value)}
+								{#if bal !== undefined}
+									<div class="network-card-balance">
+										<span class="balance-amount">{bal}</span>
+										<span class="balance-label sm-caption">available</span>
+									</div>
+								{/if}
 							{/if}
 						</button>
 					{/each}
@@ -2947,10 +2955,10 @@
 			min-width: 0;
 		}
 		.network-card-note {
-		display: block;
-		color: var(--dash-text-muted);
-	}
-	.network-card-name {
+			display: block;
+			color: var(--dash-text-muted);
+		}
+		.network-card-name {
 			font-weight: 500;
 		}
 		.network-card-sub {

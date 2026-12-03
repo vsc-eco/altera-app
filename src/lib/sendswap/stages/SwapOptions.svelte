@@ -509,6 +509,14 @@
 
 	let destChoice: 'wallet' | 'address' = $state('wallet');
 
+	/**
+	 * True while "Send to address" is OUR doing rather than the user's: a chain
+	 * was picked that the login cannot be paid on, so an address is the only
+	 * way to finish. Cleared the moment the user picks a destination card
+	 * themselves, after which neither card is ever changed for them again.
+	 */
+	let destChoiceForcedByChain = $state(false);
+
 	/** True when the selected TO asset exists only on Magi — i.e. a custom
 	 *  token. There is no mainnet form of it to settle to, so the address
 	 *  destination is disabled for these. */
@@ -520,9 +528,13 @@
 
 	// Switching the target to a Magi-only asset while "Send to address" is
 	// selected would strand the user on a now-disabled option, so fall back to
-	// the wallet destination.
+	// the wallet destination. The forced-by-chain flag goes with it: there is no
+	// chain left that could have forced it, so nothing is owed an undo.
 	$effect(() => {
-		if (toIsMagiOnly && destChoice === 'address') destChoice = 'wallet';
+		if (toIsMagiOnly && destChoice === 'address') {
+			destChoice = 'wallet';
+			destChoiceForcedByChain = false;
+		}
 	});
 
 	/** Leaving Advanced returns the controls it hides to their defaults, so
@@ -592,6 +604,19 @@
 				return undefined;
 		}
 	});
+
+	/**
+	 * Mainnet settlement is only truly unavailable when the ASSET has no mainnet
+	 * form. "Your wallet cannot receive it there" is not that: typing an address
+	 * settles it, and clicking the button now switches to "Send to address"
+	 * (setDestNetworkChoice) instead of refusing.
+	 *
+	 * Disabling it for that case made the button unreachable at the moment it
+	 * became useful: flipping back to Magi returns the recipient to your own
+	 * wallet, which is exactly the state that had been greying mainnet out — so
+	 * the chain you had just come from could not be returned to.
+	 */
+	const mainnetDestImpossible = $derived(destResolution.blocked === 'magi-only-asset');
 
 	$effect(() => {
 		if (txState.to && txState.to.network.value !== destNetwork.value) {
@@ -1509,16 +1534,52 @@
 	 * back to Magi with the reason hidden behind Advanced.
 	 */
 	function chooseDestNetwork(coinOpt: AssetOption, net: Network) {
-		if (net.value === Network.magi.value) {
-			destNetworkChoice = 'magi';
-		} else {
-			destNetworkChoice = 'mainnet';
-			if (!canUseMainnetSelf(net.value, auth.value?.did, auth.value?.provider)) {
-				destChoice = 'address';
-				setAdvanced(true);
-			}
-		}
+		setDestNetworkChoice(net.value === Network.magi.value ? 'magi' : 'mainnet', coinOpt.coin.value);
 		confirmToSelection(coinOpt, net);
+	}
+
+	/**
+	 * Change the settlement chain, from the picker or from the toggle, and keep
+	 * the recipient cards honest about it.
+	 *
+	 * The two directions are symmetric on purpose. Moving to a chain the login
+	 * cannot be paid on switches to "Send to address" and opens the box holding
+	 * that field, because otherwise the choice resolves back to Magi with the
+	 * reason out of sight. Moving back to one it CAN be paid on — Magi above
+	 * all — undoes exactly that, so the card does not keep asking for an
+	 * address the swap no longer needs.
+	 *
+	 * Only our own switch is undone. A user who chose "Send to address" to pay
+	 * somebody else keeps it, on Magi as anywhere: paying another account on
+	 * Magi is an ordinary thing to want, and silently redirecting the swap back
+	 * to the sender would be the worst kind of helpful. Anything typed stays in
+	 * the field either way — flipping the card hides it, never clears it.
+	 */
+	function setDestNetworkChoice(choice: 'magi' | 'mainnet', toCoinValue?: string) {
+		destNetworkChoice = choice;
+		const target =
+			choice === 'magi'
+				? Network.magi
+				: mainnetSwapDest(toCoinValue ?? txState.to?.coin.value);
+		const payableToSelf = canUseMainnetSelf(
+			target.value,
+			auth.value?.did,
+			auth.value?.provider
+		);
+		if (!payableToSelf && destChoice === 'wallet') {
+			destChoice = 'address';
+			destChoiceForcedByChain = true;
+			setAdvanced(true);
+		} else if (payableToSelf && destChoiceForcedByChain) {
+			destChoice = 'wallet';
+			destChoiceForcedByChain = false;
+		}
+	}
+
+	/** The user picking a recipient card: their choice from here on. */
+	function setDestChoice(choice: 'wallet' | 'address') {
+		destChoice = choice;
+		destChoiceForcedByChain = false;
 	}
 
 	function selectToken(token: AssetObject) {
@@ -1913,17 +1974,13 @@
 					<div class="dest-network-toggle">
 						<button
 							class:active={destNetwork.value !== Network.magi.value}
-							disabled={!!mainnetDestBlocked}
+							disabled={mainnetDestImpossible}
 							title={mainnetDestBlocked}
-							onclick={() => {
-								destNetworkChoice = 'mainnet';
-							}}>{chainLabel}</button
+							onclick={() => setDestNetworkChoice('mainnet')}>{chainLabel}</button
 						>
 						<button
 							class:active={destNetwork.value === Network.magi.value}
-							onclick={() => {
-								destNetworkChoice = 'magi';
-							}}>Magi Network</button
+							onclick={() => setDestNetworkChoice('magi')}>Magi Network</button
 						>
 					</div>
 				</div>
@@ -1936,9 +1993,7 @@
 					<button
 						class="dest-card"
 						class:selected={destChoice === 'wallet'}
-						onclick={() => {
-							destChoice = 'wallet';
-						}}
+						onclick={() => setDestChoice('wallet')}
 					>
 						<div class="dest-card-icon"><Wallet size={18} /></div>
 						<div class="dest-card-info">
@@ -1982,9 +2037,7 @@
 						title={toIsMagiOnly
 							? `${coinDisplayLabel(toCoin)} only exists on the Magi network`
 							: undefined}
-						onclick={() => {
-							destChoice = 'address';
-						}}
+						onclick={() => setDestChoice('address')}
 					>
 						<div class="dest-card-icon"><Send size={18} /></div>
 						<div class="dest-card-info">

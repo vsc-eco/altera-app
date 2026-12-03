@@ -40,6 +40,34 @@ describe('mainnetSwapDest: the mainnet a coin can settle on', () => {
 		expect(mainnetSwapDest(undefined).value).toBe(Network.magi.value);
 	});
 
+	/**
+	 * ETH and USDC settle on Ethereum through the EVM bridge. They are listed
+	 * on Magi alone in `swapOptions.to` — that table also drives the deposit,
+	 * withdraw and transfer pages — so `mainnetSwapDest` carries the exception,
+	 * as the swap card already does with `toOptions`. Without it the settlement
+	 * toggle called ETH a Magi-only asset and a payout on Ethereum could not be
+	 * selected, though the whole route behind it was built.
+	 */
+	it('settles the EVM bridge coins on Ethereum, not Magi', () => {
+		expect(mainnetSwapDest(Coin.eth.value).value).toBe(Network.ethMainnet.value);
+		expect(mainnetSwapDest(Coin.usdc.value).value).toBe(Network.ethMainnet.value);
+	});
+
+	it('lets an EVM login be paid ETH on Ethereum without typing an address', () => {
+		expect(resolve(Coin.eth.value, 'mainnet', 'wallet', evm)).toEqual({
+			network: Network.ethMainnet
+		});
+		// and a Hive login cannot be, so it is told why instead of being stranded
+		expect(resolve(Coin.eth.value, 'mainnet', 'wallet', hive)).toEqual({
+			network: Network.magi,
+			blocked: 'wallet-cannot-receive'
+		});
+		// typing an address is always allowed: that is the user naming a payee
+		expect(resolve(Coin.eth.value, 'mainnet', 'address', hive)).toEqual({
+			network: Network.ethMainnet
+		});
+	});
+
 	it('never answers Lightning, which is a rail and not a destination', () => {
 		// BTC lists Lightning among its networks; a payout is not delivered there.
 		expect(mainnetSwapDest(Coin.btc.value).value).not.toBe(Network.lightning.value);

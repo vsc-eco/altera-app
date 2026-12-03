@@ -3,6 +3,7 @@ import { decideBroadcast } from './broadcastDecision';
 import {
 	Coin,
 	Network,
+	isOfferableSwapSource,
 	isSelectableSource,
 	mainnetSwapSource,
 	resolveSourceNetwork
@@ -37,7 +38,8 @@ describe('swap source networks send() can actually classify', () => {
 	});
 
 	/** No BTC deposit op exists in the swap path — only `getBtcApproveOp`,
-	 *  which pulls Magi-ledger BTC. */
+	 *  which pulls Magi-ledger BTC. The card still offers it; see the
+	 *  `isOfferableSwapSource` block below for why the two differ. */
 	it('rejects BTC on Bitcoin, which has no deposit-then-swap path', () => {
 		expect(isSelectableSource(Coin.btc.value, Network.btcMainnet.value)).toBe(false);
 	});
@@ -261,5 +263,43 @@ describe('swapping slots keeps a source the new coin can be on', () => {
 		expect(resolveSourceNetwork(Coin.hbd.value, Network.hiveMainnet.value).value).toBe(
 			Network.hiveMainnet.value
 		);
+	});
+});
+
+/**
+ * The card offers two sources `send()` cannot classify, because neither is
+ * funded through `send()`. These two rules must differ exactly here and
+ * nowhere else — the gate stays shut so an unclassifiable pair that DOES reach
+ * `send()` is an error rather than a plain transfer of the output asset.
+ */
+describe('isOfferableSwapSource: what the swap card may show', () => {
+	it('offers BTC on Bitcoin, which the mapping bot funds', () => {
+		expect(isOfferableSwapSource(Coin.btc.value, Network.btcMainnet.value)).toBe(true);
+		// and send() still refuses it, which is the H1 guard
+		expect(isSelectableSource(Coin.btc.value, Network.btcMainnet.value)).toBe(false);
+	});
+
+	it('offers native ETH on Ethereum but not USDC', () => {
+		expect(isOfferableSwapSource(Coin.eth.value, Network.ethMainnet.value)).toBe(true);
+		expect(isOfferableSwapSource(Coin.usdc.value, Network.ethMainnet.value)).toBe(false);
+	});
+
+	it('offers nothing else on either mainnet', () => {
+		for (const c of [Coin.hive, Coin.hbd, Coin.shbd]) {
+			expect(isOfferableSwapSource(c.value, Network.btcMainnet.value)).toBe(false);
+			expect(isOfferableSwapSource(c.value, Network.ethMainnet.value)).toBe(false);
+		}
+	});
+
+	it('agrees with the send() gate everywhere else', () => {
+		const coins = [Coin.hive, Coin.hbd, Coin.shbd, Coin.btc, Coin.eth, Coin.usdc];
+		const nets = [Network.magi, Network.hiveMainnet, Network.lightning];
+		for (const c of coins) {
+			for (const n of nets) {
+				expect(isOfferableSwapSource(c.value, n.value)).toBe(
+					isSelectableSource(c.value, n.value)
+				);
+			}
+		}
 	});
 });

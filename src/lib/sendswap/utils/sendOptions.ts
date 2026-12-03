@@ -316,6 +316,10 @@ if (import.meta.env.DEV) {
  * deposit op) — so "BTC on Bitcoin -> HIVE" passed every swap branch and was
  * built by the generic sender as a plain HIVE transfer. The source dialog
  * offered that pair, so this was reachable without any flip.
+ *
+ * This is the gate `send()` must agree with, NOT what the swap card offers:
+ * two mainnet routes fund a swap without ever reaching `send()`, and
+ * `isOfferableSwapSource` adds those.
  */
 export function isSelectableSource(
 	coinValue: string | undefined,
@@ -334,6 +338,42 @@ export function isSelectableSource(
 		networkValue === Network.hiveMainnet.value &&
 		(coinValue === hive.value || coinValue === hbd.value)
 	);
+}
+
+/**
+ * Can the swap card OFFER `coinValue` on `networkValue` as a source?
+ *
+ * Wider than `isSelectableSource`, and deliberately so. That one answers "can
+ * `send()` classify this", which is the gate that keeps an unclassifiable pair
+ * from being signed as a plain transfer. Two routes fund a swap WITHOUT ever
+ * reaching `send()`, and the card has to offer them or the feature is
+ * unreachable:
+ *
+ * - **BTC on Bitcoin.** The mapping bot issues a deposit address;
+ *   `ReviewSwap.onConfirm` intercepts this source and opens that address and
+ *   its QR rather than calling `send()`. Any login can pay it — by hand, from
+ *   an exchange, from a phone — and a failed swap is refunded to the address
+ *   that sent the BTC, proven by the bot. (`canPayFrom` agrees: Bitcoin is
+ *   payable by every login for exactly this reason.)
+ * - **Native ETH on Ethereum.** The swap rides in the calldata of a transfer
+ *   to the bridge vault, which `ReviewSwap` signs itself. ETH only: an ERC-20
+ *   Transfer event carries no depositor-signed intent, so USDC has no such
+ *   route. `swapOptions.from` lists ETH on Magi alone because that table also
+ *   drives the deposit, withdraw and transfer pages — the swap card adds
+ *   Ethereum to its own copy (`fromOptions`), so this rule names it directly
+ *   instead of consulting the catalog.
+ *
+ * Whether the signed-in wallet can actually pay from the network is a separate
+ * question, and `isSourceOffered` answers it.
+ */
+export function isOfferableSwapSource(
+	coinValue: string | undefined,
+	networkValue: string | undefined
+): boolean {
+	if (!coinValue || !networkValue) return false;
+	if (networkValue === Network.btcMainnet.value) return coinValue === btc.value;
+	if (networkValue === Network.ethMainnet.value) return coinValue === eth.value;
+	return isSelectableSource(coinValue, networkValue);
 }
 
 /**
@@ -358,13 +398,23 @@ export function resolveSourceNetwork(
 
 /**
  * The mainnet network a coin SETTLES to: Bitcoin for BTC, Hive L1 for HIVE
- * and HBD. A coin that exists only on Magi — a custom token, sHBD — has no
- * mainnet form, and gets Magi back.
+ * and HBD, Ethereum for ETH and USDC. A coin that exists only on Magi — a
+ * custom token, sHBD — has no mainnet form, and gets Magi back.
  *
- * Read from the same `swapOptions.to` table the destination picker uses, so a
- * new asset is handled by listing it there and nowhere else.
+ * Read from the `swapOptions.to` table, EXCEPT for the two EVM bridge coins.
+ * That table lists ETH and USDC on Magi alone because it also drives the
+ * deposit, withdraw and transfer pages, and the swap card already overrides it
+ * locally (`toOptions` in SwapOptions). Without the same exception here the
+ * settlement toggle read "ETH only exists on the Magi network" and refused
+ * Ethereum, so a payout on Ethereum could not be chosen at all — while the
+ * rest of that route was built and waiting: `evmPayout`, `payout_gas_limit`,
+ * `sizeEvmPayoutSwap`, the 0x recipient check, and the `destination_chain`
+ * ETH branch in `send()`.
  */
 export function mainnetSwapDest(coinValue: string | undefined): Network {
+	if (EVM_BRIDGE_ENABLED && (coinValue === Coin.eth.value || coinValue === Coin.usdc.value)) {
+		return Network.ethMainnet;
+	}
 	const opt = getToOption(coinValue);
 	const external = opt?.networks.find(
 		(n) => n.value !== Network.magi.value && n.value !== Network.lightning.value

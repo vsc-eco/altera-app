@@ -19,7 +19,7 @@
 		Network,
 		type CoinOnNetwork,
 		type AssetOption,
-		isSelectableSource,
+		isOfferableSwapSource,
 		resolveSourceNetwork
 	} from '$lib/sendswap/utils/sendOptions';
 	import AmountInput from '$lib/currency/AmountInput.svelte';
@@ -1393,11 +1393,16 @@
 	 * The networks the source step offers, which is also what the step-skipping
 	 * count is computed from, so the two cannot drift apart.
 	 *
-	 * Filtered through `isSelectableSource`, not just "not Lightning": BTC is
-	 * listed on Bitcoin in `swapOptions.from` for the deposit and withdraw
-	 * flows, but a swap cannot start there, and offering the card meant the
-	 * user only found out at Review — before the gate existed, it signed a
-	 * plain transfer of the output asset instead.
+	 * Filtered through `isOfferableSwapSource`, not just "not Lightning": a coin
+	 * on a network it cannot be swapped from (HIVE on Bitcoin, sHBD on Hive L1)
+	 * is not offered, so the user cannot reach Review with a pair that would
+	 * have signed a plain transfer of the output asset.
+	 *
+	 * `isOfferableSwapSource` and not `isSelectableSource`: the latter is the
+	 * gate `send()` must agree with, and BTC on Bitcoin and ETH on Ethereum are
+	 * funded by routes that never reach `send()` — the mapping bot's deposit
+	 * address and the bridge vault's calldata. Filtering the card through the
+	 * send() gate hid both, which is what made the BTC deposit QR unreachable.
 	 *
 	 * And through `isSourceOffered`, which is the signed-in wallet's half of the
 	 * same question: a reown login cannot sign on Hive L1, so that card is not
@@ -1411,7 +1416,7 @@
 	 */
 	function selectableNetworks(opt: AssetOption): Network[] {
 		return opt.networks.filter(
-			(n) => isSelectableSource(opt.coin.value, n.value) && isSourceOffered(n.value, auth)
+			(n) => isOfferableSwapSource(opt.coin.value, n.value) && isSourceOffered(n.value, auth)
 		);
 	}
 

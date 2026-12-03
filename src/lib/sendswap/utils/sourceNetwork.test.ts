@@ -27,14 +27,16 @@ describe('isSelectableSource', () => {
 
 	/**
 	 * BTC *is* listed on Bitcoin in `swapOptions.from` — the deposit, withdraw
-	 * and transfer flows share that table — but a swap cannot start there.
-	 * Bringing BTC onto Magi means sending to a vault address and waiting for
-	 * confirmations (`BitcoinMainnetDeposit` shows a QR), so there is no op to
-	 * prepend the way the Hive-L1 path prepends its deposit. `send()` fell
-	 * through every swap branch and signed a plain transfer of the OUTPUT
-	 * asset. See `swapSourceGate.test.ts`.
+	 * and transfer flows share that table — but `send()` cannot classify a swap
+	 * that starts there: there is no op to prepend the way the Hive-L1 path
+	 * prepends its deposit, so it fell through every swap branch and signed a
+	 * plain transfer of the OUTPUT asset.
+	 *
+	 * The swap card DOES offer it — see `isOfferableSwapSource` — because the
+	 * mapping bot funds it without `send()` ever being called. This gate stays
+	 * shut so that a pair which does reach `send()` is an error, not a transfer.
 	 */
-	it('rejects BTC on Bitcoin, listed in the table but unsignable as a swap', () => {
+	it('rejects BTC on Bitcoin, which send() cannot classify', () => {
 		expect(isSelectableSource(Coin.btc.value, Network.btcMainnet.value)).toBe(false);
 	});
 

@@ -9,6 +9,7 @@
 	import BtcSenderNotice from '$lib/sendswap/components/BtcSenderNotice.svelte';
 	import { isVscTestnet } from '$lib/../client';
 	import {
+		btcAddressNetwork,
 		buildBtcSwapInstruction,
 		hiveAccountExists,
 		requestBtcSwapDepositAddress
@@ -25,6 +26,7 @@
 		toCoin,
 		toNetwork,
 		fallbackAddress,
+		walletCanSend = false,
 		refundTo,
 		minAmountOut,
 		callerDid,
@@ -37,6 +39,12 @@
 		toCoin: Coin;
 		toNetwork: Network;
 		fallbackAddress?: string;
+		/**
+		 * Whether the signed-in login can send the BTC from the app. Only a
+		 * Bitcoin wallet login can; a Hive or EVM login pays the address by hand
+		 * or by scanning the QR, which is why this component renders both.
+		 */
+		walletCanSend?: boolean;
 		/** The sender's own hive: account or Bitcoin address: where a swap that
 		 *  does not complete goes back to. */
 		refundTo?: string;
@@ -184,7 +192,7 @@
 		</div>
 	{:else}
 		<DepositAddressNotice />
-		<BtcSenderNotice />
+		<BtcSenderNotice hasBtcRefundFallback={!!btcAddressNetwork(refundTo)} />
 		{#if qr}
 			<div class="btc-deposit-qr">
 				<img src={qr} alt="Deposit address QR code" width="220" height="220" />
@@ -203,11 +211,17 @@
 		</div>
 
 		<div class="btc-deposit-actions">
-			<PillButton styleType="invert submit" onclick={sendWithWallet} disabled={sending}>
-				Send with connected wallet
-			</PillButton>
-			<PillButton styleType="outline" onclick={ondone} disabled={sending}>
-				I'll send manually
+			{#if walletCanSend}
+				<PillButton styleType="invert submit" onclick={sendWithWallet} disabled={sending}>
+					Send with connected wallet
+				</PillButton>
+			{/if}
+			<PillButton
+				styleType={walletCanSend ? 'outline' : 'invert submit'}
+				onclick={ondone}
+				disabled={sending}
+			>
+				{walletCanSend ? "I'll send manually" : 'Done'}
 			</PillButton>
 		</div>
 		{#if status}

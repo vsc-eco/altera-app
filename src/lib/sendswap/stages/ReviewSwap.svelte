@@ -15,6 +15,7 @@
 	import Dialog from '$lib/zag/Dialog.svelte';
 	import TxStatus from '../components/shared/TxStatus.svelte';
 	import BtcSwapDeposit from '../components/BtcSwapDeposit.svelte';
+	import BtcRefundAddressField from '../components/BtcRefundAddressField.svelte';
 	import { getHiveAssetName, getHbdAssetName } from '../../../client';
 	import { swapFeeExceedsGuard } from '$lib/pools/swapCalc';
 	import { numberFormatLanguage } from '$lib/constants';
@@ -23,6 +24,21 @@
 		estimateBtcUnmapFee,
 		type BtcFeeEstimate
 	} from '$lib/magiTransactions/bitcoin/btcFeeEstimate';
+	import {
+		checkBtcRefundAddress,
+		hasBtcSwapMinAmountOut,
+		loginHasBtcRefundAddress
+	} from '$lib/magiTransactions/bitcoin/swapDeposit';
+	import { isVscTestnet } from '$lib/../client';
+	import {
+		buildEvmSwapInstruction,
+		ETH_DEPOSIT_MINIMUM_TEXT,
+		meetsEthDepositMinimum
+	} from '$lib/magiTransactions/eth/evmSwapDeposit';
+	import {
+		fetchActiveVaultAddress,
+		sendBridgeDepositFromWallet
+	} from '$lib/magiTransactions/eth/bridgeDeposit';
 	import {
 		ALTERA_FEE_BPS,
 		alteraFeePct,
@@ -126,21 +142,166 @@
 	// "Send Bitcoin" step instead (deposit address + wallet send), the same flow
 	// as the QuickSwap card. Going through send() here threw and left the
 	// "Waiting for signature" overlay up with no wallet prompt.
+	/** A Bitcoin wallet login can send the BTC from the app; every other login
+	 *  pays the issued address by hand or by QR. */
+	const btcWalletLogin = $derived(
+		auth.value?.provider === 'reown' && !!auth.value.did?.startsWith('did:pkh:bip122:')
+	);
+
+	/**
+	 * A swap paid with BTC that is still on L1 — from ANY login.
+	 *
+	 * This was gated on a Bitcoin wallet login, which meant a Hive or EVM user
+	 * could pick BTC as a source and then reach nothing: send() has no route for
+	 * BTC on L1, so the review simply dead-ended. The deposit flow never needed
+	 * the wallet though — the address comes from the mapping bot and the user can
+	 * pay it from anywhere. The contract refunds a failed swap to the address
+	 * that SENT the BTC (proven by the bot), so a login that cannot produce a
+	 * Bitcoin refund address is not a reason to refuse the swap.
+	 */
 	const payWithBtcWallet = $derived(
 		txState.kind === 'swap' &&
-			auth.value?.provider === 'reown' &&
-			!!auth.value.did?.startsWith('did:pkh:bip122:') &&
 			txState.from?.network.value === Network.btcMainnet.value &&
 			fromCoin.value === Coin.btc.value &&
 			toCoin.value !== Coin.btc.value
 	);
+	/**
+	 * A swap paid with ETH that is still on Ethereum. Like the BTC-wallet case
+	 * there is no Magi transaction to sign — the swap rides in the calldata of
+	 * an L1 transfer to the bridge vault — so send() has no route for it and
+	 * confirming does that transfer here instead.
+	 *
+	 * Native ETH only: an ERC-20 Transfer event carries no depositor-signed
+	 * intent, so the bridge reads none for USDC.
+	 */
+	const payWithEthWallet = $derived(
+		txState.kind === 'swap' &&
+			auth.value?.provider === 'reown' &&
+			!!auth.value.did?.startsWith('did:pkh:eip155:') &&
+			txState.from?.network.value === Network.ethMainnet.value &&
+			fromCoin.value === Coin.eth.value
+	);
+
+	/** The instruction this swap would send, or why it cannot be built. */
+	const ethSwapInstruction = $derived(
+		payWithEthWallet && txState.to
+			? buildEvmSwapInstruction({
+					recipient: txState.toUsername,
+					toCoin: txState.to.coin.value,
+					toNetwork: txState.to.network.value,
+					minAmountOut: asSwap?.minAmountOut
+				})
+			: null
+	);
+	const ethSwapBlocked = $derived(
+		ethSwapInstruction && !ethSwapInstruction.ok
+			? ethSwapInstruction.error
+			: payWithEthWallet && !meetsEthDepositMinimum(txState.fromAmount || '0')
+				? `A swap paid from Ethereum needs at least ${ETH_DEPOSIT_MINIMUM_TEXT}: the bridge does not act on less, so it would be neither swapped nor sent back.`
+				: undefined
+	);
+
+	let ethSending = $state(false);
+	let ethSendError = $state<string | null>(null);
+	let ethSentHash = $state<string | null>(null);
+
+	async function sendEthSwap() {
+		if (!ethSwapInstruction?.ok || ethSending) return;
+		ethSending = true;
+		ethSendError = null;
+		try {
+			const did = auth.value?.did;
+			if (!did) throw new Error('Connect your Ethereum wallet first.');
+			const vault = await fetchActiveVaultAddress(did);
+			if (!vault)
+				throw new Error('The bridge vault could not be read just now. Try again in a moment.');
+			ethSentHash = await sendBridgeDepositFromWallet(
+				new CoinAmount(txState.fromAmount || '0', fromCoin),
+				vault,
+				auth.value?.address ?? '',
+				{ instruction: ethSwapInstruction.instruction }
+			);
+		} catch (err) {
+			ethSendError = err instanceof Error ? err.message : String(err);
+		} finally {
+			ethSending = false;
+		}
+	}
+
 	let btcDepositOpen = $state(false);
+
+	/**
+	 * The BTC-wallet route is the one swap route that does NOT go through
+	 * `send()`, and `send()` is where every other route gets its
+	 * SWAP_NEEDS_QUOTE_MESSAGE gate (sendUtils.ts). So this route had no quote
+	 * gate at all: Confirm opened the Send Bitcoin step, which asked
+	 * `buildBtcSwapInstruction` for an instruction, which refuses a swap with no
+	 * `min_amount_out` — both refund branches do, and DEPOSIT_SWAP_REFUNDS_ACTIVE
+	 * has been on for a while. The user confirmed a swap and landed on a dead
+	 * step reading "The quote is not ready yet", with Back as the only way out.
+	 *
+	 * Asking the builder's own predicate, not `hasQuoteMinimum`: the latter
+	 * accepts a minimum of 0 and the instruction does not, so gating on it would
+	 * still let a dust swap through to the same dead end.
+	 */
+	const btcWalletNeedsQuote = $derived(
+		payWithBtcWallet && !hasBtcSwapMinAmountOut(asSwap?.minAmountOut)
+	);
+
+	/**
+	 * The login's own refund target: a Bitcoin wallet login's address, or a Hive
+	 * login's `hive:` account. Only the first is one the contract can pay BTC
+	 * back to — a `hive:` value is dropped by the instruction builder, and the
+	 * contract downgrades it to "held" (RefundMagi -> RefundNone).
+	 */
+	const loginRefundTo = $derived(
+		auth.value?.provider === 'aioha' && auth.value.username
+			? `hive:${auth.value.username}`
+			: auth.value?.address
+	);
+	/**
+	 * An optional Bitcoin fallback for a login that has none. The PROVEN sender
+	 * outranks it in the contract, so it only decides what happens when the
+	 * sender cannot be proven — today, a hold waiting for a manual release.
+	 */
+	let btcRefundAddress = $state('');
+	const showBtcRefundField = $derived(
+		payWithBtcWallet && !loginHasBtcRefundAddress(loginRefundTo)
+	);
+	const btcRefundCheck = $derived(
+		checkBtcRefundAddress({
+			address: btcRefundAddress,
+			toNetwork: txState.to?.network.value ?? '',
+			testnet: isVscTestnet()
+		})
+	);
+	/** What the instruction carries: the login's Bitcoin address when it has
+	 *  one, else what was typed. Blank stays blank, which is today's behaviour. */
+	const btcRefundTo = $derived(
+		loginHasBtcRefundAddress(loginRefundTo)
+			? loginRefundTo
+			: btcRefundAddress.trim() || loginRefundTo
+	);
+
 	// Start from the review every time the stage opens.
 	$effect(() => {
 		if (!isActive) btcDepositOpen = false;
 	});
 	function onConfirm() {
+		if (payWithEthWallet) {
+			// Backstop for the disabled button: this route signs outside send().
+			if (ethSwapBlocked) return;
+			void sendEthSwap();
+			return;
+		}
 		if (payWithBtcWallet) {
+			// Backstop for the disabled button, the same belt-and-braces
+			// QuickSwap.requestSwap keeps: this route broadcasts outside send().
+			if (btcWalletNeedsQuote) return;
+			// A refund address that cannot be used is refused rather than
+			// dropped: the builder would leave it out of the instruction and the
+			// user would believe they had a fallback they do not have.
+			if (!btcRefundCheck.ok) return;
 			btcDepositOpen = true;
 		} else {
 			next?.();
@@ -700,6 +861,43 @@
 		</div>
 	{/if}
 
+	{#if payWithEthWallet && !ethSwapBlocked}
+		<p class="dest-hint sm-caption">
+			If the price moves past your minimum before the swap runs, the ETH is sent back to your
+			wallet on Ethereum, less network fees.
+		</p>
+	{/if}
+
+	{#if ethSwapBlocked}
+		<p class="fee-guard-warning">{ethSwapBlocked}</p>
+	{/if}
+
+	{#if ethSendError}
+		<p class="fee-guard-warning">{ethSendError}</p>
+	{/if}
+
+	{#if ethSentHash}
+		<p class="dest-hint sm-caption">
+			Sent on Ethereum. The bridge credits it and runs the swap once the transfer has its
+			confirmations and a header proof.
+		</p>
+	{/if}
+
+	{#if btcWalletNeedsQuote}
+		<p class="fee-guard-warning">
+			Prices have not loaded yet, so this swap would have no price protection. Wait a moment, then
+			confirm.
+		</p>
+	{/if}
+
+	{#if showBtcRefundField}
+		<BtcRefundAddressField
+			bind:value={btcRefundAddress}
+			error={btcRefundCheck.ok ? null : btcRefundCheck.reason}
+			testnet={isVscTestnet()}
+		/>
+	{/if}
+
 	{#if popup}
 		<div class="popup-buttons">
 			<PillButton
@@ -714,7 +912,13 @@
 				onclick={onConfirm}
 				theme="accent"
 				styleType="invert"
-				disabled={waiting || feeGuardTripped}
+				disabled={waiting ||
+					feeGuardTripped ||
+					btcWalletNeedsQuote ||
+					!btcRefundCheck.ok ||
+					ethSending ||
+					!!ethSwapBlocked ||
+					!!ethSentHash}
 			>
 				{waiting ? 'Waiting…' : confirmLabel}
 			</PillButton>
@@ -730,9 +934,8 @@
 			toCoin={txState.to.coin}
 			toNetwork={txState.to.network}
 			fallbackAddress={auth.value?.address}
-			refundTo={auth.value?.provider === 'aioha' && auth.value.username
-				? `hive:${auth.value.username}`
-				: auth.value?.address}
+			walletCanSend={btcWalletLogin}
+			refundTo={btcRefundTo}
 			minAmountOut={asSwap?.minAmountOut}
 			callerDid={auth.value?.did}
 			onback={() => (btcDepositOpen = false)}

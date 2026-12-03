@@ -1216,9 +1216,22 @@ export function poolTvlUsd(amount0: number, amount1: number, usd0: number, usd1:
 /** The node rejects `rc_limit` outside [1, 100000] (schema.resolvers.go). */
 export const MAX_RC_LIMIT = 100_000;
 
-/** Headroom over a simulated cost: chain state can move between the dry run
- *  and block inclusion. Same factor the VSC explorer uses. */
-export const RC_MARGIN = 1.25;
+/**
+ * Headroom over a simulated cost: chain state (e.g. which vault UTXOs an unmap
+ * picks) can move between the dry run and block inclusion.
+ *
+ * The margin is not symmetric, which is why it is this wide. A limit set higher
+ * than the call needs costs nothing: the node charges what the call uses, not
+ * the cap. A limit set lower makes the call hit `gas_limit_hit`, and a call that
+ * runs out of its limit is charged the WHOLE limit and still fails — the user
+ * pays for the attempt and gets nothing. So the two directions are not
+ * comparable, and we buy the headroom.
+ *
+ * 1.5x, the factor the swap path already sizes with (RC_COST_MARGIN). It was
+ * 1.25 (the VSC explorer's factor) until review pointed out the two paths
+ * disagreed for no reason.
+ */
+export const RC_MARGIN = 1.5;
 
 /**
  * The least a swap paid out to a BTC address costs, up to consensus 0.14.

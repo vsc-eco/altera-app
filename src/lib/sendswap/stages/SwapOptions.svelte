@@ -35,6 +35,8 @@
 		getBalanceSmallestUnits
 	} from '$lib/stores/currentBalance';
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
+	import { canPayFrom, mustMoveSourceToMagi } from '$lib/sendswap/utils/sourceNetworks';
+	import { checkReceiverFormat } from '$lib/sendswap/utils/receiverFormat';
 	import { isAddress } from 'viem';
 	import { isEthAddress, magiRecipient } from '$lib/sendswap/utils/magiRecipient';
 	import { btcSendFeeReserve, maxSendableSats } from '$lib/stores/btcSpendable';
@@ -204,7 +206,17 @@
 	 *  a custom token isn't in the static catalog, so a bare
 	 *  `swapOptions.from.find(...)` returns undefined and the click does
 	 *  nothing at all. */
-	const fromOptions = $derived<AssetOption[]>([...swapOptions.from, ...customAssetOptions]);
+	// ETH can also be PAID FROM Ethereum: the transfer to the bridge vault
+	// carries the swap in its calldata (eth/evmSwapDeposit.ts). ETH only for
+	// now; USDC follows through MagiDeposit (EXPLICIT-1), never as a deposit
+	// first and a swap on Magi. Kept local, like toOptions: the shared
+	// catalog drives the deposit, withdraw and transfer pages too.
+	const fromOptions = $derived<AssetOption[]>([
+		...swapOptions.from.map((o) =>
+			o.coin.value === Coin.eth.value ? { ...o, networks: [Network.magi, Network.ethMainnet] } : o
+		),
+		...customAssetOptions
+	]);
 	// ETH and USDC can also be paid out on Ethereum: the router withdraws the
 	// output through the EVM bridge (destination_chain ETH, settleToEVM). Kept
 	// local: the shared catalog drives the withdraw and transfer pages too.
@@ -699,11 +711,21 @@
 		return () => clearTimeout(timer);
 	});
 
-	const destValid = $derived(destCheck.ok && (!hiveNameCheck || hiveNameCheck.state === 'present'));
+	/**
+	 * `recipientError` as well as `destCheck`: the shape test accepts any
+	 * 0x address with 40 hex digits, while `magiRecipient` also verifies an
+	 * EIP-55 checksum — a mistyped mixed-case address re-checksums to one
+	 * nobody owns, and the swap pays it on chain. The two rules were decided
+	 * on separate branches and only one of them gated Review.
+	 */
+	const destValid = $derived(
+		destCheck.ok && !recipientError && (!hiveNameCheck || hiveNameCheck.state === 'present')
+	);
 	/** Shown only once something has been typed, so an untouched field is not
 	 *  scolded for being empty. */
 	const destError = $derived.by(() => {
 		if (!destCheck.ok) return destAddress.trim() ? destCheck.reason : undefined;
+		if (recipientError) return recipientError;
 		switch (hiveNameCheck?.state) {
 			case 'missing':
 				return `There is no Hive account ${hiveNameCheck.name.replace(/^hive:/, '').replace(/^@/, '')}.`;
@@ -733,6 +755,20 @@
 		if (to.network.value === Network.hiveMainnet.value) {
 			const r = magiRecipient(addr, isVscTestnet());
 			return r.ok && r.did.startsWith('hive:') ? null : 'Enter a Hive account to receive on Hive.';
+		}
+		// A Bitcoin payout said nothing at all: `destValid` refused a malformed
+		// address, so Review went quiet and disabled, and this returned null
+		// because it only covered the Magi and Hive cases. The Ethereum branch had
+		// its own message; Bitcoin had none.
+		if (to.network.value === Network.btcMainnet.value) {
+			const r = checkReceiverFormat({
+				address: addr,
+				toCoin: Coin.btc.value,
+				isEvmPayout: false,
+				ethNetworkLabel: ETH_NETWORK,
+				testnet: isVscTestnet()
+			});
+			return r.ok ? null : r.reason;
 		}
 		return null;
 	});
@@ -932,6 +968,24 @@
 		const from = txState.from;
 		const fromAmount = txState.fromAmount;
 		if (!from || !fromAmount || fromAmount === '0') return false;
+		// BTC on Bitcoin, paid by an account that is not a Bitcoin wallet login:
+		// there is no balance here to check. The swap is funded by sending BTC to
+		// an address the mapping bot issues, from any wallet or exchange, so the
+		// app cannot see — and must not gate on — what the sender holds. Gating on
+		// it is what made this source a dead end for a Hive or EVM login: the
+		// balance read 0 and Review stayed disabled with no explanation.
+		const btcFromL1 =
+			from.coin.value === Coin.btc.value && from.network.value === Network.btcMainnet.value;
+		const btcWalletLogin =
+			auth.value?.provider === 'reown' && !!auth.value.did?.startsWith('did:pkh:bip122:');
+		if (btcFromL1 && !btcWalletLogin) return false;
+		// ETH paid from Ethereum (an EVM wallet login, #196): what pays is the
+		// wallet's ETH on Ethereum, which `accountBalance` does not hold (it is the
+		// Magi balance, so a wallet with no ETH on Magi read 0 and could never
+		// swap). The deposit itself checks the wallet's balance and gas before
+		// anything is signed (sendBridgeDepositFromWallet), as for BTC above.
+		if (from.coin.value === Coin.eth.value && from.network.value === Network.ethMainnet.value)
+			return false;
 		const bal = customTokens.some((t) => t.symbol === from.coin.value)
 			? ($customTokenBalances.bal[from.coin.value] ?? 0)
 			: getBalanceSmallestUnits($accountBalance, from.coin, from.network);
@@ -1344,10 +1398,36 @@
 	 * flows, but a swap cannot start there, and offering the card meant the
 	 * user only found out at Review — before the gate existed, it signed a
 	 * plain transfer of the output asset instead.
+	 *
+	 * And through `canPayFrom`, which is the signed-in wallet's half of the
+	 * same question: a reown login cannot sign on Hive L1 and a Hive login
+	 * cannot sign on Bitcoin, so those cards are not offered either. The two
+	 * rules are independent — one is about the pair, one about the login —
+	 * and the source step was offering sources the wallet could not pay from
+	 * until both were applied here.
 	 */
 	function selectableNetworks(opt: AssetOption): Network[] {
-		return opt.networks.filter((n) => isSelectableSource(opt.coin.value, n.value));
+		return opt.networks.filter(
+			(n) => isSelectableSource(opt.coin.value, n.value) && canPayFrom(n.value, auth.value)
+		);
 	}
+
+	// A source the wallet cannot pay from (kept from before a login switch)
+	// falls back to the same coin on Magi.
+	//
+	// `mustMoveSourceToMagi`, not `canPayFrom`: this effect WRITES, and
+	// SendSwap persists what it writes, so it must not fire on a login that has
+	// not resolved yet (`{ status: 'pending' }`, no `value`) or the stored Hive
+	// source of a Hive login is rewritten to Magi at every page load and saved
+	// that way. See sourceNetworks.ts.
+	$effect(() => {
+		const from = txState.from;
+		if (from && mustMoveSourceToMagi(from.network.value, auth)) {
+			untrack(() => {
+				txState.from = { coin: from.coin, network: Network.magi };
+			});
+		}
+	});
 
 	/**
 	 * Move to the network step, or skip it when there's nothing to choose.

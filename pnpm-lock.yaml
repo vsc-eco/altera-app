@@ -2477,11 +2477,11 @@ packages:
     resolution: {integrity: sha512-ZubSSl8TMljkdUyHApJGfB7xVrXfqsTh1pHsYImvHcmznh1DV/gswe8EnhaVG6eDkAOJEIFsSfaKele1aFt0/Q==}
 
   '@vsc.eco/market-core@https://market-sdk.okinoko.io/pkg/v/market-core-0.0.2-local.4e03cb1423.tgz':
-    resolution: {tarball: https://market-sdk.okinoko.io/pkg/v/market-core-0.0.2-local.4e03cb1423.tgz}
+    resolution: {integrity: sha512-JRwmlv2qnghDU0/MeeM8Wx/0A5AlXmVMNzcxEbThWVRxrI9JedLAAGhGpt581y64u0MEmfD/YuyuCTmPZqd8sg==, tarball: https://market-sdk.okinoko.io/pkg/v/market-core-0.0.2-local.4e03cb1423.tgz}
     version: 0.0.2-local.4e03cb1423
 
   '@vsc.eco/market-sdk@https://market-sdk.okinoko.io/pkg/v/market-sdk-0.0.2-local.4e03cb1423.tgz':
-    resolution: {tarball: https://market-sdk.okinoko.io/pkg/v/market-sdk-0.0.2-local.4e03cb1423.tgz}
+    resolution: {integrity: sha512-ulLY+kv3Xq4ARVS5E7kW7B433NDae49IN5geoaJRYx+qHN2dJWPau2j1v8UhAGAFeZZZpyiIVxJ/yW5KFzXptg==, tarball: https://market-sdk.okinoko.io/pkg/v/market-sdk-0.0.2-local.4e03cb1423.tgz}
     version: 0.0.2-local.4e03cb1423
 
   '@vsc.eco/market-widget@https://market-sdk.okinoko.io/pkg/v/market-widget-0.0.3-local.4e03cb1423.tgz':
@@ -2496,11 +2496,11 @@ packages:
         optional: true
 
   '@vsc.eco/token-core@https://token-sdk.okinoko.io/pkg/v/token-core-0.0.2-local.db1966e7e8.tgz':
-    resolution: {tarball: https://token-sdk.okinoko.io/pkg/v/token-core-0.0.2-local.db1966e7e8.tgz}
+    resolution: {integrity: sha512-KO512u2+CKMbhQtQVQcgskb0i7dabdx6k31KzkliOpVUjvltT2QAWExwT5vgbKz7p5z/FiKdlsTpHaO97iHcfA==, tarball: https://token-sdk.okinoko.io/pkg/v/token-core-0.0.2-local.db1966e7e8.tgz}
     version: 0.0.2-local.db1966e7e8
 
   '@vsc.eco/token-sdk@https://token-sdk.okinoko.io/pkg/v/token-sdk-0.0.2-local.db1966e7e8.tgz':
-    resolution: {tarball: https://token-sdk.okinoko.io/pkg/v/token-sdk-0.0.2-local.db1966e7e8.tgz}
+    resolution: {integrity: sha512-d3pcdcEiHqPmqUyryvhqfyhPP5vm3B6NokPmdCwfC9jzWVMa6fIsM1Amd/L37LMzhbHCPwqaaiMQUCbo8yYFEQ==, tarball: https://token-sdk.okinoko.io/pkg/v/token-sdk-0.0.2-local.db1966e7e8.tgz}
     version: 0.0.2-local.db1966e7e8
 
   '@vsc.eco/token-widget@https://token-sdk.okinoko.io/pkg/v/token-widget-0.0.2-local.db1966e7e8.tgz':

@@ -110,13 +110,14 @@ export const DEPOSIT_SWAP_REFUNDS_ACTIVE = true;
  * paid out on Ethereum (ETH or USDC to an Ethereum address): one that comes back
  * is swapped back to BTC and paid to the sender on Bitcoin.
  *
- * OFF until all of these are live on the network the app talks to: the BTC
- * mapping contract with proveSender, the router that passes a Bitcoin return
- * address, the EVM bridge that swaps a return back to BTC, and the mapping bot
- * that proves senders and accepts these instructions. With it off nothing
- * changes: Magi or Hive payouts only, and refund_to as before.
+ * ON since 12-01: all of it is live on mainnet. The BTC mapping contract with
+ * proveSender (567c207), the router that passes a Bitcoin return address
+ * (dex-router 3c27336, return_address on BTC), the EVM bridge that swaps a
+ * return back to BTC (2d17950, payoutreturn.go), and the mapping bot, which
+ * accepted a swap paid out on Ethereum with a Bitcoin refund_to (HTTP 201,
+ * 12-01 probe). Off, a swap paid with Bitcoin pays out on Magi or Hive only.
  */
-export const BTC_SENDER_REFUNDS_ACTIVE = false;
+export const BTC_SENDER_REFUNDS_ACTIVE = true;
 
 /**
  * Smallest deposit swap paid with Bitcoin, in sats: a failed swap's refund goes

@@ -1,4 +1,5 @@
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
+import { hasPositiveMinAmountOut } from '$lib/sendswap/utils/minAmountOut';
 import { getDidFromUsername } from '$lib/getAccountName';
 import {
 	BTC_SENDER_REFUNDS_ACTIVE,
@@ -99,6 +100,119 @@ export function btcAddressNetwork(raw: string | undefined): 'mainnet' | 'testnet
 }
 
 /**
+ * Whether a failed Ethereum payout can come back to this Bitcoin address: the
+ * router and the EVM bridge name the sender by its Magi identity, which the
+ * node derives for P2PKH, P2SH and P2WPKH only (go-vsc-node lib/dids btc.go).
+ * P2WPKH is a version-0 bech32 address with a 20-byte program (39 data
+ * characters); P2WSH (59) and Taproot (version 1) have none.
+ */
+export function btcPayoutCanReturnTo(raw: string | undefined): boolean {
+	const addr = (raw ?? '').trim();
+	if (!btcAddressNetwork(addr)) return false;
+	const lower = addr.toLowerCase();
+	const sep = lower.lastIndexOf('1');
+	if (sep > 0 && BECH32_HRP[lower.slice(0, sep)]) {
+		const data = lower.slice(sep + 1);
+		return data[0] === 'q' && data.length === 39;
+	}
+	return true; // base58: P2PKH or P2SH
+}
+
+/**
+ * Whether the signed-in login already supplies a Bitcoin address the contract
+ * can refund to.
+ *
+ * A `hive:` account or an 0x address is not one: the sender-refunds branch
+ * drops it (btcAddressNetwork rejects both), so the instruction carries no
+ * `refund_to` at all. That is harmless while the bot proves the sender, which
+ * is the primary path — but when the proof races the map or cannot be made,
+ * the BTC is HELD for a manual release (RefundNone, btc-mapping refund.go)
+ * instead of going home by itself. Such a login can name a fallback by hand.
+ */
+export function loginHasBtcRefundAddress(loginRefundTo: string | undefined): boolean {
+	return !!btcAddressNetwork(loginRefundTo);
+}
+
+export type BtcRefundAddressCheck = { ok: true } | { ok: false; reason: string };
+
+/**
+ * Check a Bitcoin refund address the user typed, for the field that offers one
+ * to a login that has none.
+ *
+ * Empty is `ok`: the address is OPTIONAL. Left blank the instruction carries no
+ * `refund_to` and behaves exactly as it does today, so the field can never make
+ * a swap worse than not having it.
+ *
+ * Typing one is safe in the ordinary case because the PROVEN sender always
+ * wins: btc-mapping `mapping.go` (SENDER-REFUND-1) sets the refund target from
+ * the proven sending address first and only falls back to the instruction's
+ * `refund_to`. A mistyped-but-valid address can therefore only matter in the
+ * branch that today means "held for a manual release" — which is the branch
+ * this field exists to fix.
+ *
+ * The Ethereum rule is not cosmetic. For a payout that settles asynchronously
+ * (anything but Magi or Hive — `settlesSynchronously`) the contract needs the
+ * return address to have a Magi identity, which the node derives for P2PKH,
+ * P2SH and P2WPKH only. Given a Taproot or P2WSH `refund_to` it declares the
+ * swap unusable and sends the BTC straight back instead of swapping, so a
+ * Taproot address here would silently turn the swap into a refund. Refused
+ * with the reason rather than accepted, since clearing the field is strictly
+ * better than that outcome.
+ */
+export function checkBtcRefundAddress(args: {
+	address: string | undefined;
+	/** The network the swap OUTPUT settles on (txState.to.network.value). */
+	toNetwork: string;
+	testnet: boolean;
+}): BtcRefundAddressCheck {
+	const addr = (args.address ?? '').trim();
+	if (!addr) return { ok: true };
+
+	const net = btcAddressNetwork(addr);
+	if (!net) {
+		return {
+			ok: false,
+			reason: args.testnet
+				? 'That is not a Bitcoin testnet address.'
+				: 'That is not a Bitcoin address. It starts with 1, 3 or bc1.'
+		};
+	}
+	const want = args.testnet ? 'testnet' : 'mainnet';
+	if (net !== want) {
+		return {
+			ok: false,
+			reason: `That address is for Bitcoin ${net}, but this swap is on ${want}.`
+		};
+	}
+	// Mirrors the builder's own refusal, so the user reads it while typing
+	// rather than on the dead deposit step.
+	if (args.toNetwork === Network.ethMainnet.value && !btcPayoutCanReturnTo(addr)) {
+		return {
+			ok: false,
+			reason:
+				'A payout on Ethereum can only come back to an address starting with 1, 3 or bc1q — not a bc1p (Taproot) one.'
+		};
+	}
+	return { ok: true };
+}
+
+/**
+ * Whether `min_amount_out` is one the mapping-bot instruction will take: a
+ * positive integer in the output asset's smallest units.
+ *
+ * Deliberately NOT `hasQuoteMinimum` (vscOperations/swap.ts), which counts a
+ * minimum of 0 as a quote ("a dust swap is still a quote"). Both refund
+ * branches below refuse 0, because `min_amount_out=0` lets the router fill at
+ * any price an hour later, when the deposit has its confirmations — which is
+ * the whole thing a refundable deposit swap is protecting. A UI that gates the
+ * deposit route must therefore ask THIS, not that, or it waves a dust swap
+ * through to a deposit step that then refuses to issue an address.
+ */
+export function hasBtcSwapMinAmountOut(min: string | undefined | null): boolean {
+	return hasPositiveMinAmountOut(min);
+}
+
+/**
  * Build the mapping-bot instruction for a BTC deposit swap.
  *
  * Same keys and encoding as the QuickSwap card: `swap_to`, `swap_asset_out`,
@@ -179,20 +293,32 @@ function finishBtcSwapInstruction(
 	}
 
 	if (senderRefunds) {
-		// The contract refunds the address that sent the BTC (it proves it): no
-		// refund address to give, and a hive: one would not be used. A Bitcoin
-		// wallet login's own address still goes along, as a fallback when the
-		// sending transaction cannot be proven.
+		// The contract refunds the address that sent the BTC (the mapping bot
+		// proves it before the map; the mainnet bot takes these instructions, 12-01
+		// probe): no refund address to give, and a hive: one would not be used. A
+		// Bitcoin wallet login's own address still goes along, as a fallback when
+		// the sending transaction cannot be proven.
 		const refundTo = (input.refundTo ?? '').trim();
 		const refundNetwork = btcAddressNetwork(refundTo);
 		if (
 			refundNetwork &&
 			(input.testnet === undefined || refundNetwork === (input.testnet ? 'testnet' : 'mainnet'))
 		) {
+			// An Ethereum payout that fails is swapped back to BTC and paid to the
+			// sender, named by its Magi identity, which exists only for P2PKH, P2SH
+			// and P2WPKH: from Taproot or P2WSH the contract refunds the BTC at once
+			// instead of swapping (btc-mapping mapping.go, magiNamesBtcAddress).
+			if (destinationChain === 'ETH' && !btcPayoutCanReturnTo(refundTo)) {
+				return {
+					ok: false,
+					error:
+						'A payout on Ethereum needs a Bitcoin address starting with 1, 3 or bc1q (not bc1p Taproot) to come back to if it fails: send from one of those.'
+				};
+			}
 			params.set('refund_to', refundTo);
 		}
 		const min = (input.minAmountOut ?? '').trim();
-		if (!/^[0-9]+$/.test(min) || /^0+$/.test(min)) {
+		if (!hasBtcSwapMinAmountOut(min)) {
 			return {
 				ok: false,
 				error: 'The quote is not ready yet: wait for the minimum amount received, then try again.'
@@ -233,7 +359,7 @@ function finishBtcSwapInstruction(
 		// (the deposit needs its confirmations first): never issue an address
 		// without one.
 		const min = (input.minAmountOut ?? '').trim();
-		if (!/^[0-9]+$/.test(min) || /^0+$/.test(min)) {
+		if (!hasBtcSwapMinAmountOut(min)) {
 			return {
 				ok: false,
 				error: 'The quote is not ready yet: wait for the minimum amount received, then try again.'

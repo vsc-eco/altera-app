@@ -29,7 +29,14 @@ vi.mock('./loader', () => ({
 const { default: ContractUpdatesSection } = await import('./ContractUpdatesSection.svelte');
 
 // Build a fixture matching PR #210's wire shape + the client enrichment.
-function knownUpdateView(overrides: Partial<{ id: string; activation_ts: string }> = {}) {
+function knownUpdateView(
+	overrides: Partial<{
+		id: string;
+		activation_ts: string;
+		creation_height: number;
+		activation_height: number;
+	}> = {}
+) {
 	return {
 		id: 'vsc1BoaniA5HW56GuQy6pVdoZfMcVaaDfnC8kp', // HIVE/HBD pool in CONTRACT_REGISTRY
 		code: 'bafkreiHiveHbdNewCidLive',
@@ -146,6 +153,32 @@ describe('ContractUpdatesSection — render contract', () => {
 			// metadata is absent.
 			expect(screen.getByText(/Upgrade · contract vsc1Unk/i)).toBeInTheDocument();
 		});
+	});
+
+	// Regression: 2026-11-30. One contract can have SEVERAL updates queued at
+	// once — mainnet had vsc1BdZFXb8… queued twice, six seconds apart, so the
+	// live payload was 5 rows with 4 distinct ids. The each block was keyed on
+	// u.id alone, and Svelte 5 throws each_key_duplicate on a repeated key:
+	// the "Pending 5" heading had already been patched when the list threw, so
+	// the section sat on "Loading pending updates…" forever with a count of 5
+	// beside it. The key must distinguish the queued versions, not the contract.
+	it('renders every queued update when one contract has two pending at once', async () => {
+		loadPendingUpdatesMock.mockResolvedValue({
+			source: 'live',
+			updates: [
+				knownUpdateView({ creation_height: 112_118_746, activation_height: 112_176_346 }),
+				knownUpdateView({ creation_height: 112_118_744, activation_height: 112_176_344 })
+			]
+		});
+		render(ContractUpdatesSection);
+
+		await waitFor(() => {
+			expect(screen.getByText('2')).toBeInTheDocument(); // Pending count
+		});
+		// Both rows present — not swallowed by a keying crash.
+		const rows = await screen.findAllByRole('link', { name: /Upgrade · Pool: HIVE \/ HBD/i });
+		expect(rows).toHaveLength(2);
+		expect(screen.queryByText(/loading pending updates/i)).not.toBeInTheDocument();
 	});
 
 	it('links each row to /witness-assistant/contract-update/[contractId]', async () => {

@@ -141,6 +141,10 @@ export function canUseMainnetSelf(
 	if (networkValue === 'magi') return true;
 	if (networkValue === 'hive_mainnet') return provider === 'aioha';
 	if (networkValue === 'btc_mainnet') return !!did?.startsWith('did:pkh:bip122:');
+	// An EVM login IS an Ethereum address, so it can be paid on Ethereum
+	// without one being typed — which is what makes an ETH or USDC payout to
+	// your own wallet selectable at all.
+	if (networkValue === 'eth_mainnet') return !!did?.startsWith('did:pkh:eip155:');
 	return false;
 }
 

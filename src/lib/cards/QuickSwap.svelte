@@ -33,8 +33,8 @@
 		getBalanceSmallestUnits,
 		type AccountBalance
 	} from '$lib/stores/currentBalance';
-	import { EVM_BRIDGE_ENABLED } from '$lib/constants';
-	import { isEthAddress } from '$lib/sendswap/utils/magiRecipient';
+	import { BTC_SENDER_REFUNDS_ACTIVE, EVM_BRIDGE_ENABLED } from '$lib/constants';
+	import { checkReceiverFormat, receiverPlaceholder } from '$lib/sendswap/utils/receiverFormat';
 	import { btcSendFeeReserve, maxSendableSats } from '$lib/stores/btcSpendable';
 	import { untrack } from 'svelte';
 	import { ArrowDown, ArrowUpDown, ChevronDown, Search } from '@lucide/svelte';
@@ -94,13 +94,17 @@
 	import { wagmiConfig } from '$lib/auth/reown';
 	import ReviewSwap from '$lib/sendswap/stages/ReviewSwap.svelte';
 	import PillButton from '$lib/PillButton.svelte';
-	import { validate as validateBtcAddr, Network as BtcNetwork } from 'bitcoin-address-validation';
 	import QRCode from 'qrcode';
 	import DepositAddressNotice from '$lib/sendswap/components/DepositAddressNotice.svelte';
 	import BtcSenderNotice from '$lib/sendswap/components/BtcSenderNotice.svelte';
+	import BtcRefundAddressField from '$lib/sendswap/components/BtcRefundAddressField.svelte';
 	import { ETH_NETWORK, ETH_PAYOUT_NOTE } from '$lib/sendswap/utils/ethNetworkCopy';
 	import {
+		btcAddressNetwork,
 		buildBtcSwapInstruction,
+		checkBtcRefundAddress,
+		hasBtcSwapMinAmountOut,
+		loginHasBtcRefundAddress,
 		hiveAccountExists,
 		requestBtcSwapDepositAddress
 	} from '$lib/magiTransactions/bitcoin/swapDeposit';
@@ -249,9 +253,9 @@
 	});
 
 	// From tokens: all available coins (BTC, HIVE, HBD) — exclude sHBD. ETH and
-	// USDC are not a source here: this card pays from a mainnet wallet, and the
-	// EVM bridge runs no swap on a MagiDeposit or USDC deposit (only a plain ETH
-	// transfer can carry one). They are swapped from Magi on the /swap page.
+	// USDC are not a source on this card: a payment from Ethereum must carry its
+	// instructions in a transaction the user's own Ethereum wallet signs (the
+	// /swap page). ETH and USDC already held on Magi are swapped on /swap too.
 	const fromAssetObjs: AssetObject[] = $derived(
 		swapOptions.from
 			.filter((opt) => opt.coin.value !== Coin.shbd?.value && !isEvmBridgeCoin(opt.coin))
@@ -273,10 +277,13 @@
 				(opt) =>
 					opt.coin.value !== Coin.shbd?.value &&
 					(!isEvmBridgeCoin(opt.coin) ||
-						// Paid on Ethereum, which needs the router called with the
-						// 0x address: a Hive login does that; a swap paid with
-						// Bitcoin cannot (its swap_to must be a Magi account).
-						(evmSwapCoins.has(opt.coin.value) && auth.value?.provider === 'aioha'))
+						// Paid on Ethereum (destination_chain ETH, the 0x address
+						// as did:pkh): a Hive login through the router, a Bitcoin
+						// wallet through the BTC contract's deposit swap, which pays
+						// out on Ethereum and refunds the sender since 567c207.
+						(evmSwapCoins.has(opt.coin.value) &&
+							(auth.value?.provider === 'aioha' ||
+								(BTC_SENDER_REFUNDS_ACTIVE && !!auth.value?.did?.startsWith('did:pkh:bip122:')))))
 			)
 			.map((opt) => ({
 				...opt.coin,
@@ -769,6 +776,30 @@
 		txState.from?.coin.value === Coin.btc.value &&
 			txState.from?.network.value === Network.btcMainnet.value
 	);
+	/**
+	 * An optional Bitcoin fallback refund address, for a login that has none of
+	 * its own. The proven sender outranks it, so it only decides what happens
+	 * when the sender cannot be proven: today that is a manual hold.
+	 */
+	let btcRefundAddress = $state('');
+	/** The login's own Bitcoin address, when it has one (a Bitcoin wallet login). */
+	const loginBtcRefund = $derived(loginHasBtcRefundAddress(auth.value?.address));
+	/** Offer the field only where it changes something: a BTC-funded swap on a
+	 *  login that cannot supply the address itself. */
+	const showBtcRefundField = $derived(paysBitcoinFee && !loginBtcRefund);
+	const btcRefundCheck = $derived(
+		checkBtcRefundAddress({
+			address: btcRefundAddress,
+			toNetwork: txState.to?.network.value ?? '',
+			testnet: isVscTestnet()
+		})
+	);
+	/** What goes in the instruction: the login's address when it has one, else
+	 *  whatever was typed (blank stays blank, which is today's behaviour). */
+	const btcRefundTo = $derived(
+		loginBtcRefund ? auth.value?.address : btcRefundAddress.trim() || undefined
+	);
+
 	const maxSendable = $derived.by(() => {
 		if (!maxAmount) return undefined;
 		if (!paysBitcoinFee) return maxAmount;
@@ -830,16 +861,45 @@
 	 * connected wallet. Hive (aioha) → hive/hbd; Bitcoin/EVM (reown) →
 	 * btc. Everything else is disabled in the picker.
 	 */
+	/**
+	 * Whether the typed receiver suits the output, read as you type. The rules
+	 * live in receiverFormat.ts because `validateSwap()` below enforces the same
+	 * ones on submit — they were written out twice and only one of them ran.
+	 */
+	const receiverCheck = $derived(
+		checkReceiverFormat({
+			address: txState.toUsername,
+			toCoin: txState.to?.coin.value,
+			isEvmPayout: !!evmPayout,
+			ethNetworkLabel: ETH_NETWORK,
+			testnet: isVscTestnet()
+		})
+	);
+
+	/** Only a Bitcoin wallet login can send the BTC from the app. Everyone else
+	 *  pays the issued deposit address themselves. */
+	const btcWalletLogin = $derived(
+		auth.value?.provider === 'reown' && !!auth.value.did?.startsWith('did:pkh:bip122:')
+	);
+
 	const fromAllowedValues = $derived.by(() => {
 		const provider = auth.value?.provider;
 		const did = auth.value?.did ?? '';
-		// QuickSwap is strictly mainnet ↔ mainnet — the FROM side must
-		// be an asset the connected wallet can actually sign for on
-		// its native chain. Aioha = Hive L1 → HIVE/HBD; reown BTC
-		// (Leather/Xverse via BitcoinAdapter) → BTC; reown EVM = no
-		// QuickSwap source yet.
-		if (provider === 'aioha') return new Set([Coin.hive.value, Coin.hbd.value]);
-		if (provider === 'reown' && did.startsWith('did:pkh:bip122:')) return new Set([Coin.btc.value]);
+		// QuickSwap is strictly mainnet ↔ mainnet — the FROM side must be an asset
+		// the user can actually pay from on its native chain. Aioha = Hive L1 →
+		// HIVE/HBD; reown BTC (Leather/Xverse via BitcoinAdapter) → BTC.
+		//
+		// BTC is offered to EVERY login, which it was not before. Paying with BTC
+		// does not need a Bitcoin wallet login: the mapping bot issues a deposit
+		// address and the user pays it from any wallet or exchange, by hand or by
+		// scanning the QR. Only SENDING it from the app needs the login
+		// (btcWalletLogin below). A failed swap goes back to the address that sent
+		// the BTC — proven by the bot, not taken from the login — so a Hive or EVM
+		// login costs nothing here. Showing BTC as "Not supported by your wallet"
+		// hid a route that works.
+		const btc = new Set([Coin.btc.value]);
+		if (provider === 'aioha') return new Set([Coin.hive.value, Coin.hbd.value, ...btc]);
+		if (provider === 'reown') return btc;
 		return new Set<string>();
 	});
 
@@ -1095,24 +1155,21 @@
 		// BTC target: receiver must be a valid Bitcoin address on the
 		// appropriate network. Reject early so we never send a swap
 		// instruction with a malformed/non-BTC recipient.
-		if (txState.to?.coin.value === Coin.btc.value) {
-			const addr = txState.toUsername?.trim() ?? '';
-			const net = isVscTestnet() ? BtcNetwork.testnet : BtcNetwork.mainnet;
-			if (!validateBtcAddr(addr, net)) {
-				setError(
-					isVscTestnet()
-						? 'Enter a valid Bitcoin testnet address'
-						: 'Enter a valid Bitcoin mainnet address'
-				);
-				return false;
-			}
+		// The same rule the field reports as you type (receiverFormat.ts), so the
+		// two cannot drift. Kept as a hard stop too: the field is advisory and
+		// this is what actually refuses to sign.
+		if (!receiverCheck.ok) {
+			setError(receiverCheck.reason);
+			return false;
+		}
+		// An unusable refund address is refused rather than dropped: the builder
+		// would silently leave it out, and the user would believe they had a
+		// fallback they do not have. Blank is fine and means "no fallback".
+		if (!btcRefundCheck.ok) {
+			setError(btcRefundCheck.reason);
+			return false;
 		}
 		if (evmPayout) {
-			const addr = txState.toUsername?.trim() ?? '';
-			if (!isEthAddress(addr) || /^0x0{40}$/i.test(addr)) {
-				setError('Enter a valid Ethereum address (0x...)');
-				return false;
-			}
 			if (evmPayout.belowMin) {
 				setError(
 					evmPayout.min == null
@@ -1175,11 +1232,17 @@
 		// and the mapping bot's `swap_to` instruction routes it through
 		// the DEX router on Magi so the recipient ends up with the
 		// swapped `toCoin`.
-		if (
-			auth.value?.provider === 'reown' &&
-			auth.value.did?.startsWith('did:pkh:bip122:') &&
-			txState.from?.coin.value === Coin.btc.value
-		) {
+		// Any login, not just a Bitcoin wallet one: the deposit address is what
+		// funds the swap, and it is paid from wherever the user keeps their BTC.
+		if (txState.from?.coin.value === Coin.btc.value) {
+			// `noQuote` above asks `hasQuoteMinimum`, which counts a minimum of 0
+			// as a quote; the deposit instruction refuses it. Without this the card
+			// opened the deposit step onto the builder's own refusal.
+			if (!hasBtcSwapMinAmountOut(txState.minAmountOut)) {
+				setError(SWAP_NEEDS_QUOTE_MESSAGE);
+				swapLoading = false;
+				return;
+			}
 			btcDepositAddress = null;
 			btcDepositError = null;
 			btcDepositToggle(true);
@@ -1204,7 +1267,7 @@
 					toCoin: txState.to!.coin.value,
 					toNetwork: txState.to!.network.value,
 					amountSats: inputAmount.amount,
-					refundTo: auth.value?.address,
+					refundTo: btcRefundTo,
 					minAmountOut: txState.minAmountOut,
 					payoutGasLimit: btcPayoutGasLimit,
 					testnet: isVscTestnet()
@@ -1599,17 +1662,28 @@
 	<!-- Receiver -->
 	<div class="receiver-field">
 		<label for="quickswap-receiver" class="field-label">Receiver *</label>
-		<div class="receiver-input-wrap" class:error={missingReceiver && hasAmount}>
+		<div
+			class="receiver-input-wrap"
+			class:error={(missingReceiver && hasAmount) || !receiverCheck.ok}
+		>
 			<input
 				id="quickswap-receiver"
 				type="text"
 				required
 				bind:value={txState.toUsername}
-				placeholder={evmPayout ? `${ETH_NETWORK} address (0x...)` : 'username or address'}
+				placeholder={receiverPlaceholder({
+					toCoin: txState.to?.coin.value,
+					isEvmPayout: !!evmPayout,
+					ethNetworkLabel: ETH_NETWORK,
+					testnet: isVscTestnet()
+				})}
 				autocomplete="off"
 				spellcheck="false"
 			/>
 		</div>
+		{#if !receiverCheck.ok}
+			<p class="receiver-hint receiver-warn">{receiverCheck.reason}</p>
+		{/if}
 		{#if evmPayout}
 			{@const unit = evmPayout.coin.label}
 			{@const dec = evmPayout.coin.decimalPlaces}
@@ -1640,6 +1714,14 @@
 			{/if}
 		{/if}
 	</div>
+
+	{#if showBtcRefundField}
+		<BtcRefundAddressField
+			bind:value={btcRefundAddress}
+			error={btcRefundCheck.ok ? null : btcRefundCheck.reason}
+			testnet={isVscTestnet()}
+		/>
+	{/if}
 
 	<!-- Slippage -->
 	<div class="slippage-row">
@@ -1871,7 +1953,7 @@
 				<p class="btc-deposit-error">{btcDepositError}</p>
 			{:else if btcDepositAddress}
 				<DepositAddressNotice />
-				<BtcSenderNotice />
+				<BtcSenderNotice hasBtcRefundFallback={!!btcAddressNetwork(btcRefundTo)} />
 				{#if btcDepositQr}
 					<div class="btc-deposit-qr">
 						<img src={btcDepositQr} alt="Deposit address QR code" width="220" height="220" />
@@ -1894,15 +1976,22 @@
 				</div>
 
 				<div class="btc-deposit-actions">
+					<!-- Only a Bitcoin wallet login can send it from here; every other
+					     login pays the address above by hand or by scanning the QR. -->
+					{#if btcWalletLogin}
+						<PillButton
+							styleType="invert submit"
+							onclick={sendBtcViaConnectedWallet}
+							disabled={swapLoading || btcSending}
+						>
+							Send with connected wallet
+						</PillButton>
+					{/if}
 					<PillButton
-						styleType="invert submit"
-						onclick={sendBtcViaConnectedWallet}
-						disabled={swapLoading || btcSending}
+						styleType={btcWalletLogin ? 'outline' : 'invert submit'}
+						onclick={() => btcDepositToggle(false)}
 					>
-						Send with connected wallet
-					</PillButton>
-					<PillButton styleType="outline" onclick={() => btcDepositToggle(false)}>
-						I'll send manually
+						{btcWalletLogin ? "I'll send manually" : 'Done'}
 					</PillButton>
 				</div>
 				{#if swapStatus}

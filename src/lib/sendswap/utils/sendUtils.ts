@@ -704,6 +704,16 @@ export async function send(
 	if (intermediary == Network.magi) {
 		// console.log('intermediary network is Magi');
 		if (auth.value?.provider == 'reown') {
+			// HIVE/HBD paid from Hive needs a Hive signature (the gateway deposit).
+			// Since HIVE -> HBD on Hive rails through Magi, a wallet login would reach
+			// getEVMOpType below with a Hive source and sign an op that moves nothing
+			// from Hive; the swap page does not offer that source to wallet logins.
+			if (details instanceof SwapTxState && fromNetwork.value === Network.hiveMainnet.value) {
+				const msg =
+					'HIVE and HBD on Hive need a Hive wallet: sign in with Keychain or HiveAuth, or swap them from your Magi balance.';
+				setStatus(msg, true);
+				return new Error(msg);
+			}
 			const isBtcWallet = auth.value.did.startsWith('did:pkh:bip122:');
 			const client = createClient(auth.value.did);
 

@@ -1163,8 +1163,8 @@
 			}))
 	);
 
-	/** Custom tokens as picker entries. These are NOT shown in the top-level
-	 *  chip row — a single "Custom" chip stands in for the whole category and
+	/** Custom tokens as picker entries. Only the one currently selected gets a
+	 *  chip in the top-level row; the rest live behind the "Custom" chip, which
 	 *  drills into this list, so the row stays short as tokens are added. */
 	const customAssetObjs: AssetObject[] = $derived(
 		customAssetOptions.map((opt) => ({
@@ -1174,9 +1174,9 @@
 		}))
 	);
 
-	/** The custom token currently sitting in the from/to slot, if any. The
-	 *  category chip renders as that token so the row still reflects the real
-	 *  selection instead of a generic "Custom" while LASSECASH is picked. */
+	/** The custom token currently sitting in the from/to slot, if any. It gets
+	 *  its own chip in the row so the selection is visible without opening the
+	 *  category — the "Custom" chip stays put next to it. */
 	const activeCustomObj = $derived(
 		customAssetObjs.find(
 			(o) => o.value === txState.from?.coin.value || o.value === txState.to?.coin.value
@@ -1919,28 +1919,35 @@
 				{/if}
 			</button>
 		{/each}
-		{#if customAssetObjs.length > 0}
-			{@const customIsFrom =
-				!!activeCustomObj && activeCustomObj.value === txState.from?.coin.value}
-			{@const customIsTo = !!activeCustomObj && activeCustomObj.value === txState.to?.coin.value}
+		<!-- The custom token in play gets its own chip, beside (not instead of)
+		     the category chip: folding the two together hid the only way back
+		     into the list, so a second custom token was unreachable once the
+		     first was picked. Filtered by the search box like any other token
+		     chip; the category chip below always stays. -->
+		{#if activeCustomObj && getFilteredTokens([activeCustomObj]).length > 0}
+			{@const customIsFrom = activeCustomObj.value === txState.from?.coin.value}
+			{@const customIsTo = activeCustomObj.value === txState.to?.coin.value}
 			{@const customIsSelected = customIsFrom || customIsTo}
-			{@const customIsActive =
-				activeValue !== undefined && customAssetObjs.some((o) => o.value === activeValue)}
+			{@const customIsActive = activeValue !== undefined && activeCustomObj.value === activeValue}
 			<button
 				class={[
 					'token-chip',
-					'token-chip-category',
 					{ active: customIsActive, muted: customIsSelected && !customIsActive }
 				]}
-				onclick={openCustomStep}
+				onclick={() => selectToken(activeCustomObj!)}
 			>
-				<img src={activeCustomObj?.icon ?? CUSTOM_TOKEN_ICON} alt="" class="chip-icon" />
-				<span>{activeCustomObj ? coinDisplayLabel(activeCustomObj) : 'Custom'}</span>
+				<img src={activeCustomObj.icon} alt={activeCustomObj.label} class="chip-icon" />
+				<span>{coinDisplayLabel(activeCustomObj)}</span>
 				{#if customIsSelected && !customIsActive}
 					<span class="chip-role-badge">{customIsFrom ? 'FROM' : 'TO'}</span>
-				{:else}
-					<span class="chip-chevron" aria-hidden="true"><ChevronRight size={14} /></span>
 				{/if}
+			</button>
+		{/if}
+		{#if customAssetObjs.length > 0}
+			<button class="token-chip token-chip-category" onclick={openCustomStep}>
+				<img src={CUSTOM_TOKEN_ICON} alt="" class="chip-icon" />
+				<span>Custom</span>
+				<span class="chip-chevron" aria-hidden="true"><ChevronRight size={14} /></span>
 			</button>
 		{/if}
 	</div>
@@ -2326,8 +2333,8 @@
 						{@const unit = coinDisplayLabel(evmPayout.coin)}
 						{@const dec = evmPayout.coin.decimalPlaces}
 						<p class="dest-hint sm-caption">
-							{unit} is sent to this address on {ETH_NETWORK} by the bridge. {ETH_PAYOUT_NOTE} Its
-							proving fee ({shortUnits(evmPayout.proofFee, dec)}
+							{unit} is sent to this address on {ETH_NETWORK} by the bridge. {ETH_PAYOUT_NOTE} Its proving
+							fee ({shortUnits(evmPayout.proofFee, dec)}
 							{unit}) and the Ethereum gas come out of the amount.
 							{#if payoutLine?.arrives != null && payoutLine.gas != null}
 								Ethereum gas now: {shortUnits(payoutLine.gas, dec)}
@@ -2360,8 +2367,7 @@
 									Loading the bridge's minimum withdrawal&hellip;
 								{:else}
 									A payout on Ethereum needs at least {shortUnits(evmPayout.min, dec)}
-									{unit} after the bridge's proving fee (its minimum withdrawal): swap a larger
-									amount.
+									{unit} after the bridge's proving fee (its minimum withdrawal): swap a larger amount.
 								{/if}
 							</p>
 						{/if}

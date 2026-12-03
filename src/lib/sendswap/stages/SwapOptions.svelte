@@ -113,6 +113,13 @@
 	 *  against HBD, so they slot straight into the same routing as the natives. */
 	let customTokens = $state.raw<CustomToken[]>([]);
 	let customPools = $state.raw<TypedPoolDepths[]>([]);
+	/** False until the EVM pool reads have stopped being retried. ETH and USDC
+	 *  are listed in the picker while it is false: hiding them until their
+	 *  reserves land made them appear several seconds into the page, which
+	 *  reads as "ETH is not swappable" and then as a glitch when it shows up.
+	 *  A pair whose pools are still arriving already shows the pending
+	 *  spinner, so listing them early costs nothing. */
+	let evmPoolsSettled = $state(!EVM_BRIDGE_ENABLED);
 	/** True until the first full pool load settles. Lets the swap-calc effect
 	 *  tell "pools still arriving" (show a spinner) apart from "this pair has
 	 *  no route" (show nothing) — previously inferred from the two native
@@ -145,10 +152,18 @@
 			if (hiveHbd) hiveHbdPool = hiveHbd;
 			if (btcHbd) btcHbdPool = btcHbd;
 			// An empty pool has no reserves and no route: its asset stays off both lists.
-			if (evm)
-				evmPools = evm.filter(
+			// MERGED, not assigned: each round refetches both EVM pools while
+			// fewer than two are in hand, so assigning would let a round where
+			// the node hiccupped drop a pool that had already loaded — ETH
+			// appearing and then vanishing again mid-session.
+			if (evm) {
+				const fresh = evm.filter(
 					(d): d is TypedPoolDepths => d != null && d.reserve0 > 0n && d.reserve1 > 0n
 				);
+				const byPair = new Map(evmPools.map((p) => [`${p.asset0}/${p.asset1}`, p]));
+				for (const d of fresh) byPair.set(`${d.asset0}/${d.asset1}`, d);
+				evmPools = [...byPair.values()];
+			}
 			customTokens = tokens;
 
 			// Each custom token pairs against HBD. Load them alongside the
@@ -165,9 +180,17 @@
 				customTokens = tokens.filter((t) => routable.has(t.symbol));
 			}
 
-			if (hiveHbdPool && btcHbdPool) {
+			// The natives alone used to end the loop, so a round that missed the
+			// EVM pools was never retried and ETH/USDC stayed off the picker for
+			// the rest of the session with no retry affordance (the retry button
+			// keys off poolLoadFailed, which only the natives set).
+			const evmReady = !EVM_BRIDGE_ENABLED || evmPools.length >= 2;
+			// The spinner still keys off the natives: a HIVE/HBD swap should not
+			// wait behind a pool it never routes through.
+			if (hiveHbdPool && btcHbdPool) poolsLoading = false;
+			if (hiveHbdPool && btcHbdPool && evmReady) {
+				evmPoolsSettled = true;
 				poolLoadingRetry = false;
-				poolsLoading = false;
 				return;
 			}
 			// Wait before retrying (1s, 2s, 4s)
@@ -175,9 +198,15 @@
 				await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
 			}
 		}
-		poolLoadFailed = true;
+		// Attempts exhausted. The banner this raises says the pools could not be
+		// loaded at all, so raise it only when a NATIVE pool is still missing:
+		// now that the loop also waits for the EVM pools, reaching here with the
+		// natives in hand means only ETH/USDC are absent, which the picker
+		// expresses by dropping them rather than by failing the whole card.
+		if (!hiveHbdPool || !btcHbdPool) poolLoadFailed = true;
 		poolLoadingRetry = false;
 		poolsLoading = false;
+		evmPoolsSettled = true;
 	}
 
 	onMount(() => {
@@ -1054,11 +1083,12 @@
 				size: 'medium'
 			}
 		},
-		// ETH and USDC held on Magi, once their pool has loaded (as the To list
-		// already offers them). send() approves the router on the EVM bridge
-		// first, the way it approves BTC on the BTC contract.
+		// ETH and USDC held on Magi (as the To list already offers them). send()
+		// approves the router on the EVM bridge first, the way it approves BTC
+		// on the BTC contract. Listed until their pool read settles, then only
+		// if it found a pool: see `evmPoolsSettled`.
 		...[Coin.eth, Coin.usdc]
-			.filter((coin) => swapAssets.has(coin.value))
+			.filter((coin) => !evmPoolsSettled || swapAssets.has(coin.value))
 			.map((coin) => ({
 				...coin,
 				snippet: assetCard,
@@ -1071,9 +1101,14 @@
 	]);
 	const toAssetObjs: AssetObject[] = $derived(
 		swapOptions.to
-			// ETH/USDC only once their pool has loaded, as on the From side: an
-			// empty pool has no route and the swap could not be quoted.
-			.filter((opt) => !isEvmBridgeCoin(opt.coin) || swapAssets.has(opt.coin.value))
+			// ETH/USDC drop off only once their pool read has settled without
+			// finding a pool, as on the From side: an empty pool has no route and
+			// the swap could not be quoted. Until then they are listed, so they
+			// do not appear a few seconds into the page.
+			.filter(
+				(opt) =>
+					!isEvmBridgeCoin(opt.coin) || !evmPoolsSettled || swapAssets.has(opt.coin.value)
+			)
 			.map((opt) => ({
 				...opt.coin,
 				snippet: assetCard,

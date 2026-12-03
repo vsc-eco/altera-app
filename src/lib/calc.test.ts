@@ -551,7 +551,9 @@ describe('pool and LP math', () => {
 
 describe('resource credits', () => {
 	it('pads a measured cost by the margin', () => {
-		expect(sizeRcLimit(1000, 50_000)).toEqual({ ok: true, rcLimit: 1250 });
+		// RC_MARGIN is 1.5, the factor the swap path sizes with; rcSizing.test.ts
+		// pins the constant itself.
+		expect(sizeRcLimit(1000, 50_000)).toEqual({ ok: true, rcLimit: 1500 });
 	});
 
 	it('caps at what the account has and at the node maximum', () => {

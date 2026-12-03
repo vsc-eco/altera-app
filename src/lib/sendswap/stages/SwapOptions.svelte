@@ -712,31 +712,6 @@
 	});
 
 	/**
-	 * `recipientError` as well as `destCheck`: the shape test accepts any
-	 * 0x address with 40 hex digits, while `magiRecipient` also verifies an
-	 * EIP-55 checksum — a mistyped mixed-case address re-checksums to one
-	 * nobody owns, and the swap pays it on chain. The two rules were decided
-	 * on separate branches and only one of them gated Review.
-	 */
-	const destValid = $derived(
-		destCheck.ok && !recipientError && (!hiveNameCheck || hiveNameCheck.state === 'present')
-	);
-	/** Shown only once something has been typed, so an untouched field is not
-	 *  scolded for being empty. */
-	const destError = $derived.by(() => {
-		if (!destCheck.ok) return destAddress.trim() ? destCheck.reason : undefined;
-		if (recipientError) return recipientError;
-		switch (hiveNameCheck?.state) {
-			case 'missing':
-				return `There is no Hive account ${hiveNameCheck.name.replace(/^hive:/, '').replace(/^@/, '')}.`;
-			case 'unreachable':
-				return 'Could not check that Hive account. Try again.';
-			default:
-				return undefined;
-		}
-	});
-
-	/**
 	 * Why the typed receiver cannot be paid, for a swap kept on Magi or paid
 	 * on Hive (null when it can). Strict (magiRecipient): a mistyped 0x
 	 * checksum would re-checksum to an address nobody owns, "@bob" or an
@@ -771,6 +746,31 @@
 			return r.ok ? null : r.reason;
 		}
 		return null;
+	});
+
+	/**
+	 * `recipientError` as well as `destCheck`: the shape test accepts any
+	 * 0x address with 40 hex digits, while `magiRecipient` also verifies an
+	 * EIP-55 checksum — a mistyped mixed-case address re-checksums to one
+	 * nobody owns, and the swap pays it on chain. The two rules were decided
+	 * on separate branches and only one of them gated Review.
+	 */
+	const destValid = $derived(
+		destCheck.ok && !recipientError && (!hiveNameCheck || hiveNameCheck.state === 'present')
+	);
+	/** Shown only once something has been typed, so an untouched field is not
+	 *  scolded for being empty. */
+	const destError = $derived.by(() => {
+		if (!destCheck.ok) return destAddress.trim() ? destCheck.reason : undefined;
+		if (recipientError) return recipientError;
+		switch (hiveNameCheck?.state) {
+			case 'missing':
+				return `There is no Hive account ${hiveNameCheck.name.replace(/^hive:/, '').replace(/^@/, '')}.`;
+			case 'unreachable':
+				return 'Could not check that Hive account. Try again.';
+			default:
+				return undefined;
+		}
 	});
 
 	/**
@@ -2569,9 +2569,6 @@
 	.dest-hint {
 		margin: 0;
 		color: var(--dash-text-muted);
-	}
-	.dest-hint.dest-error {
-		color: var(--dash-accent-red);
 	}
 
 	/* ── Dialog: Token Grid ── */

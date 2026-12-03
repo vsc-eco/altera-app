@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { canPayFrom, mustMoveSourceToMagi } from './sourceNetworks';
+import { canPayFrom, isSourceOffered, mustMoveSourceToMagi } from './sourceNetworks';
 import { Network } from './sendOptions';
 
 const hive = { provider: 'aioha', did: 'hive:alice' };
@@ -112,6 +112,57 @@ describe('SwapOptions wires the write through mustMoveSourceToMagi', () => {
 			expect(after, 'canPayFrom must not gate a write to txState.from').not.toMatch(
 				/txState\.from\s*=/
 			);
+		}
+	});
+});
+
+describe('isSourceOffered: what the source step shows before a login resolves', () => {
+	const hiveLogin = { provider: 'aioha', did: 'hive:alice' };
+	const evmLogin = {
+		provider: 'reown',
+		did: 'did:pkh:eip155:1:0x00000000000000000000000000000000000000b2'
+	};
+
+	// The regression this exists for: the logged-out swap screen is the app's
+	// front door, and filtering it through `canPayFrom` left Magi as the only
+	// source for HIVE and HBD — so "Hive Mainnet" could not be selected at all.
+	it('hides nothing when nobody is logged in', () => {
+		for (const auth of [
+			undefined,
+			{ status: 'none' as const },
+			{ status: 'pending' as const },
+			// authenticated but half-built: no wallet to judge against either
+			{ status: 'authenticated' as const }
+		]) {
+			expect(isSourceOffered(Network.hiveMainnet.value, auth)).toBe(true);
+			expect(isSourceOffered(Network.ethMainnet.value, auth)).toBe(true);
+			expect(isSourceOffered(Network.magi.value, auth)).toBe(true);
+		}
+	});
+
+	it('defers to canPayFrom once a wallet is known', () => {
+		const hive = { status: 'authenticated' as const, value: hiveLogin };
+		const evm = { status: 'authenticated' as const, value: evmLogin };
+		expect(isSourceOffered(Network.hiveMainnet.value, hive)).toBe(true);
+		expect(isSourceOffered(Network.hiveMainnet.value, evm)).toBe(false);
+		expect(isSourceOffered(Network.ethMainnet.value, evm)).toBe(true);
+		expect(isSourceOffered(Network.ethMainnet.value, hive)).toBe(false);
+		expect(isSourceOffered(Network.magi.value, evm)).toBe(true);
+	});
+
+	// The two halves have to agree about a login that is not there, or a source
+	// is offered and then rewritten, or hidden and then kept.
+	it('agrees with mustMoveSourceToMagi on every login state', () => {
+		for (const auth of [
+			undefined,
+			{ status: 'none' as const },
+			{ status: 'pending' as const },
+			{ status: 'authenticated' as const, value: hiveLogin },
+			{ status: 'authenticated' as const, value: evmLogin }
+		]) {
+			for (const net of [Network.hiveMainnet.value, Network.ethMainnet.value]) {
+				expect(isSourceOffered(net, auth)).toBe(!mustMoveSourceToMagi(net, auth));
+			}
 		}
 	});
 });

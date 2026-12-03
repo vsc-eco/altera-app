@@ -35,7 +35,7 @@
 		getBalanceSmallestUnits
 	} from '$lib/stores/currentBalance';
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
-	import { canPayFrom, mustMoveSourceToMagi } from '$lib/sendswap/utils/sourceNetworks';
+	import { isSourceOffered, mustMoveSourceToMagi } from '$lib/sendswap/utils/sourceNetworks';
 	import { checkReceiverFormat } from '$lib/sendswap/utils/receiverFormat';
 	import { isAddress } from 'viem';
 	import { isEthAddress, magiRecipient } from '$lib/sendswap/utils/magiRecipient';
@@ -1399,16 +1399,19 @@
 	 * user only found out at Review — before the gate existed, it signed a
 	 * plain transfer of the output asset instead.
 	 *
-	 * And through `canPayFrom`, which is the signed-in wallet's half of the
-	 * same question: a reown login cannot sign on Hive L1 and a Hive login
-	 * cannot sign on Bitcoin, so those cards are not offered either. The two
-	 * rules are independent — one is about the pair, one about the login —
-	 * and the source step was offering sources the wallet could not pay from
-	 * until both were applied here.
+	 * And through `isSourceOffered`, which is the signed-in wallet's half of the
+	 * same question: a reown login cannot sign on Hive L1, so that card is not
+	 * offered to one. The two rules are independent — one is about the pair,
+	 * one about the login — and the source step was offering sources the wallet
+	 * could not pay from until both were applied here.
+	 *
+	 * `isSourceOffered` and not `canPayFrom`: with no login resolved yet it
+	 * hides nothing, so the logged-out front door still offers HIVE and HBD on
+	 * Hive. `canPayFrom` alone refuses every mainnet without a wallet to ask.
 	 */
 	function selectableNetworks(opt: AssetOption): Network[] {
 		return opt.networks.filter(
-			(n) => isSelectableSource(opt.coin.value, n.value) && canPayFrom(n.value, auth.value)
+			(n) => isSelectableSource(opt.coin.value, n.value) && isSourceOffered(n.value, auth)
 		);
 	}
 

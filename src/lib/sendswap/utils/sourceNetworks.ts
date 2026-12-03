@@ -64,3 +64,23 @@ export function mustMoveSourceToMagi(network: string, auth: AuthStateLike): bool
 	if (network === Network.magi.value) return false;
 	return !canPayFrom(network, auth.value);
 }
+
+/**
+ * Whether the source step should OFFER `network` for the login as it stands.
+ *
+ * `canPayFrom` answers for a wallet that exists. This answers when one does
+ * not yet: until the login resolves — `{ status: 'pending' }` at mount, or
+ * 'none' on the logged-out swap screen, which is the app's front door — nothing
+ * is hidden. There is no wallet for the source to be incompatible with, the
+ * balance check and Review already refuse what cannot be signed, and hiding it
+ * instead told a logged-out visitor that HIVE and HBD cannot be swapped from
+ * Hive at all: the only source left was Magi, so "mainnet" could not be picked.
+ *
+ * Same guard as `mustMoveSourceToMagi`, for the same reason — one half decides
+ * what is offered, the other what a stale selection is moved to, and they have
+ * to agree about a login that is not there.
+ */
+export function isSourceOffered(network: string, auth: AuthStateLike): boolean {
+	if (auth?.status !== 'authenticated' || !auth.value) return true;
+	return canPayFrom(network, auth.value);
+}

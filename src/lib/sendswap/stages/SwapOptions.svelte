@@ -20,6 +20,7 @@
 		type CoinOnNetwork,
 		type AssetOption,
 		isOfferableSwapSource,
+		mainnetSwapDest,
 		resolveSourceNetwork
 	} from '$lib/sendswap/utils/sendOptions';
 	import AmountInput from '$lib/currency/AmountInput.svelte';
@@ -66,6 +67,7 @@
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
 	import { browser } from '$app/environment';
 	import {
+		canUseMainnetSelf,
 		recipientHint,
 		resolveDestNetwork,
 		validateRecipient,
@@ -1275,12 +1277,12 @@
 	// ── Multi-step dialog state ──
 	// 'custom' is a drill-in from the Custom chip: custom tokens are NOT listed
 	// alongside the native ones, they live one level down behind that chip.
-	let dialogStep = $state<'tokens' | 'custom' | 'source'>('tokens');
+	let dialogStep = $state<'tokens' | 'custom' | 'source' | 'dest'>('tokens');
 	/** Which list the 'source' step was reached from, so Back returns there
 	 *  rather than always dumping the user back on the top-level chips. */
 	let sourceReturnStep = $state<'tokens' | 'custom'>('tokens');
 	const dialogBack = $derived(
-		dialogStep === 'source'
+		dialogStep === 'source' || dialogStep === 'dest'
 			? () => {
 					dialogStep = sourceReturnStep;
 					tempCoinOpt = undefined;
@@ -1455,6 +1457,70 @@
 		dialogStep = 'source';
 	}
 
+	/**
+	 * Where the OUTPUT can land for this asset: Magi, plus its mainnet when it
+	 * has one. Read through `mainnetSwapDest`, which is the same rule the
+	 * settlement toggle resolves with, so the picker and the toggle cannot
+	 * disagree about what exists.
+	 */
+	function destNetworks(coinOpt: AssetOption): Network[] {
+		const mainnet = mainnetSwapDest(coinOpt.coin.value);
+		return mainnet.value === Network.magi.value ? [Network.magi] : [Network.magi, mainnet];
+	}
+
+	/**
+	 * The destination step, mirroring `pickSourceNetwork`.
+	 *
+	 * The picker used to pin every output to Magi and leave the chain to the
+	 * settlement toggle — which lives in the Deliver To box, behind Advanced.
+	 * So "swap to HIVE on Hive" could not be expressed without turning on an
+	 * expert switch, though it is the ordinary thing to want (M9:
+	 * mainnet-to-mainnet is the normal swap). Asking here costs a tap and
+	 * matches the side above it.
+	 *
+	 * One network and it is taken without a step, as the source side does.
+	 */
+	function pickDestNetwork(coinOpt: AssetOption, cameFrom: 'tokens' | 'custom') {
+		const nets = destNetworks(coinOpt);
+		if (nets.length === 1) {
+			// Magi-only asset. `destNetworkChoice` is deliberately NOT written:
+			// it is a standing preference, and persisting 'magi' here would make
+			// every later session open on the wrong default after one custom
+			// token was selected. `resolveDestNetwork` pins this to Magi anyway.
+			confirmToSelection(coinOpt, nets[0]);
+			return;
+		}
+		tempCoinOpt = coinOpt;
+		sourceReturnStep = cameFrom;
+		dialogStep = 'dest';
+	}
+
+	/**
+	 * Take a destination network from the picker.
+	 *
+	 * Writes `destNetworkChoice` rather than the network itself: the settlement
+	 * toggle reads that, and an effect derives `txState.to.network` from it, so
+	 * setting the network directly would be overwritten on the next tick.
+	 *
+	 * A mainnet the signed-in login cannot be PAID on — ETH on Ethereum for a
+	 * Hive account, say — needs an address typed, and that field lives in the
+	 * Deliver To box. Picking such a network opens it, already switched to
+	 * "Send to address": the alternative is a selection that silently resolves
+	 * back to Magi with the reason hidden behind Advanced.
+	 */
+	function chooseDestNetwork(coinOpt: AssetOption, net: Network) {
+		if (net.value === Network.magi.value) {
+			destNetworkChoice = 'magi';
+		} else {
+			destNetworkChoice = 'mainnet';
+			if (!canUseMainnetSelf(net.value, auth.value?.did, auth.value?.provider)) {
+				destChoice = 'address';
+				setAdvanced(true);
+			}
+		}
+		confirmToSelection(coinOpt, net);
+	}
+
 	function selectToken(token: AssetObject) {
 		// Remember the list this pick came from, so Back out of the network step
 		// returns to the custom list rather than the top-level chips.
@@ -1504,8 +1570,9 @@
 			// one, in which case take it and close.
 			pickSourceNetwork(coinOpt, cameFrom);
 		} else {
-			// To selection: always use Magi network
-			confirmToSelection(coinOpt, Network.magi);
+			// Ask which chain the output settles on, the same way the source
+			// side asks which chain it is paid from.
+			pickDestNetwork(coinOpt, cameFrom);
 		}
 	}
 
@@ -1640,8 +1707,11 @@
 					</p>
 				{/if}
 			</div>
-		{:else if dialogStep === 'source' && tempCoinOpt}
-			<!-- Step 2: Show balances for selected token -->
+		{:else if (dialogStep === 'source' || dialogStep === 'dest') && tempCoinOpt}
+			<!-- Step 2: which chain. Paid FROM on the source side, settled ON on
+			     the destination side — the same question asked of both halves,
+			     so the chain is never something only Advanced can reach. -->
+			{@const isDest = dialogStep === 'dest'}
 			{@const generalChips = getFilteredTokens(
 				currentlyOpen === 'from' ? fromAssetObjs : toAssetObjs
 			)}
@@ -1654,22 +1724,42 @@
 					<input bind:value={tokenSearch} placeholder="Search tokens..." />
 				</div>
 				{@render tokenChips(generalChips, tempCoinOpt.coin.value)}
-				<span class="dialog-section-label">ALL ASSETS</span>
+				<span class="dialog-section-label">{isDest ? 'SETTLES ON' : 'ALL ASSETS'}</span>
 				<div class="network-cards">
-					{#each selectableNetworks(tempCoinOpt) as net (net.value)}
-						<button class="network-card" onclick={() => confirmFromSelection(tempCoinOpt!, net)}>
+					{#each isDest ? destNetworks(tempCoinOpt) : selectableNetworks(tempCoinOpt) as net (net.value)}
+						{@const magi = net.value === Network.magi.value}
+						<button
+							class="network-card"
+							onclick={() =>
+								isDest
+									? chooseDestNetwork(tempCoinOpt!, net)
+									: confirmFromSelection(tempCoinOpt!, net)}
+						>
 							<img src={tempCoinOpt.coin.icon} alt="" class="network-card-icon" />
 							<div class="network-card-info">
-								<span class="network-card-name"
-									>{net.value === Network.magi.value ? 'Magi Network' : 'Mainnet'}</span
-								>
+								<!-- The destination names the chain outright. "Mainnet" is
+								     enough on the source side, where the balance beside it
+								     says which one; here there is no balance to read and
+								     the chain is the whole decision. -->
+								<span class="network-card-name">{magi ? 'Magi Network' : net.label}</span>
+								{#if isDest}
+									<span class="network-card-note sm-caption">
+										{magi
+											? 'Stays on Magi — instant, no withdrawal'
+											: !canUseMainnetSelf(net.value, auth.value?.did, auth.value?.provider)
+												? 'Needs an address to pay'
+												: 'Paid to your wallet'}
+									</span>
+								{/if}
 							</div>
-							<div class="network-card-balance">
-								<span class="balance-amount"
-									>{getNetworkBalance(tempCoinOpt.coin.value, net.value)}</span
-								>
-								<span class="balance-label sm-caption">available</span>
-							</div>
+							{#if !isDest}
+								<div class="network-card-balance">
+									<span class="balance-amount"
+										>{getNetworkBalance(tempCoinOpt.coin.value, net.value)}</span
+									>
+									<span class="balance-label sm-caption">available</span>
+								</div>
+							{/if}
 						</button>
 					{/each}
 				</div>
@@ -2733,7 +2823,11 @@
 			gap: 0.125rem;
 			min-width: 0;
 		}
-		.network-card-name {
+		.network-card-note {
+		display: block;
+		color: var(--dash-text-muted);
+	}
+	.network-card-name {
 			font-weight: 500;
 		}
 		.network-card-sub {

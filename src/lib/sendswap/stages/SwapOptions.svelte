@@ -1322,12 +1322,39 @@
 	let tempCoinOpt: AssetOption | undefined = $state();
 	let tokenSearch = $state('');
 
+	/**
+	 * Open the picker on the chain step when the slot already holds an asset.
+	 *
+	 * Both slots are always filled — the card cannot be in a state where they
+	 * are not — so "which asset" has an answer before the dialog opens, and
+	 * asking it first meant re-picking the asset that was already there just to
+	 * reach the chain. The chip row is on the chain step too, so changing the
+	 * asset is still one tap; this only drops the tap that changed nothing.
+	 *
+	 * Falls back to the plain list when the asset has a single chain, which is
+	 * the same rule the click path uses (`pickSourceNetwork`, `pickDestNetwork`
+	 * take a lone network without a step): a one-item list is not a question.
+	 */
 	function openDialog(state: 'from' | 'to') {
 		currentlyOpen = state;
-		dialogStep = 'tokens';
 		sourceReturnStep = 'tokens';
 		tokenSearch = '';
-		tempCoinOpt = undefined;
+		const current =
+			state === 'from'
+				? findFromOption(txState.from?.coin.value)
+				: findToOption(txState.to?.coin.value);
+		const chains = current
+			? state === 'from'
+				? selectableNetworks(current)
+				: destNetworks(current)
+			: [];
+		if (current && chains.length > 1) {
+			tempCoinOpt = current;
+			dialogStep = state === 'from' ? 'source' : 'dest';
+		} else {
+			tempCoinOpt = undefined;
+			dialogStep = 'tokens';
+		}
 		toggle(true);
 	}
 
@@ -1789,8 +1816,11 @@
 				<div class="network-cards">
 					{#each isDest ? destNetworks(tempCoinOpt) : selectableNetworks(tempCoinOpt) as net (net.value)}
 						{@const magi = net.value === Network.magi.value}
+						{@const inUse =
+							net.value === (isDest ? destNetwork.value : txState.from?.network.value)}
 						<button
 							class="network-card"
+							class:in-use={inUse}
 							onclick={() =>
 								isDest
 									? chooseDestNetwork(tempCoinOpt!, net)
@@ -2843,6 +2873,11 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
+	}
+	/* The chain the slot is on right now. The dialog opens on this step, so
+	   without it there is nothing saying which of the two is in use. */
+	.network-card.in-use {
+		border-color: var(--dash-accent-purple);
 	}
 	.network-card {
 		display: flex;

@@ -6,9 +6,9 @@ import { bitcoin, bitcoinTestnet, sepolia } from '@reown/appkit/networks';
 import { isVscTestnet } from '../../../client';
 import { DOMAIN } from '../url';
 import { get } from 'svelte/store';
-import { cleanUpLogout, loginRetry } from '../store';
+import { cleanUpLogout, loginRetry, loginError } from '../store';
 import { isBtcTestnetAddress } from '$lib/stores/currentBalance';
-import { BTC_MAINNET_CAIP, BTC_TESTNET_CAIP } from '../btcCaip';
+import { connectedIdentity } from '../btcCaip';
 import { sideWalletActive } from '../sideWallet';
 
 import { env as publicEnv } from '$env/dynamic/public';
@@ -75,24 +75,48 @@ export function initModal() {
 			const { _reownAuthStore, loginRetry } = await import('../store');
 
 			if (value.isConnected) {
-				// Reject Taproot (bc1p) addresses — backend does not support P2TR yet
-				if (value.address?.startsWith('bc1p')) {
-					console.warn('Taproot (P2TR) addresses are not yet supported');
+				// What this wallet can log in as — Taproot refusal included.
+				// Decided in one pure place (connectedIdentity) because the ways
+				// this went wrong were silent: a bc1p address logged a warning
+				// and vanished, and a Bitcoin address that arrived before
+				// `caipAddress` settled was handed to viem's getAddress, which
+				// throws on every Bitcoin form. That throw landed in this
+				// function's catch-all, so the store was never set and the user
+				// saw a connected wallet with nothing on screen.
+				const identity = connectedIdentity({
+					address: value.address,
+					caipAddress: value.caipAddress,
+					btcTestnet: isBtcTestnetAddress(value.address ?? '')
+				});
+				if (identity.kind === 'reject') {
+					loginError.set(identity.message);
 					await reownLogout();
 					_reownAuthStore.set({ status: 'none' });
 					return;
 				}
+				let did: string;
+				if (identity.kind === 'bip122') {
+					did = identity.did;
+				} else {
+					try {
+						did = `did:pkh:eip155:1:${getAddress(identity.address)}`;
+					} catch {
+						// Cannot happen for an EVM-shaped address, but a throw here
+						// is exactly the silent failure above: say so instead.
+						loginError.set('That wallet gave an Ethereum address Altera could not read.');
+						await reownLogout();
+						_reownAuthStore.set({ status: 'none' });
+						return;
+					}
+				}
+				loginError.set(undefined);
 				_reownAuthStore.set({
 					status: 'authenticated',
 					value: {
 						address: value.address!,
 						logout: reownLogout,
 						provider: 'reown',
-						did: value.caipAddress?.startsWith('bip122:')
-							? `did:pkh:bip122:${
-									isBtcTestnetAddress(value.address!) ? BTC_TESTNET_CAIP : BTC_MAINNET_CAIP
-								}:${value.address!}`
-							: `did:pkh:eip155:1:${getAddress(value.address!)}`,
+						did,
 						openSettings: () => modal!.open()
 					}
 				});
@@ -108,8 +132,10 @@ export function initModal() {
 					status: 'none'
 				});
 			}
-		} catch {
-			/* transient AppKit account-callback errors are non-fatal */
+		} catch (e) {
+			/* transient AppKit account-callback errors are non-fatal, but they
+			   are not invisible any more: this catch silently ate a login. */
+			console.warn('reown account callback failed', e);
 		}
 	});
 }

@@ -79,3 +79,11 @@ export const authStore = derived([_hiveAuthStore, _reownAuthStore], ([$hive, $re
 });
 
 export const loginRetry = writable<'idle' | 'retry' | 'cooldown' | 'logout'>('idle');
+
+/**
+ * Why the last wallet connection did not result in a login, for the connect UI
+ * to show. A rejected wallet used to log only to the console and drop back to
+ * signed-out, which is indistinguishable from nothing having happened.
+ * Cleared when a connection is started.
+ */
+export const loginError = writable<string | undefined>(undefined);

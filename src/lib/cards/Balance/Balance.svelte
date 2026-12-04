@@ -72,36 +72,33 @@
 		}
 	}
 
-	// Sum the wallet's balances in USD. HIVE/HBD/BTC price via CoinAmount; native
-	// ETH isn't a Coin, so it's priced separately via CoinGecko (as MarketPrices does).
+	// Sum the wallet's balances in USD, every asset through CoinAmount. ETH and
+	// USDC used to need a private CoinGecko call here because the v4v feed does
+	// not quote them; `$lib/currency/convert` now folds both into the rate table
+	// from one shared, cached helper, so the special case and its second copy of
+	// the ETH price are gone -- and USDC is priced at all, which it was not.
 	const coinForSymbol = (s: string) =>
-		s === 'HIVE' ? Coin.hive : s === 'HBD' ? Coin.hbd : s === 'BTC' ? Coin.btc : null;
-	async function fetchEthUsd(): Promise<number> {
-		try {
-			const r = await fetch(
-				'https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd'
-			);
-			const d = await r.json();
-			return d?.ethereum?.usd ?? 0;
-		} catch {
-			return 0;
-		}
-	}
+		s === 'HIVE'
+			? Coin.hive
+			: s === 'HBD'
+				? Coin.hbd
+				: s === 'BTC'
+					? Coin.btc
+					: s === 'ETH'
+						? Coin.eth
+						: s === 'USDC'
+							? Coin.usdc
+							: null;
 	async function sumWalletUsd(bals: WalletBalance[]): Promise<number> {
 		let total = 0;
-		let ethUsd: number | null = null;
 		for (const b of bals) {
 			const coin = coinForSymbol(b.symbol);
-			if (coin) {
-				try {
-					const usd = await new CoinAmount(b.amount, coin).convertTo(Coin.usd, Network.lightning);
-					total += usd.toNumber();
-				} catch {
-					// ignore a single failed conversion
-				}
-			} else if (b.symbol === 'ETH') {
-				if (ethUsd === null) ethUsd = await fetchEthUsd();
-				total += b.amount * ethUsd;
+			if (!coin) continue;
+			try {
+				const usd = await new CoinAmount(b.amount, coin).convertTo(Coin.usd, Network.lightning);
+				total += usd.toNumber();
+			} catch {
+				// ignore a single failed conversion
 			}
 		}
 		return total;

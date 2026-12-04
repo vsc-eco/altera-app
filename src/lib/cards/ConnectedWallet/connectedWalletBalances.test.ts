@@ -1,6 +1,8 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import {
 	fetchBtcBalance,
+	fetchEvmBalances,
+	fetchConnectedWalletBalances,
 	connectedWalletLabel,
 	truncateAddress,
 	walletAssetDecimals,
@@ -8,6 +10,14 @@ import {
 	walletAssetName
 } from './connectedWalletBalances';
 import type { Auth } from '$lib/auth/store';
+
+// The on-chain reader is the seam: these tests are about what the wallet card
+// does with the figures, not about reaching Ethereum.
+const onChain = vi.hoisted(() => vi.fn());
+vi.mock('./evmOnChainBalances', async (orig) => ({
+	...(await orig<typeof import('./evmOnChainBalances')>()),
+	fetchEvmOnChainBalances: onChain
+}));
 
 const BTC_ADDR = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 const EVM_ADDR = '0x31160b3fF46E7406D7B28af9128b0407e05C376e';
@@ -26,6 +36,10 @@ function mockMempool(body: unknown, ok = true) {
 	vi.stubGlobal('fetch', spy);
 	return spy;
 }
+
+beforeEach(() => {
+	onChain.mockReset();
+});
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -154,5 +168,68 @@ describe('amount formatting', () => {
 		expect(walletAssetName('HBD')).toBe('Hive Backed Dollar');
 		expect(walletAssetName('BTC', 'pending')).toBe('Bitcoin · pending');
 		expect(walletAssetName('WAT')).toBe('WAT');
+	});
+});
+
+describe('fetchEvmBalances', () => {
+	// The reader hands back the app's smallest units (wei, and USDC's 6
+	// places). A WalletBalance is the human figure, like the Hive and BTC rows
+	// beside it, so 1e18 must not reach the screen as "1000000000000000000 ETH".
+	it('reports ETH and USDC as human amounts', async () => {
+		onChain.mockResolvedValue({ eth: 1_500_000_000_000_000_000, usdc: 2_500_000 });
+		expect(await fetchEvmBalances(EVM_ADDR)).toEqual([
+			{ symbol: 'ETH', amount: 1.5, icon: '/eth/eth.svg' },
+			{ symbol: 'USDC', amount: 2.5, icon: '/usdc/usdc.svg' }
+		]);
+	});
+
+	// This is the whole point of the change: the balanceOf read was already
+	// happening and nothing was asking for the answer.
+	it('includes USDC, which an ETH-only read left off the card', async () => {
+		onChain.mockResolvedValue({ eth: 0, usdc: 6_000_000 });
+		const rows = await fetchEvmBalances(EVM_ADDR);
+		expect(rows.map((r) => r.symbol)).toContain('USDC');
+		expect(rows.find((r) => r.symbol === 'USDC')?.amount).toBe(6);
+	});
+
+	it('reads the chain in the DID, not whichever chain the wallet is on', async () => {
+		onChain.mockResolvedValue({ eth: 0, usdc: 0 });
+		await fetchConnectedWalletBalances(
+			auth({ provider: 'reown', did: `did:pkh:eip155:11155111:${EVM_ADDR}`, address: EVM_ADDR })
+		);
+		expect(onChain).toHaveBeenCalledWith(EVM_ADDR, 11155111);
+	});
+
+	// A failed read must never arrive as a zero: a zero balance is the one
+	// figure a user acts on without checking it.
+	it('leaves out an asset whose read failed rather than showing it as 0', async () => {
+		onChain.mockResolvedValue({ eth: 3_000_000_000_000_000_000, usdc: undefined });
+		const rows = await fetchEvmBalances(EVM_ADDR);
+		expect(rows).toEqual([{ symbol: 'ETH', amount: 3, icon: '/eth/eth.svg' }]);
+	});
+
+	it('distinguishes a real zero from a failed read', async () => {
+		onChain.mockResolvedValue({ eth: 0, usdc: 0 });
+		const rows = await fetchEvmBalances(EVM_ADDR);
+		expect(rows.map((r) => [r.symbol, r.amount])).toEqual([
+			['ETH', 0],
+			['USDC', 0]
+		]);
+	});
+
+	it('throws when both reads failed, so the card shows an error', async () => {
+		onChain.mockResolvedValue({});
+		await expect(fetchEvmBalances(EVM_ADDR)).rejects.toThrow(/could not read/i);
+	});
+});
+
+describe('USDC on the wallet card', () => {
+	it('reads as cents, not to three places', () => {
+		expect(walletAssetDecimals('USDC')).toBe(2);
+		expect(formatWalletAmount(2.5, 'USDC')).toBe('2.50');
+	});
+
+	it('has a name rather than falling through to its symbol', () => {
+		expect(walletAssetName('USDC')).toBe('USD Coin');
 	});
 });

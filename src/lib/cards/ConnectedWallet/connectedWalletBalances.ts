@@ -3,6 +3,9 @@ import { isBtcTestnetAddress } from '$lib/stores/currentBalance';
 import { spendableSats, type MempoolAddressStats } from '$lib/stores/btcSpendable';
 import type { Account } from '$lib/auth/hive/accountTypes';
 import type { Auth } from '$lib/auth/store';
+import { fetchEvmOnChainBalances, chainIdFromDid } from './evmOnChainBalances';
+import { Coin } from '$lib/sendswap/utils/sendOptions';
+import { ETH_CHAIN_ID } from '$lib/constants';
 
 export type WalletBalance = {
 	symbol: string;
@@ -44,32 +47,51 @@ export async function fetchHiveL1Balances(username: string): Promise<WalletBalan
 }
 
 /**
- * Native EVM balance of the connected address via the reown/wagmi config,
- * pinned to `chainId` (the DID's chain — Ethereum L1 mainnet for Altera) so the
- * figure always matches the eip155 identity, not whatever chain the wallet is
+ * What the connected EVM wallet holds on `chainId` — native ETH AND USDC.
+ *
+ * Both come from `fetchEvmOnChainBalances`, the same reader the swap card's
+ * source balance uses, rather than a second ETH-only read of its own: the swap
+ * card and the wallet card quote one wallet, and the way they end up
+ * disagreeing is each reading it its own way. That reader was already doing the
+ * ERC-20 `balanceOf`; nothing here was asking it for the result, so a wallet
+ * with USDC in it showed only its ETH.
+ *
+ * Pinned to `chainId` (the DID's chain — Ethereum L1 mainnet for Altera) so the
+ * figures always match the eip155 identity, not whatever chain the wallet is
  * currently switched to. Funds on L2s (Arbitrum, etc.) are out of scope.
+ *
+ * A read that FAILED is left out rather than rendered as 0, and if BOTH fail
+ * this throws, because the caller turns a throw into an error state: a zero
+ * balance is the one thing a user acts on without checking, so "we could not
+ * reach the chain" must never arrive on screen as "you have none".
  */
-export async function fetchEvmBalances(address: string, chainId = 1): Promise<WalletBalance[]> {
-	// initModal() ensures wagmiConfig exists (it's created lazily; a reload may
-	// not have re-created it yet). Safe to call repeatedly.
-	const { initModal, wagmiConfig } = await import('$lib/auth/reown');
-	initModal();
-	// Errors propagate: a caller that cannot tell "the RPC failed" from "the
-	// wallet is empty" renders a zero, and a zero balance is the one thing a
-	// user will act on without checking.
-	if (!wagmiConfig) throw new Error('Wallet connection is not initialised');
-	const { getBalance } = await import('@wagmi/core');
-	const bal = (await getBalance(wagmiConfig, {
-		address: address as `0x${string}`,
-		chainId
-	})) as {
-		value: bigint;
-		decimals: number;
-		symbol?: string;
-	};
-	const amount = Number(bal.value) / 10 ** bal.decimals;
-	const symbol = bal.symbol || 'ETH';
-	return [{ symbol, amount, icon: symbol === 'ETH' ? '/eth/eth.svg' : undefined }];
+export async function fetchEvmBalances(
+	address: string,
+	chainId = ETH_CHAIN_ID
+): Promise<WalletBalance[]> {
+	const { eth, usdc } = await fetchEvmOnChainBalances(address, chainId);
+	if (eth === undefined && usdc === undefined) {
+		throw new Error('Could not read the wallet balance on chain');
+	}
+	const out: WalletBalance[] = [];
+	// In the app's smallest units out of that reader (wei, and USDC's 6
+	// places); a WalletBalance is the human figure, as the Hive and BTC rows
+	// above are, so each is brought down by its own coin's decimals.
+	if (eth !== undefined) {
+		out.push({
+			symbol: 'ETH',
+			amount: eth / 10 ** Coin.eth.decimalPlaces,
+			icon: Coin.eth.icon
+		});
+	}
+	if (usdc !== undefined) {
+		out.push({
+			symbol: 'USDC',
+			amount: usdc / 10 ** Coin.usdc.decimalPlaces,
+			icon: Coin.usdc.icon
+		});
+	}
+	return out;
 }
 
 /**
@@ -105,9 +127,8 @@ export async function fetchConnectedWalletBalances(auth: Auth): Promise<WalletBa
 	if (v.provider === 'reown') {
 		if (v.did?.startsWith('did:pkh:bip122:')) return fetchBtcBalance(v.address);
 		if (v.did?.startsWith('did:pkh:eip155:')) {
-			// did:pkh:eip155:<chainId>:<address> — read the balance on that chain.
-			const chainId = Number(v.did.split(':')[3]) || 1;
-			return fetchEvmBalances(v.address, chainId);
+			// did:pkh:eip155:<chainId>:<address> — read the balances on that chain.
+			return fetchEvmBalances(v.address, chainIdFromDid(v.did));
 		}
 	}
 	return [];
@@ -149,6 +170,7 @@ export function truncateAddress(address: string, lead = 8, tail = 6): string {
 export function walletAssetDecimals(symbol: string): number {
 	if (symbol === 'BTC') return 8;
 	if (symbol === 'ETH') return 6;
+	if (symbol === 'USDC') return 2; // a dollar stablecoin reads as cents
 	return 3;
 }
 
@@ -172,6 +194,8 @@ export function walletAssetName(symbol: string, sub?: string): string {
 					? 'Bitcoin'
 					: symbol === 'ETH'
 						? 'Ethereum'
-						: symbol;
+						: symbol === 'USDC'
+							? 'USD Coin'
+							: symbol;
 	return sub ? `${base} · ${sub}` : base;
 }

@@ -131,10 +131,9 @@
 		 * and the old command palette — while the front page still advertised
 		 * staking as a feature (M4).
 		 *
-		 * It goes in this menu rather than the tab row on purpose: the five
-		 * wallet tabs share one width so the row does not resize as you move
-		 * along it, and staking is a task you visit, not a view you flick
-		 * between.
+		 * It goes in this menu rather than the tab row on purpose: the wallet
+		 * tabs share one width so the row does not resize as you move along
+		 * it, and staking is a task you visit, not a view you flick between.
 		 */
 		{ href: '/stake', title: 'Stake HBD', hint: 'Earn yield on your HBD' }
 	];

@@ -1,13 +1,13 @@
 /**
- * The wallet's Assets actions — Transfer, Deposit, Withdraw.
+ * The wallet's Assets actions — Transfer, Receive, Deposit, Withdraw.
  *
- * They sit once above the list rather than on every row: three icons per row
- * over five rows read as fifteen controls, and none of them is the thing the
+ * They sit once above the list rather than on every row: four icons per row
+ * over five rows read as twenty controls, and none of them is the thing the
  * reader came to the list for.
  *
- * `assetActionHref` can still name an asset (`?coin=`), which all three flows
- * read and resolve — so a link that knows which asset it means opens on that
- * asset. Nothing in the UI links that way at the moment; the header buttons
+ * `assetActionHref` can still name an asset (`?coin=`), which the three
+ * moving flows read and resolve — so a link that knows which asset it means
+ * opens on that asset. Nothing in the UI links that way at the moment; the header buttons
  * are deliberately asset-agnostic.
  *
  * The matrix below mirrors the flows:
@@ -15,25 +15,32 @@
  *                HBD, sHBD and BTC, all on Magi.
  *  - deposit   — `DepositTimeline`'s ASSETS, minus the disabled ETH chip.
  *  - withdraw  — `WithdrawTimeline`'s ASSET_DEFS.
+ *  - receive   — nothing: an address is paid in whatever the payer sends, so
+ *                there is no asset to preselect and `assetActionHref` always
+ *                yields the bare tab. It is listed here so the Assets header
+ *                and the wallet tab row cannot disagree about the four things
+ *                you can do with what you hold.
  * sHBD is transfer-only on purpose: it stays transferable while earning, but
  * has no mainnet rail of its own to move in or out over.
  */
 import { Coin } from '$lib/sendswap/utils/sendOptions';
 
-export type AssetAction = 'transfer' | 'deposit' | 'withdraw';
+export type AssetAction = 'transfer' | 'receive' | 'deposit' | 'withdraw';
 
 /** Coin values each action can handle, as its own flow defines them. */
 const SUPPORTED: Record<AssetAction, readonly string[]> = {
 	transfer: [Coin.hive.value, Coin.hbd.value, Coin.shbd.value, Coin.btc.value],
+	receive: [],
 	deposit: [Coin.hive.value, Coin.hbd.value, Coin.btc.value],
 	withdraw: [Coin.hive.value, Coin.hbd.value, Coin.btc.value]
 };
 
 /** Display order, which is also the order the icons sit in on a row. */
-export const ASSET_ACTIONS: readonly AssetAction[] = ['transfer', 'deposit', 'withdraw'];
+export const ASSET_ACTIONS: readonly AssetAction[] = ['transfer', 'receive', 'deposit', 'withdraw'];
 
 export const ACTION_LABEL: Record<AssetAction, string> = {
 	transfer: 'Transfer',
+	receive: 'Receive',
 	deposit: 'Deposit',
 	withdraw: 'Withdraw'
 };

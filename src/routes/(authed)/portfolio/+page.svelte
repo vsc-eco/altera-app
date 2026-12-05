@@ -16,7 +16,7 @@
 	import PoolPositionsCard from '$lib/redesign/PoolPositionsCard.svelte';
 	import HeldReturns from '$lib/cards/HeldReturns.svelte';
 	import { ACTION_LABEL, ASSET_ACTIONS, assetActionHref } from '$lib/redesign/assetActions';
-	import { ArrowDownToLine, ArrowUpFromLine, Send } from '@lucide/svelte';
+	import { ArrowDownToLine, ArrowUpFromLine, QrCode, Send } from '@lucide/svelte';
 	import { getAuth } from '$lib/auth/store';
 
 	const auth = $derived(getAuth()());
@@ -24,6 +24,10 @@
 
 	const ACTION_ICON = {
 		transfer: Send,
+		// A QR because that is what the Receive tab is: the code someone else
+		// scans. An inbound arrow would read as Deposit, which is the next
+		// icon along and a different thing.
+		receive: QrCode,
 		deposit: ArrowDownToLine,
 		withdraw: ArrowUpFromLine
 	};

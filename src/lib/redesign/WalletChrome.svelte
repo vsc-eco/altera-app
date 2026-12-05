@@ -1,6 +1,7 @@
 <!--
 	The wallet page's shared chrome: the account total, and the tab row that
-	moves between Assets / Transactions / Transfer / Deposit / Withdraw.
+	moves between Assets / Transactions / Transfer / Receive / Deposit /
+	Withdraw.
 
 	Applied from `(authed)/+layout.svelte` to every route in `WALLET_TABS`, so
 	each of those pages renders only its own content and inherits this.
@@ -19,7 +20,7 @@
 
 	let { children }: { children: Snippet } = $props();
 
-	/** Whether the tab row has tabs hidden off either end. Five tabs do not
+	/** Whether the tab row has tabs hidden off either end. They do not all
 	 *  fit a phone, and a row that is cut off mid-word with nothing to say so
 	 *  reads as a bug rather than as something you can swipe. */
 	let tabEdges = $state<ScrollEdges>({ start: false, end: false });
@@ -118,9 +119,10 @@
 	</nav>
 
 	<!-- The title and total belong to Assets, which is the tab that is ABOUT
-	     what you hold. On Transactions, Transfer, Deposit and Withdraw the
-	     page has its own heading right below, and a running total above it is
-	     a second thing to read that the task does not need. -->
+	     what you hold. On Transactions, Transfer, Receive, Deposit and
+	     Withdraw the page has its own heading right below, and a running
+	     total above it is a second thing to read that the task does not
+	     need. -->
 	{#if showWalletInfo}
 		<header>
 			<div class="title-area">

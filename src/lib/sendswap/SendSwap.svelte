@@ -27,6 +27,7 @@
 	import { fetchCustomTokens, customTokenCoin } from '$lib/tokens/customTokens';
 	import { page } from '$app/state';
 	import { coinParamFor } from '$lib/redesign/assetActions';
+	import { RECIPIENT_PARAM, recipientParam } from './utils/receiveLink';
 	import TransferSidebar from './stages/TransferSidebar.svelte';
 
 	const { txType }: { txType: 'transfer' | 'swap' } = $props();
@@ -86,6 +87,20 @@
 			const coinOpt = getFromOption(requested) ?? getFromOption(balOpt?.coin.value);
 			txState.from = coinOpt ? { coin: coinOpt.coin, network: Network.magi } : undefined;
 			txState.to = coinOpt ? { coin: coinOpt.coin, network: Network.magi } : undefined;
+			/**
+			 * And `?to=` names the recipient, which is what the Receive tab's
+			 * QR and payment link carry (`receiveLink.ts`). Set here rather
+			 * than in a later effect so `ContactSearchBox` has it on its first
+			 * run: it copies an externally-set `value` into its own input only
+			 * while that input is still empty, and it resolves the value
+			 * against the saved contacts, so a payee you have paid before
+			 * arrives named rather than as a bare address.
+			 *
+			 * Validated, not trusted: the link was made by someone else, and a
+			 * recipient the field would then refuse reads as our own bug.
+			 */
+			const recipient = recipientParam(page.url.searchParams.get(RECIPIENT_PARAM));
+			if (recipient) txState.toUsername = recipient;
 		}
 	}
 

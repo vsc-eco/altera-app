@@ -37,6 +37,9 @@ describe('walletTabs', () => {
 		const labels = WALLET_TABS.map((tab) => tab.label);
 		expect(labels).toContain('Deposit');
 		expect(labels).toContain('Withdraw');
+		// Transfer pays somebody; Receive is how somebody pays you. Both are
+		// Magi-ledger moves, and they sit next to each other for that reason.
+		expect(labels.indexOf('Receive')).toBe(labels.indexOf('Transfer') + 1);
 		// Swap is a top-bar destination of its own, not a wallet tab.
 		expect(labels).not.toContain('Swap');
 	});

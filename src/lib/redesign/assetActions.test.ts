@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { ASSET_ACTIONS, assetActionHref, coinParamFor, supportsCoin } from './assetActions';
 import { Coin } from '$lib/sendswap/utils/sendOptions';
 
+/** Receive takes no asset at all (see below), so the per-asset rules are
+ *  about the three flows that move something. */
+const MOVING_ACTIONS = ASSET_ACTIONS.filter((a) => a !== 'receive');
+
 describe('assetActions', () => {
 	it('supports the assets with a mainnet rail everywhere', () => {
 		for (const coin of [Coin.hive.value, Coin.hbd.value, Coin.btc.value]) {
-			for (const action of ASSET_ACTIONS) expect(supportsCoin(action, coin)).toBe(true);
+			for (const action of MOVING_ACTIONS) expect(supportsCoin(action, coin)).toBe(true);
 		}
 	});
 
@@ -23,13 +27,29 @@ describe('assetActions', () => {
 		}
 	});
 
+	/**
+	 * An address is paid in whatever the payer decides to send, so there is
+	 * nothing for a link to preselect — and a `?coin=` on it would promise the
+	 * reader a choice the flow does not have.
+	 */
+	it('names no asset for receive, whatever it is handed', () => {
+		for (const coin of [Coin.hive.value, Coin.hbd.value, Coin.btc.value, Coin.shbd.value]) {
+			expect(supportsCoin('receive', coin)).toBe(false);
+			expect(assetActionHref('receive', coin)).toBe('/receive');
+		}
+		expect(coinParamFor('receive', Coin.hive.value)).toBeUndefined();
+	});
+
 	it('keeps a stable display order', () => {
-		expect(ASSET_ACTIONS).toEqual(['transfer', 'deposit', 'withdraw']);
+		// Receive is the mirror of Transfer, so it sits beside it rather than
+		// at the end of the row.
+		expect(ASSET_ACTIONS).toEqual(['transfer', 'receive', 'deposit', 'withdraw']);
 	});
 
 	/** The header buttons are asset-agnostic: no coin, no query string. */
 	it('links to the bare wallet tab when no asset is named', () => {
 		expect(assetActionHref('transfer')).toBe('/transfer');
+		expect(assetActionHref('receive')).toBe('/receive');
 		expect(assetActionHref('deposit')).toBe('/deposit');
 		expect(assetActionHref('withdraw')).toBe('/withdraw');
 	});

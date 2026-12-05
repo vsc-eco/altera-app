@@ -1,11 +1,11 @@
 /**
- * The wallet is one page with tabs, not five separate pages.
+ * The wallet is one page with tabs, not half a dozen separate pages.
  *
- * Portfolio, Transactions, Transfer, Deposit and Withdraw are all "my account"
- * — the reader moves between them constantly, and before this they were five
- * unrelated screens reachable only by reopening the Wallet menu. They now
- * share one chrome (account total + this tab row), so switching is one click
- * and the page never appears to change identity.
+ * Portfolio, Transactions, Transfer, Receive, Deposit and Withdraw are all
+ * "my account" — the reader moves between them constantly, and before this
+ * they were separate screens reachable only by reopening the Wallet menu.
+ * They now share one chrome (account total + this tab row), so switching is
+ * one click and the page never appears to change identity.
  *
  * The routes themselves are deliberately left where they are. `/transactions`
  * is deep-linked from notifications (`?tx=…&index=…`) and from the old
@@ -33,6 +33,9 @@ export const WALLET_TABS: readonly WalletTab[] = [
 	{ href: '/portfolio', label: 'Portfolio', hint: 'What you hold' },
 	{ href: '/transactions', label: 'Transactions', hint: 'Your transaction history' },
 	{ href: '/transfer', label: 'Transfer', hint: 'Send to someone else' },
+	/** The mirror of Transfer, so it sits beside it: your own address, for
+	 *  somebody else to pay. Not a deposit address — that is the next tab. */
+	{ href: '/receive', label: 'Receive', hint: 'Get paid by someone else' },
 	{ href: '/deposit', label: 'Deposit', hint: 'Move assets in' },
 	{ href: '/withdraw', label: 'Withdraw', hint: 'Move assets out' }
 ];

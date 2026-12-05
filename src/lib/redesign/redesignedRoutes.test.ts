@@ -66,7 +66,7 @@ describe('redesignedRoutes', () => {
 	});
 
 	/**
-	 * The wallet's five routes share one tab row. If one of them ran at a
+	 * The wallet's routes share one tab row. If one of them ran at a
 	 * different width the row would change size as the reader moved along it,
 	 * and the page would stop reading as one place — which is the whole point
 	 * of grouping them.

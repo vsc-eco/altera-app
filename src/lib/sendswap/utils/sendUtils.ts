@@ -42,7 +42,7 @@ import {
 import { BTC_MAPPING_CONTRACT_ID, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants'
 import { fetchCustomTokens, customTokenCoin, type CustomToken } from '$lib/tokens/customTokens'
 import { assertBtcRecipientAllowed } from './btcAddressGuard'
-import { magiRecipient, sameMagiAccount } from './magiRecipient'
+import { magiRecipient, magiSettlementMismatch, sameMagiAccount } from './magiRecipient'
 import { isVscTestnet } from '../../../client'
 import {
 	accountBalance,
@@ -977,7 +977,28 @@ export async function send(
 					}
 					// The signed-in account itself ("Keep on Magi" sets it): the
 					// router pays the caller, exactly as before.
-					destinationRecipient = sameMagiAccount(r.did, auth.value.did) ? undefined : r.did;
+					if (sameMagiAccount(r.did, auth.value.did)) {
+						destinationRecipient = undefined
+					} else {
+						// Last gate before signing, for every card that reaches
+						// `send()`: an Ethereum or Bitcoin address with the output
+						// settling on Magi is refused here too, not only in the
+						// swap card's field. A bare `0x…` became a Magi DID and the
+						// payload went out with no `destination_chain`, so the ETH
+						// was credited on Magi and — under the bridge's minimum
+						// withdrawal — could not be taken out (2026-12-05).
+						const mismatch = magiSettlementMismatch({
+							toCoin: toCoin.coin.value,
+							recipient: raw,
+							ownDid: auth.value.did,
+							btcTestnet: isVscTestnet()
+						})
+						if (mismatch) {
+							setStatus(mismatch, true)
+							return new Error(mismatch)
+						}
+						destinationRecipient = r.did
+					};
 				}
 			}
 			// A BTC payout costs ~12,000 RC since the 0.12 BTC contract, over the

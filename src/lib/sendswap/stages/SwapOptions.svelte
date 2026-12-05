@@ -45,7 +45,11 @@
 	import { resolveDestNetwork } from '$lib/sendswap/utils/destNetwork';
 	import { isAddress } from 'viem';
 	import { getUsernameFromAuth } from '$lib/getAccountName';
-	import { isEthAddress, magiRecipient } from '$lib/sendswap/utils/magiRecipient';
+	import {
+		isEthAddress,
+		magiRecipient,
+		magiSettlementMismatch
+	} from '$lib/sendswap/utils/magiRecipient';
 	import { btcSendFeeReserve, maxSendableSats } from '$lib/stores/btcSpendable';
 	import type { AccountBalance } from '$lib/stores/currentBalance';
 	import { EVM_BRIDGE_ENABLED, numberFormatLanguage } from '$lib/constants';
@@ -629,9 +633,22 @@
 		if (!addr) return null;
 		const to = txState.to;
 		if (!to) return null;
-		if (destNetworkChoice === 'magi') {
+		// The RESOLVED network, not `destNetworkChoice`: settlement also falls
+		// back to Magi on its own (a Magi-only asset, a login that cannot be
+		// paid on the chain), and those cases were reaching the chain checks
+		// below for a payout that never leaves Magi.
+		if (destNetwork.value === Network.magi.value) {
 			const r = magiRecipient(addr, isVscTestnet());
-			return r.ok ? null : r.error;
+			if (!r.ok) return r.error;
+			// An Ethereum or Bitcoin address typed while the output settles on
+			// Magi: refused rather than credited to that account on the Magi
+			// ledger, where an ETH balance under the bridge minimum is stuck.
+			return magiSettlementMismatch({
+				toCoin: to.coin.value,
+				recipient: addr,
+				ownDid: auth.value?.did,
+				btcTestnet: isVscTestnet()
+			});
 		}
 		if (to.network.value === Network.hiveMainnet.value) {
 			const r = magiRecipient(addr, isVscTestnet());

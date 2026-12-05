@@ -86,10 +86,12 @@ export function connectedIdentity(args: {
 	if (args.btcTestnet && !args.appTestnet) {
 		return {
 			kind: 'reject',
+			// Two sentences, because it goes in a dialog: what is wrong, then
+			// the two ways out. "Mainnet" and "Testnet" are capitalised to
+			// name the control in App Preferences that switches them.
 			message:
-				'That is a Bitcoin testnet address, and Altera is on Magi mainnet, which uses ' +
-				'Bitcoin mainnet. Switch your wallet to its mainnet account — one starting with ' +
-				'bc1q, 1 or 3 — and connect again, or change the network in App Preferences.'
+				"That's a Bitcoin testnet address, but Altera is on Mainnet. Switch accounts in " +
+				'your wallet, or switch Altera to Testnet in App Preferences.'
 		};
 	}
 

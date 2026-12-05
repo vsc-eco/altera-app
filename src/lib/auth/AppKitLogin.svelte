@@ -23,19 +23,12 @@
 	}
 </script>
 
+<!--
+	The refusal itself is NOT shown here. This component is mounted once per
+	namespace (EVM and BTC), both read the same `loginError` store, and in the
+	connect dialog each one sits inside an `.option-button` — a
+	`position: absolute; inset: 0` click target over its row. So one message
+	was painted twice, out of flow, across the buttons underneath it.
+	`ConnectModal` renders it once, in the dialog's own layout.
+-->
 <PillButton styleType="outline" onclick={connect}>Connect Wallet</PillButton>
-{#if $loginError}
-	<!-- A wallet Altera refuses used to drop straight back to signed-out with
-	     the reason only in the console, which reads as the button not working. -->
-	<p class="login-error" role="alert">{$loginError}</p>
-{/if}
-
-<style>
-	.login-error {
-		margin: 0.5rem 0 0;
-		color: var(--dash-error, #ef4444);
-		font-size: var(--font-size-label, 0.95rem);
-		line-height: 1.35;
-		text-align: left;
-	}
-</style>

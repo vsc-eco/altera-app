@@ -13,8 +13,9 @@
 	import AppKitLogin from '$lib/auth/AppKitLogin.svelte';
 	import HiveLogin from '$lib/auth/HiveLogin.svelte';
 	import { getAuth } from '$lib/auth/store';
-	import { ArrowRight, Bitcoin, Wallet, X } from '@lucide/svelte';
+	import { ArrowRight, Bitcoin, CircleAlert, Wallet, X } from '@lucide/svelte';
 	import { closeConnect, connectOpen } from './connectModal';
+	import { loginError } from './store';
 
 	/**
 	 * Where the user was headed before the auth guard sent them away. Shown so
@@ -44,7 +45,12 @@
 	}
 
 	$effect(() => {
-		if ($connectOpen) redirectTo = readRedirect();
+		if (!$connectOpen) return;
+		redirectTo = readRedirect();
+		// A refusal belongs to the attempt that caused it. Left in the store
+		// it would be the first thing on screen the next time the dialog is
+		// opened, about a wallet nobody has touched yet.
+		loginError.set(undefined);
 	});
 
 	/**
@@ -94,6 +100,22 @@
 			{#if redirectTo && redirectTo.pathname != '/'}
 				<p class="continue">
 					Continue to <span class="redirect">{redirectTo.pathname}</span>
+				</p>
+			{/if}
+			<!--
+				Once, here, rather than inside `AppKitLogin`: that component is
+				mounted per namespace and reads the same store, so the message
+				was drawn twice — and from inside `.option-button`, which is
+				absolutely positioned over its row, so it had no layout box and
+				painted across the options below it.
+
+				Above the options because it is the reason the dialog is still
+				open, and on a phone the foot of this dialog is below the fold.
+			-->
+			{#if $loginError}
+				<p class="login-error" role="alert">
+					<CircleAlert size={16} aria-hidden="true" />
+					<span>{$loginError}</span>
 				</p>
 			{/if}
 			<div class="login-option evm">
@@ -237,6 +259,30 @@
 		font-family: 'Noto Sans Mono Variable', monospace;
 		color: var(--dash-text-accent);
 		text-decoration: underline;
+	}
+
+	.login-error {
+		display: flex;
+		align-items: flex-start;
+		gap: 8px;
+		box-sizing: border-box;
+		width: 100%;
+		margin: 0 0 0.75rem;
+		padding: 10px 12px;
+		border-radius: 12px;
+		/* Tinted from the ink, so the box follows the theme the one token
+		   does: `--dash-accent-red` is #ef4444 on dark and #dc2626 on light,
+		   and a fixed rgba() wash would be pink-on-white in the second. */
+		color: var(--dash-accent-red);
+		background: color-mix(in oklab, var(--dash-accent-red), transparent 90%);
+		border: 1px solid color-mix(in oklab, var(--dash-accent-red), transparent 70%);
+		font-size: 0.85rem;
+		line-height: 1.45;
+		text-align: left;
+	}
+	.login-error :global(svg) {
+		flex: none;
+		margin-top: 1px;
 	}
 
 	/* ── Login options ── */

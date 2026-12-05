@@ -11,7 +11,8 @@
 	} from '$lib/sendswap/utils/sendUtils';
 	import { useSwapState } from '$lib/sendswap/utils/txState.svelte';
 	import { assetCard, type AssetObject } from '$lib/sendswap/components/info/SendSnippets.svelte';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, untrack, type ComponentProps } from 'svelte';
+	import NavButtons from '$lib/sendswap/components/NavButtons.svelte';
 	import swapOptions, {
 		getFromOption,
 		getToOption,
@@ -97,13 +98,17 @@
 		isActive = true,
 		status = { message: '', isError: false },
 		waiting = false,
-		abort = () => {}
+		abort = () => {},
+		customButtons = $bindable()
 	}: {
 		editStage: (complete: boolean) => void;
 		isActive?: boolean;
 		status?: { message: string; isError: boolean };
 		waiting?: boolean;
 		abort?: () => void;
+		/** Replaces the machine's own nav button while the only thing missing
+		 *  sits inside Advanced — see `advancedInputNeeded`. */
+		customButtons?: ComponentProps<typeof NavButtons>['buttons'] | undefined;
 	} = $props();
 
 	const txState = useSwapState();
@@ -548,6 +553,13 @@
 	 * reload. What it reveals does NOT persist — slippage and the destination
 	 * still come back at their defaults, so a stored preference can only ever
 	 * show you more, never apply a setting you can't see.
+	 *
+	 * Nothing else turns it on. Two things open the panel: the reader (this
+	 * switch, or "Change" on the recipient bar) and pressing Review while the
+	 * only thing missing is a field inside it (`advancedInputNeeded`), which
+	 * opens it without remembering. Selecting an asset, a chain or a login does
+	 * not — that put expert controls in front of every visitor who never asked
+	 * for them.
 	 */
 	function getStoredAdvanced(): boolean {
 		if (!browser) return false;
@@ -1340,6 +1352,10 @@
 		if (sameCoinError || insufficientBalance || exceedsPoolDepth || hiveSourceNeedsConnect)
 			return undefined;
 		if (destChoice === 'address' && !destAddress.trim()) {
+			// Nothing to say while the field is hidden: the button is live there
+			// and opening it is what the press does, so this would be a demand
+			// next to a button that does not mention it.
+			if (advancedInputNeeded) return undefined;
 			// Named for the chain it will settle on, not "an address": the
 			// mainnet-to-mainnet default sends most new visitors straight here,
 			// and what Hive wants is a username.
@@ -1351,6 +1367,57 @@
 		if (!destValid) return undefined; // `destError` states the rule it broke.
 		if (!swapResult) return 'Fetching a price for this pair…';
 		return undefined;
+	});
+
+	/**
+	 * What the swap is waiting for that the reader cannot see, because it lives
+	 * inside Advanced.
+	 *
+	 * Advanced is off for a first-time visitor and holds the recipient field,
+	 * so the mainnet-to-mainnet default can be one empty box away from ready
+	 * with that box hidden — a disabled button and a line of text about an
+	 * address nobody has been shown. Rather than opening the panel up front
+	 * (which puts expert controls in front of everyone who never asked), the
+	 * nav button stays live and reveals the panel when it is pressed.
+	 *
+	 * Only when nothing ELSE is outstanding: every other gate either has its
+	 * own visible field or its own inline error, and revealing Advanced would
+	 * answer a question the reader did not ask. `destAddress` is empty whenever
+	 * the panel has never been open, so "not valid" cannot be the reason here —
+	 * an address that was typed and is wrong keeps the panel open and says so.
+	 */
+	const advancedInputNeeded = $derived.by<'recipient' | undefined>(() => {
+		if (advanced) return undefined;
+		if (!swapFieldsValid || !swapResult) return undefined;
+		if (sameCoinError || insufficientBalance || exceedsPoolDepth || hiveSourceNeedsConnect) {
+			return undefined;
+		}
+		if (evmPayout?.belowMin) return undefined;
+		return destValid ? undefined : 'recipient';
+	});
+
+	let destAddressInput = $state<HTMLTextAreaElement | undefined>();
+
+	/** Open Advanced because the swap needs something in it, and put the cursor
+	 *  in the field that is missing. Not remembered: the app opened this, the
+	 *  reader did not, so it must not be on for them next time. */
+	function revealAdvancedInput() {
+		setAdvanced(true, { remember: false });
+		// After the panel renders, not in the same frame as the flag.
+		requestAnimationFrame(() => destAddressInput?.focus());
+	}
+
+	/**
+	 * The machine disables its own button on `editStage(false)`, which is right
+	 * for everything the card already shows. For the hidden-input case the
+	 * press IS the way in, so this stage supplies the button instead. Cleared
+	 * the moment the need goes away, which hands the button back.
+	 */
+	$effect(() => {
+		const needed = isActive && advancedInputNeeded;
+		customButtons = needed
+			? { fwd: { label: 'Review Swap', action: revealAdvancedInput } }
+			: undefined;
 	});
 
 	/**
@@ -1676,11 +1743,16 @@
 	 * the recipient cards honest about it.
 	 *
 	 * The two directions are symmetric on purpose. Moving to a chain the login
-	 * cannot be paid on switches to "Send to address" and opens the box holding
-	 * that field, because otherwise the choice resolves back to Magi with the
-	 * reason out of sight. Moving back to one it CAN be paid on — Magi above
-	 * all — undoes exactly that, so the card does not keep asking for an
+	 * cannot be paid on switches to "Send to address", because otherwise the
+	 * choice resolves back to Magi. Moving back to one it CAN be paid on — Magi
+	 * above all — undoes exactly that, so the card does not keep asking for an
 	 * address the swap no longer needs.
+	 *
+	 * It does NOT open Advanced. The box holding the address field appears when
+	 * the reader asks for it (the checkbox, or "Change" on the recipient bar)
+	 * or when they press Review and it is what the swap is waiting for — never
+	 * because a chain was selected. The recipient bar is outside Advanced and
+	 * says "To not set yet" meanwhile, so the state is visible either way.
 	 *
 	 * Only our own switch is undone. A user who chose "Send to address" to pay
 	 * somebody else keeps it, on Magi as anywhere: paying another account on
@@ -1688,11 +1760,7 @@
 	 * to the sender would be the worst kind of helpful. Anything typed stays in
 	 * the field either way — flipping the card hides it, never clears it.
 	 */
-	function setDestNetworkChoice(
-		choice: 'magi' | 'mainnet',
-		toCoinValue?: string,
-		{ remember = true }: { remember?: boolean } = {}
-	) {
+	function setDestNetworkChoice(choice: 'magi' | 'mainnet', toCoinValue?: string) {
 		destNetworkChoice = choice;
 		const target =
 			choice === 'magi' ? Network.magi : mainnetSwapDest(toCoinValue ?? txState.to?.coin.value);
@@ -1700,7 +1768,6 @@
 		if (!payableToSelf && destChoice === 'wallet') {
 			destChoice = 'address';
 			destChoiceForcedByChain = true;
-			setAdvanced(true, { remember });
 		} else if (payableToSelf && destChoiceForcedByChain) {
 			destChoice = 'wallet';
 			destChoiceForcedByChain = false;
@@ -1716,9 +1783,11 @@
 	 * only says so behind Advanced. So the default read "settles on Magi" for
 	 * every BTC, EVM and logged-out visitor, which is not the swap the two
 	 * pickers above were showing. `setDestNetworkChoice` already resolves this
-	 * exactly — switch to "Send to address" and open the box holding the field
-	 * — but only when the user operates the toggle; the default never went
-	 * through it. This runs it for them, once per login.
+	 * exactly — switch to "Send to address", which is the one destination a
+	 * login that cannot be paid on the chain can use — but only when the user
+	 * operates the toggle; the default never went through it. This runs it for
+	 * them, once per login. The box holding that field stays shut: it opens
+	 * when they ask for it or when they press Review.
 	 *
 	 * Keyed on the login rather than fired once, because the answer changes
 	 * with it: connect a Hive account afterwards and the same call undoes the
@@ -1736,7 +1805,7 @@
 		if (reconciledDestFor === key || !txState.to) return;
 		reconciledDestFor = key;
 		if (destNetworkChoice === 'magi') return;
-		untrack(() => setDestNetworkChoice('mainnet', txState.to?.coin.value, { remember: false }));
+		untrack(() => setDestNetworkChoice('mainnet', txState.to?.coin.value));
 	});
 
 	/** The user picking a recipient card: their choice from here on. */
@@ -2237,6 +2306,7 @@
 				<!-- Address Section -->
 				<div class="dest-address-section" class:hidden={destChoice !== 'address'}>
 					<textarea
+						bind:this={destAddressInput}
 						bind:value={destAddress}
 						placeholder="Paste {recipientHint(recipientTarget)}... *"
 						rows="2"

@@ -44,17 +44,18 @@ export function cleanUpAccountData() {
 export function cleanUpLogout() {
 	cleanUpAccountData();
 	/**
-	 * Logging out lands on the swap screen, not on `/login`.
+	 * Logging out lands on the swap screen.
 	 *
-	 * `/login` asks you to connect, which is the opposite of what someone who
-	 * just logged out asked for. It made sense when every page needed an
-	 * account; now `/` is the public front door (see `publicRoutes.ts`) and
-	 * reads perfectly well logged out, with a Connect pill for whenever they
-	 * do want back in.
+	 * It used to land on `/login`, which asks you to connect — the opposite of
+	 * what someone who just logged out asked for. That made sense when every
+	 * page needed an account; `/` is the public front door (see
+	 * `publicRoutes.ts`), reads perfectly well logged out, and has a Connect
+	 * pill for whenever they do want back in. `/login` has since been deleted
+	 * outright.
 	 *
 	 * A navigation is still needed rather than staying put: the logout may
 	 * have happened on a guarded page, and leaving them there would just have
-	 * the route guard bounce them to `/login` anyway.
+	 * the route guard bounce them to `/` anyway.
 	 */
 	// eslint-disable-next-line svelte/no-navigation-without-resolve -- static route; resolve() not exported in this kit version
 	goto('/');

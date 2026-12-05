@@ -2,18 +2,19 @@
 	The landing page's "why / who" content: the WHY ALTERA feature grid and the
 	COMMUNITY testimonials.
 
-	Lives here rather than in LandingPage because the swap screen — the app's
-	front door since `c07b7b7` — shows the same thing underneath the card when
-	nobody is connected. Two copies would drift, and this is the pitch, which
-	is the part that must not.
+	Split out of the old `LandingPage` when the swap screen became the app's
+	front door (`c07b7b7`): both showed this, and two copies of the pitch would
+	have drifted. That page has since been deleted along with `/login`, so the
+	swap screen is the only place it renders — but it stays its own file,
+	because `+page.svelte` there is a swap screen and this is a sales page.
 
-	The landing page's own footer is NOT part of this: `AltShell` already draws
-	one on the swap screen, and two footers stacked is worse than none.
+	The old landing page's own footer is NOT part of this: `AltShell` already
+	draws one on the swap screen, and two footers stacked is worse than none.
 
-	`fadeUp` entrance animations were left behind with the landing page on
-	purpose. Here the sections sit below the fold under a working swap card, so
-	they are scrolled to rather than arrived at, and animating them on mount
-	means they have already played by the time anyone gets there.
+	`fadeUp` entrance animations were left behind with that page on purpose.
+	Here the sections sit below the fold under a working swap card, so they are
+	scrolled to rather than arrived at, and animating them on mount means they
+	have already played by the time anyone gets there.
 -->
 <script lang="ts">
 	import { Repeat, Wallet, Shield, Layers, Zap, Globe } from '@lucide/svelte';

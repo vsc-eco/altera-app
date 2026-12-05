@@ -11,9 +11,10 @@ export const SITE_DESCRIPTION =
 
 /** Pages that are meant to show up in search results. Everything else is the
  *  logged-in app and is sent with noindex. `/` (swap) and `/pools` render
- *  for logged-out visitors (see `redesign/publicRoutes.ts`); `/login` stays
- *  crawlable so a noindex header cannot fight its canonical. */
-export const INDEXABLE_PATHS = ['/', '/pools', '/login'] as const;
+ *  for logged-out visitors (see `redesign/publicRoutes.ts`), which is what
+ *  makes them worth crawling. `/login` was here too, for its canonical tag;
+ *  the route is now a 308 to `/`, which carries that tag itself. */
+export const INDEXABLE_PATHS = ['/', '/pools'] as const;
 export const SITEMAP_PATHS = ['/', '/pools'] as const;
 
 export function isIndexablePath(pathname: string): boolean {

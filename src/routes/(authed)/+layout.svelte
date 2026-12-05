@@ -3,6 +3,7 @@
 	import Sidebar from '$lib/Sidebar.svelte';
 	import Topbar from '$lib/Topbar/Topbar.svelte';
 	import { openModal } from '$lib/auth/reown';
+	import { openConnect } from '$lib/auth/connectModal';
 	import { ensureWalletConnection } from '$lib/auth/reown/reconnect';
 	import { getAuth } from '$lib/auth/store';
 	import { startAccountPolling, stopAccountPolling } from '$lib/stores/currentBalance';
@@ -57,16 +58,19 @@
 				loginRetry.set('retry');
 				return;
 			}
-			// 🚨 This `goto('/login')` was kicking logged-out visitors off the
-			// PUBLIC pages. `last_connection` survives a disconnect, so anyone
-			// who had ever connected a reown (BTC/EVM) wallet hit `/` or
-			// `/pools`, failed the silent reconnect, and got bounced — which
-			// looked exactly like the route guard still being wrong. The guard
-			// was fine; this was the redirect. A public page stays put, and
-			// the visitor connects from the Connect pill when they want to.
+			// 🚨 This redirect was kicking logged-out visitors off the PUBLIC
+			// pages. `last_connection` survives a disconnect, so anyone who
+			// had ever connected a reown (BTC/EVM) wallet hit `/` or `/pools`,
+			// failed the silent reconnect, and got bounced — which looked
+			// exactly like the route guard still being wrong. The guard was
+			// fine; this was the redirect. A public page stays put, and the
+			// visitor connects from the Connect pill when they want to.
 			if (isPublic) return;
 			clearAllStores();
-			goto('/login');
+			// Same landing as the guard: the front door with the dialog open.
+			openConnect();
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- static route; resolve() not exported in this kit version
+			goto('/');
 			return;
 		}
 		if (!browser || auth.value || reconnectTried) return;
@@ -90,10 +94,7 @@
 </script>
 
 {#if redesigned}
-	<AltShell
-		width={pageWidth(page.url.pathname)}
-		floatingCoins={page.url.pathname === '/'}
-	>
+	<AltShell width={pageWidth(page.url.pathname)} floatingCoins={page.url.pathname === '/'}>
 		<!-- The five wallet routes are one tabbed page. Wrapping here rather
 		     than in each of them keeps the chrome in the same place as the
 		     shell switch, and leaves the routes themselves untouched. -->

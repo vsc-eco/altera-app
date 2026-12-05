@@ -1,6 +1,7 @@
 <script lang="ts">
 	import SendSwap from '$lib/sendswap/SendSwap.svelte';
 	import LandingSections from '$lib/landing/LandingSections.svelte';
+	import { SITE_URL, STRUCTURED_DATA } from '$lib/seo';
 	import { getAuth } from '$lib/auth/store';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -14,6 +15,19 @@
 	/** The pitch below the card is for people who have not connected yet.
 	 *  Once you have an account it is just a long scroll past your own app. */
 	const connected = $derived(!!getAuth()().value);
+
+	/**
+	 * JSON-LD for search engines. It used to sit on `/login`, which rendered a
+	 * second copy of the landing page purely so a crawler had something to
+	 * read; that page is gone, and this is the URL its canonical tag named
+	 * anyway. `<` is escaped so the payload can never close the script tag
+	 * early, and the closing tag is split so it does not end this block.
+	 */
+	const structuredData =
+		'<script type="application/ld+json">' +
+		JSON.stringify(STRUCTURED_DATA).replace(/</g, '\\u003c') +
+		'</' +
+		'script>';
 
 	$effect(() => {
 		const tab = page.url.searchParams.get('tab');
@@ -29,6 +43,11 @@
 
 <svelte:head>
 	<title>Swap</title>
+	<!-- The same build answers on several hostnames; this consolidates them
+	     onto one, and `/login` onto this page with them. -->
+	<link rel="canonical" href="{SITE_URL}/" />
+	<!-- eslint-disable-next-line svelte/no-at-html-tags -- a constant built above, with `<` escaped -->
+	{@html structuredData}
 </svelte:head>
 
 <div class="swap-screen">

@@ -16,7 +16,8 @@
 <main>
 	<h1>Logout</h1>
 
-	<p>You have been logged out. <a href="/login">Log in again</a></p>
+	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- static route; resolve() not exported in this kit version -->
+	<p>You have been logged out. <a href="/">Back to Altera</a></p>
 </main>
 
 <style>

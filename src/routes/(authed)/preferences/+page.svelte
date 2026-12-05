@@ -18,6 +18,8 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import { invalidateAll } from '$app/navigation';
+	import { fly } from 'svelte/transition';
+	import { portal } from '@zag-js/svelte';
 	import { Card, LabelHint, Notice, PageHeader, Segmented, type SegmentedItem } from '$lib/ui';
 	import PillButton from '$lib/PillButton.svelte';
 	import { Laptop, Moon, Sun } from '@lucide/svelte';
@@ -157,9 +159,11 @@
 		indexer: (browser && localStorage.getItem(keyMagiIndexer)) || DEFAULT_MAGI_INDEXER_URL,
 		hive: (browser && localStorage.getItem(keyHiveApiList)) || ''
 	});
-	let allowBackups = $state(
-		browser ? localStorage.getItem(keyHiveApiAllowBackups) !== 'false' : true
-	);
+	/** Held separately as well: it is this field's baseline for the save bar
+	 *  below, and reading the `$state` back at setup to get the same number
+	 *  is what `state_referenced_locally` warns about. */
+	const storedBackups = browser ? localStorage.getItem(keyHiveApiAllowBackups) !== 'false' : true;
+	let allowBackups = $state(storedBackups);
 
 	/**
 	 * The automatic pick, for the network the page currently SHOWS — not the
@@ -173,12 +177,70 @@
 		return net === currentStoredNetwork ? autoSelectedNodeUrl(cat) : nodesFor(cat, net)[0];
 	}
 
+	// ─── Unsaved changes ────────────────────────────────────────────────────
+	/**
+	 * The save bar exists only while there is something to save, so the page
+	 * has to know what "unchanged" looks like.
+	 *
+	 * Appearance is deliberately not part of it. That half applies on click
+	 * and writes itself, so switching the theme must never raise a Save
+	 * prompt for settings nobody touched — which is also why those controls
+	 * sit outside the `<form>`.
+	 *
+	 * Measured against the values the page LOADED with, not against storage
+	 * as it stands: the two are identical at load, and comparing with the
+	 * load-time snapshot means a change made and then undone puts the bar
+	 * away again.
+	 */
+	const netSig = (n: NetworkSettings) =>
+		[n.networkId, n.hiveChainId, n.hiveAsset, n.hbdAsset].map((v) => v.trim()).join('|');
+	/** What each connection would be WRITTEN as, rather than what is typed:
+	 *  switching an override on, editing the URL and switching it off again
+	 *  leaves storage exactly as it was, and must not read as dirty. */
+	const connSig = (m: Record<Category, boolean>, u: Record<Category, string>) =>
+		CONNECTIONS.map((c) => `${c.cat}:${m[c.cat] ? u[c.cat].trim() : 'auto'}`).join('|');
+
+	const loaded = {
+		net: netSig(stored),
+		conn: connSig(manual, urls),
+		backups: storedBackups
+	};
+	const dirty = $derived(
+		netSig(effective) !== loaded.net ||
+			connSig(manual, urls) !== loaded.conn ||
+			allowBackups !== loaded.backups
+	);
+
+	/**
+	 * Where the save bar is mounted, which is NOT where it is written.
+	 *
+	 * `main` carries a permanent identity transform — `base.scss` animates it
+	 * in with `animation-fill-mode: both`, so the final keyframe's
+	 * `translateY(0)` never goes away — and a transform makes an element the
+	 * containing block for `position: fixed` descendants. A bar fixed inside
+	 * `main` therefore anchors to the PAGE, not the window: at the top of a
+	 * long form it sits a thousand pixels below the fold.
+	 *
+	 * `.alt-page` is the nearest ancestor with no transform, and staying
+	 * inside it keeps the `--alt-*` tokens, which `.alt-root` declares and
+	 * `document.body` does not.
+	 */
+	const barHost = () =>
+		browser ? (document.querySelector<HTMLElement>('.alt-page') ?? undefined) : undefined;
+
 	let error = $state('');
 	let saving = $state(false);
 
-	function save(e: SubmitEvent) {
-		e.preventDefault();
+	// Called by the bar's button, and by Enter in any text box — which submits
+	// a form whether or not its button is on screen, and which is why the
+	// `<form>` keeps an `onsubmit` the portalled button no longer belongs to.
+	function save(e?: SubmitEvent) {
+		e?.preventDefault();
 		error = '';
+		// Enter in a text box submits a form whether or not its button is on
+		// screen, and with nothing changed that would reload the app to write
+		// back what it just read.
+		if (!dirty) return;
 		// Validate before writing anything: a half-applied save is the bug
 		// this page is being rebuilt to remove.
 		for (const conn of CONNECTIONS) {
@@ -238,7 +300,7 @@
 	<title>App Preferences</title>
 </svelte:head>
 
-<div class="prefs">
+<div class={['prefs', { 'bar-up': dirty }]}>
 	<PageHeader
 		titleAs="h1"
 		spacing="page"
@@ -386,16 +448,42 @@
 			{/each}
 		</Card>
 
-		{#if error}
-			<Notice tone="error">{error}</Notice>
-		{/if}
+		<!--
+			Pinned to the bottom of the screen rather than left at the end of
+			the page. The form is two long cards, so from the moment anything
+			was changed the control that commits it was below the fold — and a
+			setting you cannot see how to apply reads as a setting that did
+			not take.
 
-		<div class="save">
-			<PillButton styleType="invert" theme="primary" type="submit" onclick={() => {}}>
-				{saving ? 'Reloading…' : 'Save and reload'}
-			</PillButton>
-			<span class="save-note">Network and connection changes need a reload to take effect.</span>
-		</div>
+			Only while something IS changed: a Save button on an untouched
+			page does nothing, and leaving one there makes "nothing to save"
+			and "saved" look identical.
+
+			The error belongs in here too. This button raises it, and the
+			button is at the bottom of the screen — a message left up in the
+			flow would appear off-screen, which looks like a click that did
+			nothing at all.
+		-->
+		{#if dirty}
+			<div
+				class="save-bar"
+				use:portal={{ container: barHost() }}
+				transition:fly={{ y: 16, duration: 160 }}
+			>
+				{#if error}
+					<Notice tone="error">{error}</Notice>
+				{/if}
+				<div class="save-row">
+					<span class="save-note"> Unsaved changes. Saving reloads Altera to apply them. </span>
+					<!-- `button`, not `submit`: the bar is portalled out of the
+					     form, so the browser no longer treats it as the form's
+					     own control. -->
+					<PillButton styleType="invert" theme="primary" type="button" onclick={() => save()}>
+						{saving ? 'Reloading…' : 'Save and reload'}
+					</PillButton>
+				</div>
+			</div>
+		{/if}
 	</form>
 </div>
 
@@ -488,15 +576,59 @@
 		opacity: 0.8;
 		word-break: break-all;
 	}
-	.save {
+	/*
+	 * `position: sticky` is not an option in this shell: `.alt-page` sets
+	 * `overflow-x: hidden`, which computes `overflow-y` to `auto` and makes
+	 * that box the scrollport a sticky child is measured against — and it
+	 * never scrolls, the window does. Fixed, portalled past `main`'s
+	 * transform (see `barHost`), and sized to the column `main` centres.
+	 *
+	 * `left/right: 0` with `margin: auto` rather than `left: 50%` and a
+	 * translate: a fixed box resolves percentages against the viewport MINUS
+	 * the scrollbar, so this stays centred on the content, while `100vw`
+	 * would have sat half a scrollbar to the left of it.
+	 *
+	 * z-index 3: over the page (`main` is 1) and under both the header (5)
+	 * and the scrim its menus raise (4) — an open nav menu should cover this,
+	 * not the other way round.
+	 */
+	.save-bar {
+		position: fixed;
+		z-index: 3;
+		bottom: 16px;
+		left: 0;
+		right: 0;
+		margin: 0 auto;
+		/* `main`'s own padding, repeated: the bar is portalled out of `main`,
+		   so `--alt-main-pad-x` is no longer in scope to be read. */
+		width: min(760px, calc(100% - 2 * clamp(16px, 4vw, 32px)));
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		padding: 12px 14px;
+		border-radius: 18px;
+		/* Opaque: the page scrolls underneath it. */
+		background: var(--dash-modal-bg);
+		border: 1px solid var(--dash-card-border);
+		box-shadow: var(--dash-card-hover-shadow);
+	}
+	.save-row {
 		display: flex;
 		align-items: center;
+		justify-content: flex-end;
 		gap: 12px;
 		flex-wrap: wrap;
 	}
 	.save-note {
+		flex: 1 1 14rem;
 		font-size: 0.78rem;
 		color: var(--dash-text-secondary);
+	}
+	/* The bar is out of flow, so the last card would otherwise end underneath
+	   it. Only while it is up — an untouched page keeps its own bottom. */
+	.prefs.bar-up {
+		padding-bottom: 104px;
 	}
 	input[type='checkbox'] {
 		width: 1rem;

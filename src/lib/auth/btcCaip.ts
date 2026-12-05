@@ -32,6 +32,16 @@ export const BTC_TESTNET_CAIP = '000000000933ea01ad0ee984209779ba';
  *     set and nothing at all happened. AppKit can report `address` before
  *     `caipAddress` settles, so a Bitcoin login could take that branch. The
  *     address shape now decides when CAIP does not say.
+ *
+ * And a third, which is a network mismatch rather than a silent failure:
+ *
+ *  3. A Bitcoin testnet address while Altera is on Magi mainnet. The wallet
+ *     session survives a network change in App Preferences, so switching to
+ *     mainnet left the tb1… login in place and AppKit asked the wallet to
+ *     approve it again — on a network where nothing can use it. Every other
+ *     part of the app switches Bitcoin network on `isVscTestnet()`: the
+ *     mapping contract (`constants.ts`), the mempool links, the refund-address
+ *     check a deposit makes (`swapDeposit.ts`). It is refused here too.
  */
 export type ConnectedIdentity =
 	| { kind: 'eip155'; address: string }
@@ -43,7 +53,10 @@ const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 export function connectedIdentity(args: {
 	address: string | undefined;
 	caipAddress: string | undefined;
+	/** Is the address a Bitcoin TESTNET one? (`isBtcTestnetAddress`) */
 	btcTestnet: boolean;
+	/** Is ALTERA on the Magi testnet? (`isVscTestnet`) */
+	appTestnet: boolean;
 }): ConnectedIdentity {
 	const address = (args.address ?? '').trim();
 	if (!address) return { kind: 'reject', message: 'That wallet reported no address.' };
@@ -56,6 +69,27 @@ export function connectedIdentity(args: {
 			message:
 				'Altera cannot use a Taproot (bc1p…) Bitcoin address yet. Switch your wallet to its ' +
 				'payment address — one starting with bc1q, 1 or 3 — and connect again.'
+		};
+	}
+
+	// A Bitcoin testnet address cannot be a Magi mainnet identity: its DID
+	// carries the testnet chain hash, and every Bitcoin path in the app —
+	// balances, deposit addresses, refunds, explorer links — is on mainnet
+	// here. Refused with the two networks named, because the wallet and the
+	// app each think they are right and the reader has to pick one.
+	//
+	// Not symmetrical: a MAINNET address on Magi testnet is left alone. The
+	// connect popup is deliberately opened mainnet-first there (see
+	// `auth/reown`, for Xverse), a mainnet Bitcoin DID is the form
+	// go-vsc-node knows, and such a login still works for everything that is
+	// not a Bitcoin deposit — which the deposit itself then refuses, by name.
+	if (args.btcTestnet && !args.appTestnet) {
+		return {
+			kind: 'reject',
+			message:
+				'That is a Bitcoin testnet address, and Altera is on Magi mainnet, which uses ' +
+				'Bitcoin mainnet. Switch your wallet to its mainnet account — one starting with ' +
+				'bc1q, 1 or 3 — and connect again, or change the network in App Preferences.'
 		};
 	}
 

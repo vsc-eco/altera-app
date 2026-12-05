@@ -11,7 +11,12 @@ const EVM = '0x31160b3fF46E7406D7B28af9128b0407e05C376e';
 describe('connectedIdentity', () => {
 	it('logs an EVM wallet in on eip155', () => {
 		expect(
-			connectedIdentity({ address: EVM, caipAddress: `eip155:1:${EVM}`, btcTestnet: false })
+			connectedIdentity({
+				address: EVM,
+				caipAddress: `eip155:1:${EVM}`,
+				btcTestnet: false,
+				appTestnet: false
+			})
 		).toEqual({ kind: 'eip155', address: EVM });
 	});
 
@@ -20,7 +25,8 @@ describe('connectedIdentity', () => {
 			connectedIdentity({
 				address: BTC_SEGWIT,
 				caipAddress: `bip122:${BTC_MAINNET_CAIP}:${BTC_SEGWIT}`,
-				btcTestnet: false
+				btcTestnet: false,
+				appTestnet: false
 			})
 		).toEqual({ kind: 'bip122', did: `did:pkh:bip122:${BTC_MAINNET_CAIP}:${BTC_SEGWIT}` });
 	});
@@ -34,13 +40,23 @@ describe('connectedIdentity', () => {
 		['P2SH', BTC_P2SH],
 		['P2PKH', BTC_P2PKH]
 	])('still logs a Bitcoin wallet in when caipAddress is missing (%s)', (_label, address) => {
-		const got = connectedIdentity({ address, caipAddress: undefined, btcTestnet: false });
+		const got = connectedIdentity({
+			address,
+			caipAddress: undefined,
+			btcTestnet: false,
+			appTestnet: false
+		});
 		expect(got).toEqual({ kind: 'bip122', did: `did:pkh:bip122:${BTC_MAINNET_CAIP}:${address}` });
 	});
 
 	it('uses the testnet chain id for a testnet address', () => {
 		expect(
-			connectedIdentity({ address: BTC_TESTNET, caipAddress: undefined, btcTestnet: true })
+			connectedIdentity({
+				address: BTC_TESTNET,
+				caipAddress: undefined,
+				btcTestnet: true,
+				appTestnet: true
+			})
 		).toEqual({ kind: 'bip122', did: `did:pkh:bip122:${BTC_TESTNET_CAIP}:${BTC_TESTNET}` });
 	});
 
@@ -50,7 +66,8 @@ describe('connectedIdentity', () => {
 		const got = connectedIdentity({
 			address: BTC_TAPROOT,
 			caipAddress: `bip122:${BTC_MAINNET_CAIP}:${BTC_TAPROOT}`,
-			btcTestnet: false
+			btcTestnet: false,
+			appTestnet: false
 		});
 		expect(got.kind).toBe('reject');
 		expect(got.kind === 'reject' && got.message).toMatch(/taproot/i);
@@ -62,23 +79,82 @@ describe('connectedIdentity', () => {
 			connectedIdentity({
 				address: BTC_TAPROOT.toUpperCase(),
 				caipAddress: undefined,
-				btcTestnet: false
+				btcTestnet: false,
+				appTestnet: false
 			}).kind
 		).toBe('reject');
 	});
 
 	it('refuses a wallet that reported no address', () => {
 		for (const address of [undefined, '', '   ']) {
-			expect(connectedIdentity({ address, caipAddress: undefined, btcTestnet: false }).kind).toBe(
-				'reject'
-			);
+			expect(
+				connectedIdentity({ address, caipAddress: undefined, btcTestnet: false, appTestnet: false })
+					.kind
+			).toBe('reject');
+		}
+	});
+
+	// The bug this was reported as: signed in with a tb1… account, switched
+	// the network to mainnet in App Preferences, and was asked to approve the
+	// SAME testnet account again — on a network where no Bitcoin path can use
+	// it. Refused now, with both networks named.
+	it('refuses a Bitcoin testnet address while Altera is on Magi mainnet', () => {
+		const got = connectedIdentity({
+			address: BTC_TESTNET,
+			caipAddress: `bip122:${BTC_TESTNET_CAIP}:${BTC_TESTNET}`,
+			btcTestnet: true,
+			appTestnet: false
+		});
+		expect(got.kind).toBe('reject');
+		expect(got.kind === 'reject' && got.message).toMatch(/testnet/i);
+		expect(got.kind === 'reject' && got.message).toMatch(/mainnet/i);
+	});
+
+	it('refuses a testnet address on mainnet even before caipAddress settles', () => {
+		for (const address of [
+			'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx',
+			'n2eMqTT929pb1RDNuqEnxdaLau1rxy3efi'
+		]) {
+			expect(
+				connectedIdentity({ address, caipAddress: undefined, btcTestnet: true, appTestnet: false })
+					.kind
+			).toBe('reject');
+		}
+	});
+
+	// Deliberately one-way: the connect popup opens mainnet-first on testnet
+	// too (for Xverse), and a mainnet Bitcoin DID is the form go-vsc-node
+	// knows, so that login is left alone and the deposit path is what names
+	// the mismatch.
+	it('allows a mainnet Bitcoin address while Altera is on Magi testnet', () => {
+		expect(
+			connectedIdentity({
+				address: BTC_SEGWIT,
+				caipAddress: `bip122:${BTC_MAINNET_CAIP}:${BTC_SEGWIT}`,
+				btcTestnet: false,
+				appTestnet: true
+			})
+		).toEqual({ kind: 'bip122', did: `did:pkh:bip122:${BTC_MAINNET_CAIP}:${BTC_SEGWIT}` });
+	});
+
+	it('leaves an EVM login alone on either network', () => {
+		for (const appTestnet of [false, true]) {
+			expect(
+				connectedIdentity({
+					address: EVM,
+					caipAddress: `eip155:1:${EVM}`,
+					btcTestnet: false,
+					appTestnet
+				})
+			).toEqual({ kind: 'eip155', address: EVM });
 		}
 	});
 
 	it('never returns an eip155 identity for a non-EVM address', () => {
 		for (const address of [BTC_SEGWIT, BTC_P2SH, BTC_P2PKH, BTC_TESTNET, 'garbage']) {
 			expect(
-				connectedIdentity({ address, caipAddress: undefined, btcTestnet: false }).kind
+				connectedIdentity({ address, caipAddress: undefined, btcTestnet: false, appTestnet: false })
+					.kind
 			).not.toBe('eip155');
 		}
 	});

@@ -23,9 +23,16 @@ export const projectId = publicEnv.PUBLIC_REOWN_PROJECT_ID || '55a54e098e74ddb21
 // get handed a testnet network it isn't configured for when the
 // connection popup opens.
 // Sepolia only on testnet: the testnet EVM bridge watches it (ETH deposits).
+// Bitcoin testnet likewise. Everything that reads a Bitcoin address switches
+// on `isVscTestnet()` — the mapping contract (constants.ts), the mempool
+// links, the refund check a deposit makes — so a tb1… login on Magi mainnet
+// is an identity nothing here can use. Listing the chain was half of why one
+// survived a network switch: AppKit restores the stored active network when
+// it is still on offer, and the wallet was then asked to approve that account
+// again. `connectedIdentity` refuses the login itself.
 export const networks = isVscTestnet()
 	? [mainnet, bitcoin, bitcoinTestnet, sepolia]
-	: [mainnet, bitcoin, bitcoinTestnet];
+	: [mainnet, bitcoin];
 
 export let wagmiConfig: WagmiAdapter['wagmiConfig'] | null = null;
 export let modal: ReturnType<typeof createAppKit> | null = null;
@@ -86,7 +93,8 @@ export function initModal() {
 				const identity = connectedIdentity({
 					address: value.address,
 					caipAddress: value.caipAddress,
-					btcTestnet: isBtcTestnetAddress(value.address ?? '')
+					btcTestnet: isBtcTestnetAddress(value.address ?? ''),
+					appTestnet: isVscTestnet()
 				});
 				if (identity.kind === 'reject') {
 					loginError.set(identity.message);
@@ -143,6 +151,43 @@ export function initModal() {
 export function openModal(namespace?: 'eip155' | 'bip122') {
 	initModal();
 	modal!.open(namespace ? { namespace } : undefined);
+}
+
+/**
+ * Drop the wallet session because the Magi network changed under it.
+ *
+ * A wallet login belongs to one chain: a Bitcoin DID carries that chain's
+ * CAIP, and a Bitcoin address is valid on one network only. Left in place
+ * across a switch, AppKit restores it on the next load and the wallet is
+ * asked to approve an account the new network cannot use — which is what it
+ * looks like from outside: "I changed to mainnet and it asked me to sign in
+ * with my tb1… account again."
+ *
+ * `last_connection` is what starts that silent reconnect (see
+ * `(authed)/+layout.ts`), so clearing it is the part that must not fail. The
+ * disconnect is best effort, and possible at all only if this page already
+ * built the modal. Should AppKit's own cached session outlive both, the login
+ * it restores is refused by `connectedIdentity`, with a message.
+ *
+ * Not `reownLogout`: that one navigates (`cleanUpLogout` → `goto('/')`), and
+ * the caller is on its way to reloading the page itself.
+ */
+export async function dropWalletSessionForNetworkChange() {
+	if (typeof localStorage !== 'undefined' && localStorage.getItem('last_connection') === 'reown') {
+		localStorage.removeItem('last_connection');
+	}
+	try {
+		// Bounded: the caller reloads the page straight after this, and a
+		// wallet that never answers must not be what stops it. Without
+		// `last_connection` the session is not restored on the way back in
+		// anyway.
+		await Promise.race([
+			modal?.disconnect() ?? Promise.resolve(),
+			new Promise((resolve) => setTimeout(resolve, 1500))
+		]);
+	} catch (e) {
+		console.warn('could not disconnect the wallet before the network change', e);
+	}
 }
 
 export async function reownLogout() {

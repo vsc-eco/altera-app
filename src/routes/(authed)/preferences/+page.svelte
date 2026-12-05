@@ -290,9 +290,19 @@
 		}
 		localStorage.setItem(keyHiveApiAllowBackups, String(allowBackups));
 
+		// A wallet login belongs to the network it was made on — a Bitcoin DID
+		// carries that chain's CAIP — so a network change has to take it with
+		// it. Left behind, AppKit restores it after the reload and the wallet
+		// is asked to approve, say, a tb1… account on Magi mainnet, where
+		// nothing can use it. Imported here rather than at the top so the
+		// preferences route does not pull AppKit into its own bundle.
+		const dropWallet = networkChanging
+			? import('$lib/auth/reown').then((m) => m.dropWalletSessionForNetworkChange())
+			: Promise.resolve();
+
 		// Everything above is read at module load by the Houdini client and by
 		// dhive, so the page has to come back for any of it to take effect.
-		void invalidateAll().then(() => location.reload());
+		void dropWallet.then(() => invalidateAll()).then(() => location.reload());
 	}
 </script>
 

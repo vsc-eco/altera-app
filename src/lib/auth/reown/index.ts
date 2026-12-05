@@ -10,6 +10,7 @@ import { cleanUpLogout, loginRetry, loginError } from '../store';
 import { isBtcTestnetAddress } from '$lib/stores/currentBalance';
 import { connectedIdentity } from '../btcCaip';
 import { sideWalletActive } from '../sideWallet';
+import { openConnect } from '../connectModal';
 
 import { env as publicEnv } from '$env/dynamic/public';
 import { getAddress } from 'viem';
@@ -36,14 +37,36 @@ export const projectId = publicEnv.PUBLIC_REOWN_PROJECT_ID || '55a54e098e74ddb21
 // wallet now instead of after.
 //
 // Sepolia only on testnet: the testnet EVM bridge watches it (ETH deposits).
-export const networks = isVscTestnet()
-	? [mainnet, bitcoinTestnet, sepolia]
-	: [mainnet, bitcoin];
+export const networks = isVscTestnet() ? [mainnet, bitcoinTestnet, sepolia] : [mainnet, bitcoin];
 
 export let wagmiConfig: WagmiAdapter['wagmiConfig'] | null = null;
 export let modal: ReturnType<typeof createAppKit> | null = null;
 
 let lastAddress: string | undefined;
+
+/**
+ * Turn a wallet away, and SAY SO.
+ *
+ * The message alone is not enough. By the time a refusal arrives the connect
+ * dialog has closed — picking an option in it hands over to AppKit's own
+ * modal and dismisses ours 100ms later — so `loginError` was being written
+ * into a dialog nobody could see, and the whole thing read as the wallet
+ * connecting and then nothing happening at all.
+ *
+ * So the dialog is brought back with the reason at the top of it, where the
+ * other wallet options are also still sitting: the message says what to do,
+ * and what to do next is right underneath it.
+ */
+async function refuse(message: string) {
+	const { _reownAuthStore } = await import('../store');
+	loginError.set(message);
+	// AppKit considers this connection a success and may still have its own
+	// modal up over ours. `disconnect()` below does not close the UI.
+	modal?.close();
+	await reownLogout();
+	_reownAuthStore.set({ status: 'none' });
+	openConnect();
+}
 
 export function initModal() {
 	if (modal) return;
@@ -103,9 +126,7 @@ export function initModal() {
 					appTestnet: isVscTestnet()
 				});
 				if (identity.kind === 'reject') {
-					loginError.set(identity.message);
-					await reownLogout();
-					_reownAuthStore.set({ status: 'none' });
+					await refuse(identity.message);
 					return;
 				}
 				let did: string;
@@ -117,9 +138,7 @@ export function initModal() {
 					} catch {
 						// Cannot happen for an EVM-shaped address, but a throw here
 						// is exactly the silent failure above: say so instead.
-						loginError.set('That wallet gave an Ethereum address Altera could not read.');
-						await reownLogout();
-						_reownAuthStore.set({ status: 'none' });
+						await refuse('That wallet gave an Ethereum address Altera could not read.');
 						return;
 					}
 				}

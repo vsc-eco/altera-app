@@ -45,11 +45,19 @@
 	}
 
 	$effect(() => {
-		if (!$connectOpen) return;
-		redirectTo = readRedirect();
-		// A refusal belongs to the attempt that caused it. Left in the store
-		// it would be the first thing on screen the next time the dialog is
-		// opened, about a wallet nobody has touched yet.
+		if ($connectOpen) {
+			redirectTo = readRedirect();
+			return;
+		}
+		// Cleared when the dialog CLOSES, not when it opens. A refusal always
+		// arrives after it has closed — choosing an option hands over to
+		// AppKit's own modal and dismisses this one — and `auth/reown` reopens
+		// it to show the message. Clearing on open would wipe the very message
+		// the dialog was reopened for.
+		//
+		// On close it is still right to clear: that attempt is over, and the
+		// next time this opens it should not lead with a complaint about a
+		// wallet nobody has touched yet.
 		loginError.set(undefined);
 	});
 

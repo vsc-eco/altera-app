@@ -397,12 +397,13 @@
 			</nav>
 
 			<!-- Order, left to right: what the session IS, then what you can
-			     change, then who you are. The two read-outs (network, resource
+			     change, then who you are. The read-outs (network, resource
 			     credits) are pills; the three controls (theme, notifications,
 			     preferences) are same-sized round icon buttons; the account
 			     chip ends the row. Theme and preferences sit together because
 			     both are settings, and the cog is last of the three so it
-			     stays next to the account it belongs to. -->
+			     stays next to the account it belongs to. The network pill is
+			     absent on mainnet, so most sessions open on the RC pill. -->
 			<div class="right">
 				<NetworkChip />
 				{#if connected}

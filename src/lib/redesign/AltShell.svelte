@@ -12,7 +12,7 @@
 	import { switchUserPanelOpen } from '$lib/auth/switchUserStore';
 	import { isPublicRoute } from './publicRoutes';
 	import { compactCount, formatAmountGrouped, maxRc } from '$lib/calc';
-	import type { Snippet } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 
 	type Props = {
 		children: Snippet;
@@ -143,6 +143,26 @@
 		{ href: '/market', title: 'Magi Market', hint: 'Buy and sell' }
 	];
 
+	/**
+	 * Does this device have a pointer that can hover?
+	 *
+	 * Everything below is for the one that does. A touch screen has no hover
+	 * state, and browsers synthesise `mouseenter` from a tap, so opening on
+	 * hover there would fight the tap that is meant to navigate. On touch the
+	 * nav item keeps its old behaviour exactly: the first tap opens the menu.
+	 *
+	 * Read on mount rather than at module scope (there is no `window` during
+	 * SSR) and watched, because a tablet with a keyboard dock changes answer.
+	 */
+	let canHover = $state(false);
+	onMount(() => {
+		const mq = window.matchMedia('(hover: hover) and (pointer: fine)');
+		const sync = () => (canHover = mq.matches);
+		sync();
+		mq.addEventListener('change', sync);
+		return () => mq.removeEventListener('change', sync);
+	});
+
 	let navEl: HTMLElement | undefined = $state();
 	/** Whether the nav row has items hidden off either end (phones only — it
 	 *  wraps rather than scrolls above 560px, so both stay false). */
@@ -150,17 +170,97 @@
 	/** Viewport y of the nav row's bottom edge, for the mobile popups. */
 	let menuTop = $state(0);
 
-	function toggle(name: Exclude<MenuName, null>) {
-		menu = menu === name ? null : name;
+	/**
+	 * How the open menu was opened.
+	 *
+	 * Only a menu the reader clicked open gets the full-page scrim. A hovered
+	 * one closes itself when the pointer leaves, and a scrim that appears
+	 * merely because the pointer passed over "Wallet" would swallow the next
+	 * click anywhere on the page below the header.
+	 */
+	let openedBy: 'click' | 'hover' | null = $state(null);
+	let hoverCloseTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function openMenu(name: Exclude<MenuName, null>, by: 'click' | 'hover') {
+		clearTimeout(hoverCloseTimer);
+		menu = name;
+		openedBy = by;
 		// On a phone the nav is a horizontal scroller, and an `overflow-x` box
 		// clips an absolutely-positioned popup inside it. The phone rule takes
 		// the nav popups out of the scroller with `position: fixed`, which
 		// needs a viewport coordinate rather than an offset — measured here,
 		// on open, so it is right wherever the page happens to be scrolled.
-		if (menu && navEl) menuTop = Math.round(navEl.getBoundingClientRect().bottom + 6);
+		if (navEl) menuTop = Math.round(navEl.getBoundingClientRect().bottom + 6);
+	}
+	function toggle(name: Exclude<MenuName, null>) {
+		if (menu === name) {
+			closeMenus();
+			return;
+		}
+		openMenu(name, 'click');
 	}
 	function closeMenus() {
+		clearTimeout(hoverCloseTimer);
 		menu = null;
+		openedBy = null;
+	}
+
+	/** Pointer over a nav group: show its menu. Moving along the row from one
+	 *  group to the next swaps them with no flicker — the pending close is
+	 *  cancelled before the new one opens. */
+	function hoverOpen(name: Exclude<MenuName, null>) {
+		if (!canHover) return;
+		openMenu(name, 'hover');
+	}
+	/**
+	 * Pointer gone: close, but not in the same frame.
+	 *
+	 * The popup hangs 6px below its button and that gap belongs to the nav, so
+	 * a straight line from the button to the first item leaves the wrapper for
+	 * a moment — closing instantly makes the menu unreachable by the obvious
+	 * movement. A menu the reader CLICKED open is left alone: they asked for
+	 * it, and the scrim is what closes that one.
+	 */
+	function hoverClose() {
+		if (!canHover || openedBy !== 'hover') return;
+		clearTimeout(hoverCloseTimer);
+		hoverCloseTimer = setTimeout(() => {
+			if (openedBy === 'hover') closeMenus();
+		}, 180);
+	}
+	/** Tab into a group: same as hovering it, so the menu is reachable without
+	 *  a pointer. Hover-capable only — on a touch screen focus arrives WITH the
+	 *  tap, and the tap is the toggle. */
+	function focusOpen(name: Exclude<MenuName, null>) {
+		if (!canHover) return;
+		openMenu(name, 'hover');
+	}
+	/** ...and out of it again, unless focus merely moved into its own popup. */
+	function focusClose(e: FocusEvent) {
+		if (!canHover || openedBy !== 'hover') return;
+		const wrap = e.currentTarget as HTMLElement;
+		const next = e.relatedTarget;
+		if (next instanceof Node && wrap.contains(next)) return;
+		closeMenus();
+	}
+
+	/**
+	 * Clicking the group itself goes to its first entry.
+	 *
+	 * The item was a `<button>` that only toggled, so "Wallet" — a word that
+	 * names a place — led nowhere on its own and the reader had to pick from a
+	 * list to get anywhere. It is a real link now (middle-click and
+	 * open-in-new-tab work), pointing at the same destination its first menu
+	 * entry does.
+	 *
+	 * Except on touch, where there is no hover to open the menu with: there the
+	 * tap must still be the toggle, or the other four wallet pages would have
+	 * no way in from the top bar at all.
+	 */
+	function onGroupClick(e: MouseEvent, name: Exclude<MenuName, null>) {
+		if (canHover) return;
+		e.preventDefault();
+		toggle(name);
 	}
 	function onKeydown(e: KeyboardEvent) {
 		if (e.key === 'Escape') closeMenus();
@@ -279,33 +379,8 @@
 				<a class={['nav-item', { active: isActive('/pools') }]} href="/pools">Pools</a>
 
 				{#if connected}
-					<div class="menu-wrap">
-						<button
-							type="button"
-							class={['nav-item', { open: menu === 'wallet', active: groupActive(walletItems) }]}
-							aria-expanded={menu === 'wallet'}
-							onclick={() => toggle('wallet')}
-						>
-							Wallet <ChevronDown size={14} />
-						</button>
-						{#if menu === 'wallet'}
-							{@render popup(walletItems)}
-						{/if}
-					</div>
-
-					<div class="menu-wrap">
-						<button
-							type="button"
-							class={['nav-item', { open: menu === 'market', active: groupActive(marketItems) }]}
-							aria-expanded={menu === 'market'}
-							onclick={() => toggle('market')}
-						>
-							Magi Market <ChevronDown size={14} />
-						</button>
-						{#if menu === 'market'}
-							{@render popup(marketItems)}
-						{/if}
-					</div>
+					{@render navGroup('wallet', 'Wallet', walletItems)}
+					{@render navGroup('market', 'Magi Market', marketItems)}
 
 					<a
 						class={['nav-item', { active: isActive('/witness-assistant') }]}
@@ -356,7 +431,7 @@
 
 		<!-- Clicking anywhere outside a popup closes it. The element only exists
 		     while one is open, so it never swallows an ordinary click. -->
-		{#if menu}
+		{#if menu && openedBy === 'click'}
 			<!-- svelte-ignore a11y_click_events_have_key_events -->
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<div class="menu-scrim" onclick={closeMenus}></div>
@@ -403,6 +478,44 @@
 				{isHiveSession ? 'Sign out of this account' : 'Disconnect your wallet'}
 			</span>
 		</button>
+	</div>
+{/snippet}
+
+<!--
+	A nav item that is both a link and a menu: hovering (or tabbing to) it opens
+	the list, clicking it goes to the first entry. The two groups were written
+	out twice with the same six attributes, which is how they came to differ —
+	one of them is enough now that there is behaviour attached.
+
+	`mouseenter`/`mouseleave` rather than `mouseover`/`mouseout`: they do not
+	fire again for every child the pointer crosses, so moving down the list of
+	entries cannot re-trigger the open.
+-->
+{#snippet navGroup(
+	name: Exclude<MenuName, null>,
+	label: string,
+	items: { href: string; title: string; hint: string }[]
+)}
+	<div
+		class="menu-wrap"
+		onmouseenter={() => hoverOpen(name)}
+		onmouseleave={hoverClose}
+		onfocusin={() => focusOpen(name)}
+		onfocusout={focusClose}
+	>
+		<a
+			class={['nav-item', { open: menu === name, active: groupActive(items) }]}
+			href={items[0].href}
+			aria-expanded={menu === name}
+			aria-haspopup="menu"
+			onclick={(e) => onGroupClick(e, name)}
+		>
+			{label}
+			<ChevronDown size={14} />
+		</a>
+		{#if menu === name}
+			{@render popup(items)}
+		{/if}
 	</div>
 {/snippet}
 

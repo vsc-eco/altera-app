@@ -40,6 +40,21 @@ export const THEME_MODES: { value: ThemeMode; label: string; hint: string }[] = 
 	{ value: 'dark', label: 'Dark', hint: 'Always dark' }
 ];
 
+/**
+ * The next mode in the header toggle's cycle.
+ *
+ * It cycles rather than flipping light/dark because the setting has three
+ * values: a two-state toggle would strand anyone on System with no way back
+ * except the preferences page. `THEME_MODES` is the order, so the button and
+ * the picker can never disagree about what comes next.
+ */
+export function nextThemeMode(mode: ThemeMode): ThemeMode {
+	const order = THEME_MODES.map((m) => m.value);
+	const i = order.indexOf(mode);
+	// An unknown value (hand-edited storage) resolves to the first mode.
+	return order[(i + 1) % order.length];
+}
+
 export const DARK_STYLES: { value: DarkStyle; label: string; hint: string }[] = [
 	{ value: 'glass', label: 'Glass', hint: 'Frosted panels over the mesh' },
 	{ value: 'flat', label: 'Flat', hint: 'Opaque panels, no blur' }

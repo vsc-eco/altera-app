@@ -105,6 +105,12 @@ $color-nums: 1, 2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 85, 90
 	 * nothing, so on light these are a faint accent tint instead. */
 	--dash-chip: rgba(255, 255, 255, 0.05);
 	--dash-chip-hover: rgba(255, 255, 255, 0.08);
+	/* Warning tint (Notice tone="warn", the testnet banner). Amber is the one
+	 * hue with no `--alt-*` equivalent, and bright amber ink on a pale amber
+	 * wash is ~1.8:1 — it read as washed-out yellow rather than a warning. */
+	--dash-warn-bg: rgba(251, 191, 36, 0.12);
+	--dash-warn-border: rgba(251, 191, 36, 0.3);
+	--dash-warn-fg: #fbbf24;
 	--dash-card-border-highlight: rgba(255, 255, 255, 0.45);
 	--dash-card-border-shadow: rgba(255, 255, 255, 0.04);
 	--dash-card-bg-hover: linear-gradient(
@@ -224,6 +230,9 @@ $color-nums: 1, 2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 85, 90
 	--dash-hue-darken: 34%;
 	--dash-chip: rgba(111, 106, 248, 0.06);
 	--dash-chip-hover: rgba(111, 106, 248, 0.12);
+	--dash-warn-bg: #fffaeb;
+	--dash-warn-border: rgba(180, 83, 9, 0.25);
+	--dash-warn-fg: #92400e;
 	--dash-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
 	--dash-card-hover-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
 	--dash-sidebar-bg: #ffffff;

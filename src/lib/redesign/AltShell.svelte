@@ -7,6 +7,8 @@
 	import { ChevronDown, ChevronLeft, ChevronRight, LogOut, Settings, Users } from '@lucide/svelte';
 	import { scrollEdges, type ScrollEdges } from '$lib/ui/scrollEdges';
 	import Notifications from '$lib/Topbar/Notifications.svelte';
+	import NetworkChip from './NetworkChip.svelte';
+	import ThemeToggle from './ThemeToggle.svelte';
 	import { accountBalance } from '$lib/stores/currentBalance';
 	import { openConnect } from '$lib/auth/connectModal';
 	import { switchUserPanelOpen } from '$lib/auth/switchUserStore';
@@ -394,12 +396,23 @@
 				</span>
 			</nav>
 
+			<!-- Order, left to right: what the session IS, then what you can
+			     change, then who you are. The two read-outs (network, resource
+			     credits) are pills; the three controls (theme, notifications,
+			     preferences) are same-sized round icon buttons; the account
+			     chip ends the row. Theme and preferences sit together because
+			     both are settings, and the cog is last of the three so it
+			     stays next to the account it belongs to. -->
 			<div class="right">
+				<NetworkChip />
 				{#if connected}
 					<div class="rc-badge" title={rcDisplay}>
 						<span class="rc-text rc-full">{rcDisplay}</span>
 						<span class="rc-text rc-short">{rcCompact}</span>
 					</div>
+				{/if}
+				<ThemeToggle />
+				{#if connected}
 					<div class="bell"><Notifications /></div>
 				{/if}
 				<a class="cog" href="/preferences" title="Preferences" aria-label="Preferences">

@@ -120,10 +120,12 @@
 		border-color: var(--alt-acc-soft-hover, rgba(111, 106, 248, 0.25));
 		color: var(--alt-acc-tx, #a9a5ff);
 	}
+	/* The other three tones resolve through `--alt-*`, which has a light
+	   variant; amber has none, so it carries its own tokens. */
 	.warn {
-		background: rgba(251, 191, 36, 0.12);
-		border-color: rgba(251, 191, 36, 0.3);
-		color: #fbbf24;
+		background: var(--dash-warn-bg);
+		border-color: var(--dash-warn-border);
+		color: var(--dash-warn-fg);
 	}
 	.error {
 		background: rgba(255, 107, 107, 0.12);

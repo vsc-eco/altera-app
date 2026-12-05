@@ -5,6 +5,7 @@ import {
 	altThemeClass,
 	altThemeFor,
 	migrateLegacyAltTheme,
+	nextThemeMode,
 	resolveAppearance,
 	type ThemeMode
 } from './theme';
@@ -96,5 +97,27 @@ describe('the control offers what the code understands', () => {
 			expect(item.label).toBeTruthy();
 			expect(item.hint).toBeTruthy();
 		}
+	});
+});
+
+describe('nextThemeMode', () => {
+	it('visits every mode and returns to where it started', () => {
+		const seen: ThemeMode[] = [];
+		let mode: ThemeMode = 'system';
+		for (let i = 0; i < THEME_MODES.length; i++) {
+			seen.push(mode);
+			mode = nextThemeMode(mode);
+		}
+		expect(seen).toEqual(THEME_MODES.map((m) => m.value));
+		// Back to the start: the header button can reach every mode, so nobody
+		// who lands on System has to visit preferences to get out of it.
+		expect(mode).toBe('system');
+	});
+
+	it('never leaves the reader on a mode the picker does not offer', () => {
+		const offered = THEME_MODES.map((m) => m.value);
+		for (const mode of offered) expect(offered).toContain(nextThemeMode(mode));
+		// Hand-edited storage can hold anything; it must still land somewhere real.
+		expect(offered).toContain(nextThemeMode('neon' as ThemeMode));
 	});
 });

@@ -102,12 +102,35 @@ describe('send(): a Hive wallet swapping its Magi balance', () => {
 		expect(JSON.parse(calls()[0].payload).recipient).toBe('hive:bob');
 	});
 
-	it('Send to address on Magi with an EVM address pays its did:pkh, never hive:0x', async () => {
-		await run(
+	// A bare `0x…` with the output settling on Magi was the 2026-12-05 misroute:
+	// `magiRecipient` turned it into a did:pkh, the payload went out with no
+	// `destination_chain`, and the ETH was credited on the Magi ledger under the
+	// bridge's minimum withdrawal — safe, and unmovable. Refused before signing.
+	it('Send to address on Magi with a bare 0x address for ETH/USDC is refused before signing', async () => {
+		const res = await run(
 			swap({ from: Coin.hbd, to: Coin.usdc, toNet: Network.magi, fromAmount: '1', toAmount: '0.9', toUsername: ETH_TO, min: '900000' })
+		);
+		expect(String(res)).toMatch(/settles on Magi/);
+		expect(String(res)).toMatch(/Set the destination to Ethereum/);
+		expect(exec).not.toHaveBeenCalled();
+	});
+
+	it('Send to address on Magi with the explicit did:pkh pays it, never hive:0x', async () => {
+		await run(
+			swap({ from: Coin.hbd, to: Coin.usdc, toNet: Network.magi, fromAmount: '1', toAmount: '0.9', toUsername: `did:pkh:eip155:1:${ETH_TO}`, min: '900000' })
 		);
 		const r = JSON.parse(calls()[0].payload).recipient;
 		expect(r).toMatch(/^did:pkh:eip155:1:0x/i);
+		expect(r.toLowerCase()).toBe(`did:pkh:eip155:1:${ETH_TO}`);
+	});
+
+	// HBD has no Ethereum form, so a 0x address there can only have meant the
+	// Magi account: the guard must not reach for it.
+	it('Send to address on Magi with a 0x address for HBD still pays its did:pkh', async () => {
+		await run(
+			swap({ from: Coin.hive, to: Coin.hbd, toNet: Network.magi, fromAmount: '10', toAmount: '2', toUsername: ETH_TO, min: '2000' })
+		);
+		const r = JSON.parse(calls()[0].payload).recipient;
 		expect(r.toLowerCase()).toBe(`did:pkh:eip155:1:${ETH_TO}`);
 	});
 

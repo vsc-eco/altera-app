@@ -35,9 +35,8 @@ export const FALLBACK_INDEXER_NODES_TESTNET = [
 export const FALLBACK_VSC_API_NODES = ['https://api.okinoko.io', 'https://vsc.techcoderx.com'];
 export const FALLBACK_VSC_API_NODES_TESTNET = ['https://magi-test.techcoderx.com'];
 
-// Hive has one mainnet, so this list is not network-switched (the VSC testnet
-// still anchors to Hive L1). Probes run server-side, where CORS does not
-// apply, so nodes that refuse browser preflight are still usable here.
+// Probes run server-side, where CORS does not apply, so nodes that refuse a
+// browser preflight are still usable here.
 export const FALLBACK_HIVE_RPC_NODES = [
 	'https://api.hive.blog',
 	'https://api.openhive.network',
@@ -45,6 +44,16 @@ export const FALLBACK_HIVE_RPC_NODES = [
 	'https://hapi.ecency.com',
 	'https://api.syncad.com'
 ];
+/**
+ * The Magi testnet anchors to the HIVE TESTNET, not to Hive L1 — a different
+ * chain ID (`18dcf0a2…`), different assets (TESTS/TBD) and its own RPC. This
+ * list used not to be network-switched, so a testnet session read balances
+ * from api.hive.blog and broadcast there too: the node cannot verify a
+ * testnet-chain-id signature, so every transaction came back "missing active
+ * authority". `auth/hive` already pinned aioha to this host for exactly that
+ * reason; dhive and the node probe now follow.
+ */
+export const FALLBACK_HIVE_RPC_NODES_TESTNET = ['https://testnet.techcoderx.com'];
 
 /** Parse a comma-separated node list; bare hosts get https://; trailing
  *  slashes stripped; falls back to `fallback` when the result is empty. */
@@ -69,6 +78,10 @@ export const vscApiNodesTestnet = parseNodeList(
 	FALLBACK_VSC_API_NODES_TESTNET
 );
 export const hiveRpcNodes = parseNodeList(env.PUBLIC_HIVE_RPC_NODES, FALLBACK_HIVE_RPC_NODES);
+export const hiveRpcNodesTestnet = parseNodeList(
+	env.PUBLIC_HIVE_RPC_NODES_TESTNET,
+	FALLBACK_HIVE_RPC_NODES_TESTNET
+);
 
 // Contract deployer service, per network. Lives here with the node lists so
 // the widget pages hold no URLs of their own.
@@ -88,5 +101,5 @@ export function nodesFor(cat: Category, network: Network): string[] {
 	const testnet = network === 'vsc-testnet';
 	if (cat === 'indexer') return testnet ? indexerNodesTestnet : indexerNodes;
 	if (cat === 'vsc') return testnet ? vscApiNodesTestnet : vscApiNodes;
-	return hiveRpcNodes;
+	return testnet ? hiveRpcNodesTestnet : hiveRpcNodes;
 }

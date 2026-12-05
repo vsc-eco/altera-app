@@ -9,7 +9,7 @@ vi.mock('./env', () => ({
 		if (cat === 'indexer')
 			return testnet ? ['https://idx-testnet'] : ['https://idx-default', 'https://idx-2'];
 		if (cat === 'vsc') return testnet ? ['https://vsc-testnet-node'] : ['https://vsc-default'];
-		return ['https://hive-default'];
+		return testnet ? ['https://hive-testnet'] : ['https://hive-default'];
 	}
 }));
 
@@ -146,6 +146,17 @@ describe('network scoping', () => {
 		localStorage.setItem('vsc-network-id', 'vsc-testnet');
 		expect(currentNetwork()).toBe('vsc-testnet');
 	});
+	/** Hive included: the Magi testnet is anchored to the Hive testnet, so a
+	 *  mainnet Hive node there is the wrong CHAIN, not just a slower host. */
+	it('scopes the Hive node and its cache by network too', () => {
+		localStorage.setItem('node-auto-hive', 'https://mainnet-cached');
+		expect(resolveNodeUrl('hive')).toBe('https://mainnet-cached');
+		localStorage.setItem('vsc-network-id', 'vsc-testnet');
+		expect(resolveNodeUrl('hive')).toBe('https://hive-testnet');
+		localStorage.setItem('node-auto-hive-testnet', 'https://testnet-cached');
+		expect(resolveNodeUrl('hive')).toBe('https://testnet-cached');
+	});
+
 	it('resolves testnet nodes when the toggle is set', () => {
 		localStorage.setItem('vsc-network-id', 'vsc-testnet');
 		expect(resolveNodeUrl('vsc')).toBe('https://vsc-testnet-node');

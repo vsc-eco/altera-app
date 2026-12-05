@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import {
+	DARK_STYLES,
+	THEME_MODES,
+	altThemeClass,
+	altThemeFor,
+	migrateLegacyAltTheme,
+	resolveAppearance,
+	type ThemeMode
+} from './theme';
+
+describe('resolveAppearance', () => {
+	it('takes an explicit choice at its word, whatever the device says', () => {
+		for (const prefersDark of [true, false]) {
+			expect(resolveAppearance('light', prefersDark)).toBe('light');
+			expect(resolveAppearance('dark', prefersDark)).toBe('dark');
+		}
+	});
+
+	it('follows the device on System', () => {
+		expect(resolveAppearance('system', true)).toBe('dark');
+		expect(resolveAppearance('system', false)).toBe('light');
+	});
+
+	it('resolves every mode the control offers', () => {
+		for (const mode of THEME_MODES) {
+			expect(['light', 'dark']).toContain(resolveAppearance(mode.value, true));
+		}
+	});
+});
+
+describe('altThemeFor: which redesign palette an appearance selects', () => {
+	/**
+	 * The bug this file exists for: `theme` (light/dark) drove only
+	 * `html.light-theme`, which `redesign.scss` overrides inside `.alt-root`
+	 * — so on every redesigned page the Light/Dark control changed nothing,
+	 * while `alt-theme`, which did control them, had no UI at all.
+	 */
+	it('light means the light palette, whatever the dark style is', () => {
+		for (const style of DARK_STYLES) {
+			expect(altThemeFor('light', style.value)).toBe('light');
+		}
+	});
+
+	it('dark keeps the chosen dark style', () => {
+		expect(altThemeFor('dark', 'glass')).toBe('glass');
+		expect(altThemeFor('dark', 'flat')).toBe('flat');
+	});
+
+	it('names a class for every palette, with glass unsuffixed', () => {
+		expect(altThemeClass('glass')).toBe('');
+		expect(altThemeClass('flat')).toBe('alt-flat');
+		expect(altThemeClass('light')).toBe('alt-light');
+	});
+
+	/** Every combination has to produce a palette that exists in
+	 *  `redesign.scss`, or the shell renders with no tokens set. */
+	it('covers every mode × style pair', () => {
+		for (const mode of THEME_MODES) {
+			for (const style of DARK_STYLES) {
+				for (const prefersDark of [true, false]) {
+					const theme = altThemeFor(resolveAppearance(mode.value, prefersDark), style.value);
+					expect(['glass', 'flat', 'light']).toContain(theme);
+				}
+			}
+		}
+	});
+});
+
+describe('migrateLegacyAltTheme', () => {
+	// `alt-theme` answered two questions with one value. Light is a mode;
+	// glass and flat are styles of the dark one.
+	it('reads a stored light as a mode', () => {
+		expect(migrateLegacyAltTheme('light')).toEqual({ mode: 'light' });
+	});
+
+	it('reads glass and flat as dark styles, not modes', () => {
+		expect(migrateLegacyAltTheme('flat')).toEqual({ darkStyle: 'flat' });
+		expect(migrateLegacyAltTheme('glass')).toEqual({ darkStyle: 'glass' });
+	});
+
+	it('claims nothing about an absent or unknown value', () => {
+		for (const raw of [null, '', 'neon']) {
+			expect(migrateLegacyAltTheme(raw)).toEqual({});
+		}
+	});
+});
+
+describe('the control offers what the code understands', () => {
+	it('lists exactly the three modes', () => {
+		expect(THEME_MODES.map((m) => m.value)).toEqual<ThemeMode[]>(['system', 'light', 'dark']);
+	});
+
+	it('explains every option it offers', () => {
+		for (const item of [...THEME_MODES, ...DARK_STYLES]) {
+			expect(item.label).toBeTruthy();
+			expect(item.hint).toBeTruthy();
+		}
+	});
+});

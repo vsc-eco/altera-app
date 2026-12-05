@@ -25,6 +25,8 @@ export { default as Notice } from './Notice.svelte';
 export { default as Spinner } from './Spinner.svelte';
 export { default as EmptyState } from './EmptyState.svelte';
 export { default as PageHeader } from './PageHeader.svelte';
+export { default as Segmented } from './Segmented.svelte';
+export type { SegmentedItem } from './Segmented.svelte';
 export { default as LabelHint } from './LabelHint.svelte';
 export { default as Faq } from './Faq.svelte';
 /**

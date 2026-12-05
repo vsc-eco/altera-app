@@ -6,40 +6,54 @@
 	const title = is404 ? 'Page not found' : 'Something went wrong';
 	const message = is404
 		? "This page doesn't exist or you don't have access to it."
-		: page.error?.message ?? 'An unexpected error occurred.';
+		: (page.error?.message ?? 'An unexpected error occurred.');
 </script>
 
 <svelte:head>
 	<title>{page.status} · Altera</title>
 </svelte:head>
 
-<div class="bg-mesh"></div>
+<div class="page">
+	<div class="bg-mesh"></div>
 
-<div class="shell">
-	<div class="card">
-		<div class="logo-wrap">
-			<img src="/magi.svg" alt="Altera" class="logo" />
-			<div class="glow"></div>
-		</div>
+	<div class="shell">
+		<div class="card">
+			<div class="logo-wrap">
+				<img src="/magi.svg" alt="Altera" class="logo" />
+				<div class="glow"></div>
+			</div>
 
-		<div class="code">{page.status}</div>
-		<h1>{title}</h1>
-		<p>{message}</p>
+			<div class="code">{page.status}</div>
+			<h1>{title}</h1>
+			<p>{message}</p>
 
-		<!-- The swap screen, not `/dashboard`: that is the old shell, kept as a
+			<!-- The swap screen, not `/dashboard`: that is the old shell, kept as a
 		     backup but no longer somewhere the app sends anyone. `/` is also
 		     public, so this works for a signed-out visitor who hit a bad URL. -->
-		<PillButton href="/" styleType="invert">Go to Altera</PillButton>
-	</div>
+			<PillButton href="/" styleType="invert">Go to Altera</PillButton>
+		</div>
 
-	<footer>
-		<span>Altera &mdash; VSC Multi-Chain Wallet</span>
-	</footer>
+		<footer>
+			<span>Altera &mdash; VSC Multi-Chain Wallet</span>
+		</footer>
+	</div>
 </div>
 
 <style>
-	:global(body) {
-		margin: 0;
+	/**
+	 * This page is dark whatever the app's theme is — it is the one screen
+	 * that renders with no shell around it, and its card and mesh are painted
+	 * in fixed colours.
+	 *
+	 * The rule used to be `:global(body)`, which was not scoped to this page
+	 * at all: Svelte emits a component's CSS into the bundle, so the error
+	 * page's body background painted EVERY page dark, and the app's light
+	 * theme — which correctly lightens `html` — was covered by it wherever
+	 * the shell did not reach (overscroll, a short page, the area behind a
+	 * mobile address bar). `.shell` already covers the viewport, so the
+	 * colours live on it and body is left to the theme.
+	 */
+	.page {
 		background: #0a0a12;
 		font-family: 'DM Sans Variable', 'DM Sans', sans-serif;
 		color: #ffffff;
@@ -145,19 +159,31 @@
 		max-width: 300px;
 	}
 
-footer {
+	footer {
 		font-size: 0.75rem;
 		color: #6b7280;
 		letter-spacing: 0.02em;
 	}
 
 	@keyframes float {
-		0%, 100% { transform: translateY(0px); }
-		50%       { transform: translateY(-6px); }
+		0%,
+		100% {
+			transform: translateY(0px);
+		}
+		50% {
+			transform: translateY(-6px);
+		}
 	}
 
 	@keyframes pulse-glow {
-		0%, 100% { opacity: 0.6; transform: scale(1); }
-		50%       { opacity: 1;   transform: scale(1.15); }
+		0%,
+		100% {
+			opacity: 0.6;
+			transform: scale(1);
+		}
+		50% {
+			opacity: 1;
+			transform: scale(1.15);
+		}
 	}
 </style>

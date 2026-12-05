@@ -1,7 +1,6 @@
 import { Client, type ClientOptions } from '@hiveio/dhive';
 import { browser } from '$app/environment';
 import { resolveNodeUrl, orderedNodeUrls } from '$lib/nodeSelection/select';
-import { hiveRpcNodes } from '$lib/nodeSelection/env';
 
 export const keyHiveApiList = 'hive-api';
 export const keyHiveApiAllowBackups = 'hive-api-allow-backup';
@@ -25,7 +24,9 @@ function lsGet(key: string): string | null {
 // 	'https://api.openhive.network'
 // ];
 
-export const DEFAULT_HIVE_APIS = [(browser && lsGet(keyHiveApiList)) || hiveRpcNodes[0]];
+/** Exported but unused in the app; `resolveNodeUrl` is network-aware, so this
+ *  no longer names a mainnet node on a testnet session. */
+export const DEFAULT_HIVE_APIS = [(browser && lsGet(keyHiveApiList)) || resolveNodeUrl('hive')];
 
 const urls: string[] = (() => {
 	// resolveNodeUrl degrades to the configured primary without localStorage,

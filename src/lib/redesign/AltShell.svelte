@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { getAuth } from '$lib/auth/store';
 	import { getAccountNameFromAuth } from '$lib/getAccountName';
-	import { altTheme, altThemeClass } from './altTheme';
+	import { altTheme, altThemeClass } from '$lib/theme';
 	import { WALLET_TABS } from './walletTabs';
 	import { ChevronDown, ChevronLeft, ChevronRight, LogOut, Settings, Users } from '@lucide/svelte';
 	import { scrollEdges, type ScrollEdges } from '$lib/ui/scrollEdges';

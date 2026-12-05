@@ -35,13 +35,15 @@ export const BTC_TESTNET_CAIP = '000000000933ea01ad0ee984209779ba';
  *
  * And a third, which is a network mismatch rather than a silent failure:
  *
- *  3. A Bitcoin testnet address while Altera is on Magi mainnet. The wallet
- *     session survives a network change in App Preferences, so switching to
- *     mainnet left the tb1… login in place and AppKit asked the wallet to
- *     approve it again — on a network where nothing can use it. Every other
- *     part of the app switches Bitcoin network on `isVscTestnet()`: the
- *     mapping contract (`constants.ts`), the mempool links, the refund-address
- *     check a deposit makes (`swapDeposit.ts`). It is refused here too.
+ *  3. A Bitcoin address from the network Altera is NOT on — either way round.
+ *     The wallet session survives a network change in App Preferences, so
+ *     switching to mainnet left a tb1… login in place and AppKit asked the
+ *     wallet to approve it again, on a network where nothing can use it; and
+ *     a bc1… wallet could be connected to a testnet Altera just as easily.
+ *     Every other part of the app picks its Bitcoin network with
+ *     `isVscTestnet()`: the mapping contract (`constants.ts`), the mempool
+ *     links, the refund-address check a deposit makes (`swapDeposit.ts`).
+ *     The login is held to the same rule.
  */
 export type ConnectedIdentity =
 	| { kind: 'eip155'; address: string }
@@ -72,29 +74,6 @@ export function connectedIdentity(args: {
 		};
 	}
 
-	// A Bitcoin testnet address cannot be a Magi mainnet identity: its DID
-	// carries the testnet chain hash, and every Bitcoin path in the app —
-	// balances, deposit addresses, refunds, explorer links — is on mainnet
-	// here. Refused with the two networks named, because the wallet and the
-	// app each think they are right and the reader has to pick one.
-	//
-	// Not symmetrical: a MAINNET address on Magi testnet is left alone. The
-	// connect popup is deliberately opened mainnet-first there (see
-	// `auth/reown`, for Xverse), a mainnet Bitcoin DID is the form
-	// go-vsc-node knows, and such a login still works for everything that is
-	// not a Bitcoin deposit — which the deposit itself then refuses, by name.
-	if (args.btcTestnet && !args.appTestnet) {
-		return {
-			kind: 'reject',
-			// Two sentences, because it goes in a dialog: what is wrong, then
-			// the two ways out. "Mainnet" and "Testnet" are capitalised to
-			// name the control in App Preferences that switches them.
-			message:
-				"That's a Bitcoin testnet address, but Altera is on Mainnet. Switch accounts in " +
-				'your wallet, or switch Altera to Testnet in App Preferences.'
-		};
-	}
-
 	const saysBitcoin = args.caipAddress?.startsWith('bip122:') ?? false;
 	if (!saysBitcoin && EVM_ADDRESS.test(address)) {
 		return { kind: 'eip155', address };
@@ -103,6 +82,32 @@ export function connectedIdentity(args: {
 		// Either AppKit said bip122, or it has not said yet and this is plainly
 		// not an EVM address. Build the Bitcoin DID rather than handing a
 		// Bitcoin address to a function that only accepts 0x ones.
+
+		// The address and the app have to agree on the network, both ways
+		// round. A Bitcoin DID carries its chain's hash, and every Bitcoin
+		// path in the app — balances, deposit addresses, refunds, explorer
+		// links, the mapping contract itself — is chosen by `isVscTestnet()`,
+		// so a login from the other network is one the app cannot act on.
+		//
+		// The check is INSIDE this branch on purpose: `btcTestnet` is a verdict
+		// about a Bitcoin address, and it is false for an Ethereum one. Up at
+		// the top of the function it would read an EVM login as "mainnet" and
+		// refuse every one of them while Altera is on Testnet.
+		if (args.btcTestnet !== args.appTestnet) {
+			// Two sentences, because it goes in a dialog: what is wrong, then
+			// the two ways out. "Mainnet" and "Testnet" are capitalised to
+			// name the control in App Preferences that switches them.
+			const addressNetwork = args.btcTestnet ? 'testnet' : 'mainnet';
+			const appNetwork = args.appTestnet ? 'Testnet' : 'Mainnet';
+			const otherNetwork = args.appTestnet ? 'Mainnet' : 'Testnet';
+			return {
+				kind: 'reject',
+				message:
+					`That's a Bitcoin ${addressNetwork} address, but Altera is on ${appNetwork}. ` +
+					`Switch accounts in your wallet, or switch Altera to ${otherNetwork} in App Preferences.`
+			};
+		}
+
 		const caip = args.btcTestnet ? BTC_TESTNET_CAIP : BTC_MAINNET_CAIP;
 		return { kind: 'bip122', did: `did:pkh:bip122:${caip}:${address}` };
 	}

@@ -19,19 +19,25 @@ import { getAddress } from 'viem';
 // previous literal so the app still works without the env var configured.
 export const projectId = publicEnv.PUBLIC_REOWN_PROJECT_ID || '55a54e098e74ddb214919fe0da4ac384';
 
-// Mainnet-first for BTC so Xverse (which defaults to Mainnet) doesn't
-// get handed a testnet network it isn't configured for when the
-// connection popup opens.
+// ONE Bitcoin network, the one Altera is set to. Everything that reads a
+// Bitcoin address picks its chain with `isVscTestnet()` — the mapping
+// contract (constants.ts), the mempool links, the refund check a deposit
+// makes — and `connectedIdentity` now refuses a login from the other one, in
+// both directions. Offering a chain whose logins are refused can only waste
+// a wallet prompt, and offering BOTH is how a session survived a network
+// change: AppKit restores the stored active network when it is still on
+// offer, so the wallet was asked to approve the old chain's account again.
+//
+// This drops a deliberate workaround: BTC used to be listed mainnet-first on
+// both networks so Xverse, which defaults to Mainnet, was not handed a
+// testnet chain it may not be configured for. On Magi testnet it now is. A
+// wallet that cannot do Bitcoin testnet cannot log in to a testnet Altera —
+// which was already true, since the login is refused; it is just said at the
+// wallet now instead of after.
+//
 // Sepolia only on testnet: the testnet EVM bridge watches it (ETH deposits).
-// Bitcoin testnet likewise. Everything that reads a Bitcoin address switches
-// on `isVscTestnet()` — the mapping contract (constants.ts), the mempool
-// links, the refund check a deposit makes — so a tb1… login on Magi mainnet
-// is an identity nothing here can use. Listing the chain was half of why one
-// survived a network switch: AppKit restores the stored active network when
-// it is still on offer, and the wallet was then asked to approve that account
-// again. `connectedIdentity` refuses the login itself.
 export const networks = isVscTestnet()
-	? [mainnet, bitcoin, bitcoinTestnet, sepolia]
+	? [mainnet, bitcoinTestnet, sepolia]
 	: [mainnet, bitcoin];
 
 export let wagmiConfig: WagmiAdapter['wagmiConfig'] | null = null;

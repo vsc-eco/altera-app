@@ -106,8 +106,8 @@ describe('connectedIdentity', () => {
 			appTestnet: false
 		});
 		expect(got.kind).toBe('reject');
-		expect(got.kind === 'reject' && got.message).toMatch(/testnet/i);
-		expect(got.kind === 'reject' && got.message).toMatch(/mainnet/i);
+		expect(got.kind === 'reject' && got.message).toContain('Bitcoin testnet address');
+		expect(got.kind === 'reject' && got.message).toContain('Altera is on Mainnet');
 	});
 
 	it('refuses a testnet address on mainnet even before caipAddress settles', () => {
@@ -122,19 +122,28 @@ describe('connectedIdentity', () => {
 		}
 	});
 
-	// Deliberately one-way: the connect popup opens mainnet-first on testnet
-	// too (for Xverse), and a mainnet Bitcoin DID is the form go-vsc-node
-	// knows, so that login is left alone and the deposit path is what names
-	// the mismatch.
-	it('allows a mainnet Bitcoin address while Altera is on Magi testnet', () => {
-		expect(
-			connectedIdentity({
-				address: BTC_SEGWIT,
-				caipAddress: `bip122:${BTC_MAINNET_CAIP}:${BTC_SEGWIT}`,
-				btcTestnet: false,
-				appTestnet: true
-			})
-		).toEqual({ kind: 'bip122', did: `did:pkh:bip122:${BTC_MAINNET_CAIP}:${BTC_SEGWIT}` });
+	// The other way round, which was allowed at first and should not have
+	// been: a real mainnet wallet connected to a testnet Altera.
+	it('refuses a Bitcoin mainnet address while Altera is on Magi testnet', () => {
+		const got = connectedIdentity({
+			address: BTC_SEGWIT,
+			caipAddress: `bip122:${BTC_MAINNET_CAIP}:${BTC_SEGWIT}`,
+			btcTestnet: false,
+			appTestnet: true
+		});
+		expect(got.kind).toBe('reject');
+		expect(got.kind === 'reject' && got.message).toContain('Bitcoin mainnet address');
+		expect(got.kind === 'reject' && got.message).toContain('Altera is on Testnet');
+	});
+
+	it.each([
+		['mainnet address, mainnet app', BTC_SEGWIT, false, false, BTC_MAINNET_CAIP],
+		['testnet address, testnet app', BTC_TESTNET, true, true, BTC_TESTNET_CAIP]
+	])('logs in when the two agree (%s)', (_label, address, btcTestnet, appTestnet, caip) => {
+		expect(connectedIdentity({ address, caipAddress: undefined, btcTestnet, appTestnet })).toEqual({
+			kind: 'bip122',
+			did: `did:pkh:bip122:${caip}:${address}`
+		});
 	});
 
 	it('leaves an EVM login alone on either network', () => {

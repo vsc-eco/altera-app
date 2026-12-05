@@ -145,7 +145,11 @@ const unknown: IntermediaryNetwork = {
 };
 const hiveMainnet: IntermediaryNetwork = {
 	value: 'hive_mainnet',
-	label: 'Hive Mainnet',
+	// Same as BTC and Ethereum below: the label follows the network, the value
+	// does not. On the Magi testnet this is the Hive testnet, where the assets
+	// are called TESTS and TBD (`network/presets.ts`) — "Hive Mainnet" over a
+	// TESTS balance names the wrong chain.
+	label: isVscTestnet() ? 'Hive Testnet' : 'Hive Mainnet',
 	icon: '/hive/hive.svg',
 	settlementSeconds: 3, // ~Hive block; effectively instant for display
 	feeCalculation: async (from, outputCoin) => {
@@ -174,8 +178,16 @@ export type Network = {
 export type IntermediaryNetwork = Network & { feeCalculation: FeeCalculation<UnkCoinAmount, Coin> };
 
 const btcMainnet: Network = {
+	// `value` stays `btc_mainnet` on both networks: it is an identifier, stored
+	// in the swap gate's localStorage and matched by name across the deposit,
+	// withdraw and validation code. Only the label follows the network.
 	value: 'btc_mainnet',
-	label: 'BTC Mainnet',
+	// Named exactly, like 'Ethereum (Sepolia)' below. Bitcoin has several test
+	// networks — testnet3, testnet4, signet, regtest — and a wallet pointed at
+	// the wrong one produces addresses Altera accepts (they share the tb1/m/n/2
+	// prefixes) but the bridge never sees. Testnet3 is the one the mapping
+	// contract watches.
+	label: isVscTestnet() ? 'Bitcoin Testnet 3' : 'BTC Mainnet',
 	icon: '/btc/btc.svg',
 	settlementSeconds: 600 // ~10 min on L1
 };

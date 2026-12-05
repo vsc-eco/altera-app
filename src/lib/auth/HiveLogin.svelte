@@ -11,6 +11,14 @@
 	import { browser } from '$app/environment';
 	import Username from './Username.svelte';
 	import { untrack } from 'svelte';
+
+	/**
+	 * What the trigger button says. "Hive Login" reads right in the connect
+	 * dialog, where it sits beside "EVM Wallet" and "BTC Wallet"; it does not
+	 * where the swap card asks a wallet login to bring a Hive account along so
+	 * it can sign on Hive L1 — there the button is not how you log in.
+	 */
+	let { label = 'Hive Login' }: { label?: string } = $props();
 	// credit for regex: https://github.com/Mintrawa/hive-username-regex/blob/main/src/index.ts
 	const hiveRegex =
 		'^(?=.{3,16}$)[a-z][0-9a-z\\-]{1,}[0-9a-z]([.][a-z][0-9a-z\\-]{1,}[0-9a-z]){0,}';
@@ -111,7 +119,7 @@
 </script>
 
 <Dialog bind:toggle={close}>
-	Hive Login
+	{label}
 	{#snippet title()}
 		{#if qrData && !hasError}
 			<span class="back-button">

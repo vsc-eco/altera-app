@@ -378,16 +378,24 @@ export function isOfferableSwapSource(
 
 /**
  * The network a coin should be sourced from: `preferred` when the coin can
- * actually be there, otherwise the coin's own first selectable network.
+ * actually be there, otherwise the coin's own first offerable network.
  *
  * Used wherever a source pair is built from parts that may not belong
  * together — the flip, and the pair restored from localStorage.
+ *
+ * Measured against `isOfferableSwapSource`, i.e. what the card may SHOW, not
+ * against the `send()` gate. The two differ for BTC on Bitcoin and native ETH
+ * on Ethereum, which are funded without `send()` ever running — and resolving
+ * through the narrower rule silently moved those two to Magi, so picking "BTC ·
+ * BTC Mainnet" and reloading came back as "BTC · Magi", a different swap than
+ * the one that was stored. The gate itself is untouched: `decideBroadcast` and
+ * `send()` still refuse an unclassifiable pair that reaches them.
  */
 export function resolveSourceNetwork(
 	coinValue: string | undefined,
 	preferredValue: string | undefined
 ): Network {
-	if (isSelectableSource(coinValue, preferredValue)) {
+	if (isOfferableSwapSource(coinValue, preferredValue)) {
 		const preferred = Object.values(Network).find((n) => n.value === preferredValue);
 		if (preferred) return preferred;
 	}
@@ -423,17 +431,22 @@ export function mainnetSwapDest(coinValue: string | undefined): Network {
 }
 
 /**
- * The mainnet network a coin can be PAID FROM in a swap — which is not the
- * mirror of `mainnetSwapDest`: BTC settles to Bitcoin but cannot be sourced
- * there (see `isSelectableSource`), so BTC starts on Magi.
+ * The mainnet network a coin can be PAID FROM in a swap: Bitcoin for BTC, Hive
+ * L1 for HIVE and HBD. A coin with no mainnet source form in this catalog —
+ * sHBD, a custom token, and ETH/USDC, which `swapOptions.from` lists on Magi
+ * alone because the deposit and withdraw pages share that table — gets Magi
+ * back.
  *
- * The swap card opens mainnet-to-mainnet (M9), and this keeps that default
- * from being a pair the gate would then refuse to sign.
+ * The swap card opens mainnet-to-mainnet (M9) and this is the source half of
+ * that default, so it reads `isOfferableSwapSource`: BTC on Bitcoin is the
+ * ordinary way to pay a swap with BTC — any wallet or exchange can pay the
+ * address the mapping bot issues — and measuring it against the `send()` gate
+ * instead started every BTC swap on Magi, where a new user has nothing.
  */
 export function mainnetSwapSource(coinValue: string | undefined): Network {
 	const opt = getFromOption(coinValue);
 	const external = opt?.networks.find(
-		(n) => n.value !== Network.magi.value && isSelectableSource(coinValue, n.value)
+		(n) => n.value !== Network.magi.value && isOfferableSwapSource(coinValue, n.value)
 	);
 	return external ?? Network.magi;
 }

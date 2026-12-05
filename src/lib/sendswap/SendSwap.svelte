@@ -15,7 +15,6 @@
 		mainnetSwapSource,
 		resolveSourceNetwork
 	} from '$lib/sendswap/utils/sendOptions';
-	import { canUseMainnetSelf } from '$lib/sendswap/utils/recipientValidation';
 	import SwapOptions from './stages/SwapOptions.svelte';
 	import { getUsernameFromAuth } from '$lib/getAccountName';
 	import Complete from '$lib/sendswap/stages/Complete.svelte';
@@ -40,29 +39,6 @@
 	const txState = untrack(() => (txType === 'swap' ? new SwapTxState() : new TransferTxState()));
 	provideTxState(txState);
 
-	/**
-	 * The source pair `applyStartDetails` opened with, while it is still
-	 * eligible to be upgraded to the login's mainnet (M9). Cleared the first
-	 * time the upgrade runs, and ignored if the user has since picked a source
-	 * themselves — their choice outranks a default.
-	 */
-	let pendingSourceUpgrade = $state<{ coin?: string; network: string } | undefined>();
-
-	$effect(() => {
-		const want = pendingSourceUpgrade;
-		if (!want || auth.status !== 'authenticated') return;
-		// One shot either way: this must never fight the source dialog.
-		pendingSourceUpgrade = undefined;
-		const current = untrack(() => txState.from);
-		if (!current || current.coin.value !== want.coin || current.network.value !== want.network) {
-			return;
-		}
-		const target = mainnetSwapSource(current.coin.value);
-		if (target.value === current.network.value) return;
-		if (!canUseMainnetSelf(target.value, auth.value?.did, auth.value?.provider)) return;
-		txState.from = { coin: current.coin, network: target };
-	});
-
 	function applyStartDetails() {
 		if (txType === 'swap') {
 			const stored = loadSwapSelection(SWAP_PAGE_PREF_KEY);
@@ -73,27 +49,24 @@
 			 * source H1 could create came back on every reload (M7). Resolve it
 			 * against what the coin can actually be on.
 			 *
-			 * With nothing stored the card opens mainnet-to-mainnet (M9): the
-			 * normal swap pays from the wallet's own Hive L1 balance. That
-			 * depends on the login — a reown wallet has no Hive account to sign
-			 * the deposit op the L1 source needs — and the login resolves AFTER
-			 * mount, so it cannot be decided here. Magi is the safe opening
-			 * value and `upgradeSourceToMainnet` revisits it once the login is
-			 * known. `mainnetSwapSource` answers Magi for BTC regardless, which
-			 * cannot be swapped from Bitcoin L1 at all.
+			 * With nothing stored the card opens mainnet-to-mainnet (M9) — for a
+			 * first-time visitor, BTC on Bitcoin to HIVE on Hive. Both halves of
+			 * that default are decidable here, without waiting for the login:
+			 * every login can fund a swap from either chain (`canPayFrom`), BTC
+			 * because the mapping bot issues an address anyone can pay and Hive
+			 * because a Hive account can be connected to sign the deposit. So
+			 * nothing has to catch up once the login lands, and nothing moves the
+			 * source to Magi behind the user's back — `mustMoveSourceToMagi`
+			 * agrees with `canPayFrom` by construction.
 			 *
 			 * The destination is NOT defaulted here: `SwapOptions` owns it, and
 			 * resolves the same mainnet preference against the asset and the
 			 * login every time either changes, so it needs no such catch-up.
 			 */
-			const fromNet = resolveSourceNetwork(
-				fromOpt?.coin.value,
-				(findNetwork(stored?.fromNetwork) ?? Network.magi).value
-			);
-			// Only a pair we chose ourselves may be upgraded later.
-			pendingSourceUpgrade = findNetwork(stored?.fromNetwork)
-				? undefined
-				: { coin: fromOpt?.coin.value, network: fromNet.value };
+			const storedFromNet = findNetwork(stored?.fromNetwork);
+			const fromNet = storedFromNet
+				? resolveSourceNetwork(fromOpt?.coin.value, storedFromNet.value)
+				: mainnetSwapSource(fromOpt?.coin.value);
 			const toNet = findNetwork(stored?.toNetwork) ?? mainnetSwapDest(toOpt?.coin.value);
 			// /swap page bridges external assets via Lightning even when
 			// neither from nor to is on the Lightning network — override the

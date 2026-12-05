@@ -3,25 +3,30 @@ import { Network } from './sendOptions';
 type AuthLike = { provider?: string; did?: string } | undefined | null;
 
 /**
- * Whether the signed-in wallet can pay a swap from `network`.
+ * Whether a swap can be FUNDED from `network` by the person behind this login
+ * — not "can this wallet sign there itself", which is a narrower question and
+ * the one this used to answer.
  *
  * - Magi: any login (the swap is a Magi call it signs).
- * - Hive: only a Hive login; the HIVE/HBD leave the Hive wallet in the same
- *   Hive transaction as the swap (the gateway deposit).
- * - Bitcoin: a Bitcoin wallet login, which sends the BTC from the app.
- *
- * Anything else ("Mainnet 0 available" for a source the wallet cannot sign)
- * used to be offered and then failed at the balance check or, for a wallet
- * login on Hive, reached an op builder that moves nothing from Hive.
+ * - Hive: ANY login. The HIVE/HBD leave a Hive account in the same Hive
+ *   transaction as the swap (the gateway deposit), so a Hive signature is
+ *   required — but a login that cannot give one can connect a Hive account to
+ *   give it: type the username, sign with Keychain, HiveAuth, Ledger, Peak
+ *   Vault or MetaMask Snap. `needsHiveConnection` below says when that step is
+ *   still outstanding, and the swap card asks for it inline on the source.
+ *   Refusing the source instead left a wallet login with no route to the HIVE
+ *   it holds on Hive: the card hid Hive Mainnet and offered Magi, where that
+ *   balance is not.
+ * - Bitcoin: ANY login. Only a Bitcoin wallet login can have the app send the
+ *   BTC, but the swap is funded by paying an address the mapping bot issues,
+ *   which a Hive or EVM user pays by hand or by QR. A failed swap goes back to
+ *   the address that sent it, proven by the bot, so the login not being a
+ *   Bitcoin one costs nothing (BtcSwapDeposit, swapDeposit.ts).
+ * - Ethereum: an EVM wallet login only — see below.
  */
 export function canPayFrom(network: string, auth: AuthLike): boolean {
 	if (network === Network.magi.value) return true;
-	if (network === Network.hiveMainnet.value) return auth?.provider === 'aioha';
-	// Bitcoin: ANY login. Only a Bitcoin wallet login can have the app send the
-	// BTC, but the swap is funded by paying an address the mapping bot issues,
-	// which a Hive or EVM user pays by hand or by QR. A failed swap goes back to
-	// the address that sent it, proven by the bot, so the login not being a
-	// Bitcoin one costs nothing (BtcSwapDeposit, swapDeposit.ts).
+	if (network === Network.hiveMainnet.value) return true;
 	if (network === Network.btcMainnet.value) return true;
 	// Ethereum: an EVM wallet login, which signs the transfer to the bridge
 	// vault carrying the swap in its calldata (eth/evmSwapDeposit.ts). Only
@@ -83,4 +88,27 @@ export function mustMoveSourceToMagi(network: string, auth: AuthStateLike): bool
 export function isSourceOffered(network: string, auth: AuthStateLike): boolean {
 	if (auth?.status !== 'authenticated' || !auth.value) return true;
 	return canPayFrom(network, auth.value);
+}
+
+/**
+ * Is a Hive signature still missing for a source on Hive L1?
+ *
+ * `canPayFrom` says Hive Mainnet can fund a swap from any login, because any
+ * login can connect a Hive account to sign the gateway deposit. This says
+ * whether that has happened yet — i.e. whether the card should ask for a Hive
+ * username and a Hive wallet signature before Review.
+ *
+ * Only ever true for a login we have actually resolved, for the same reason
+ * `mustMoveSourceToMagi` is: `{ status: 'pending' }` at mount reads exactly
+ * like a wallet login, and asking a Hive user to connect Hive for the first
+ * frame of every page load is worse than asking a frame late.
+ *
+ * `send()` keeps its own refusal for this case (sendUtils: a reown login with
+ * a Hive-L1 source), which is the backstop — this is what puts the reason, and
+ * the way out of it, on screen before anything is signed.
+ */
+export function needsHiveConnection(network: string, auth: AuthStateLike): boolean {
+	if (network !== Network.hiveMainnet.value) return false;
+	if (auth?.status !== 'authenticated' || !auth.value) return false;
+	return auth.value.provider !== 'aioha';
 }

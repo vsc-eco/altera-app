@@ -36,7 +36,12 @@
 		getBalanceSmallestUnits
 	} from '$lib/stores/currentBalance';
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
-	import { isSourceOffered, mustMoveSourceToMagi } from '$lib/sendswap/utils/sourceNetworks';
+	import HiveSourceConnectNotice from '$lib/sendswap/components/HiveSourceConnectNotice.svelte';
+	import {
+		isSourceOffered,
+		mustMoveSourceToMagi,
+		needsHiveConnection
+	} from '$lib/sendswap/utils/sourceNetworks';
 	import { checkReceiverFormat } from '$lib/sendswap/utils/receiverFormat';
 	import { isAddress } from 'viem';
 	import { isEthAddress, magiRecipient } from '$lib/sendswap/utils/magiRecipient';
@@ -500,6 +505,20 @@
 
 	const auth = $derived(getAuth()());
 
+	/**
+	 * Paying from Hive L1 with a login that cannot sign on Hive.
+	 *
+	 * The source is offered to every login (`canPayFrom`) because a Hive
+	 * account can be connected to sign the gateway deposit — this is the card's
+	 * half of that deal: while it is true the card shows the Hive-connect
+	 * prompt, stops claiming a balance it cannot see, and holds Review back
+	 * with the reason stated. `send()` refuses the same combination as a
+	 * backstop, but by then the user has pressed a button for nothing.
+	 */
+	const hiveSourceNeedsConnect = $derived(
+		!!txState.from && needsHiveConnection(txState.from.network.value, auth)
+	);
+
 	// Custom-token balances live outside the native balance poller, so refresh
 	// them here — and on every account switch, or the picker would keep showing
 	// the previous account's holdings.
@@ -567,12 +586,18 @@
 	});
 
 	/** Leaving Advanced returns the controls it hides to their defaults, so
-	 *  nothing it set keeps applying out of sight. */
-	function setAdvanced(on: boolean) {
+	 *  nothing it set keeps applying out of sight.
+	 *
+	 *  `remember: false` opens the panel without recording a preference: the
+	 *  card opens it by itself when the default settlement chain needs an
+	 *  address typed, and that is the app's doing, not a setting the reader
+	 *  chose to keep. Persisting it would turn Advanced on for good after one
+	 *  visit from a wallet login. */
+	function setAdvanced(on: boolean, { remember = true }: { remember?: boolean } = {}) {
 		advanced = on;
 		// Written here, not in an `$effect`, because this is the only place
 		// `advanced` changes — an effect would also write it back on mount.
-		if (browser) localStorage.setItem(ADVANCED_KEY, on ? '1' : '0');
+		if (browser && remember) localStorage.setItem(ADVANCED_KEY, on ? '1' : '0');
 		if (on) return;
 		destChoice = 'wallet';
 		destAddress = '';
@@ -930,6 +955,10 @@
 				destValid &&
 				!sameCoinError &&
 				!insufficientBalance &&
+				// The Hive signature the source needs does not exist yet. `send()`
+				// refuses this combination too, so without the gate here the user
+				// reaches Review and presses Confirm to be told no.
+				!hiveSourceNeedsConnect &&
 				!exceedsPoolDepth &&
 				!evmPayout?.belowMin &&
 				!!swapResult
@@ -1042,6 +1071,13 @@
 		// anything is signed (sendBridgeDepositFromWallet), as for BTC above.
 		if (from.coin.value === Coin.eth.value && from.network.value === Network.ethMainnet.value)
 			return false;
+		// HIVE/HBD on Hive L1 before a Hive account is connected: the balance
+		// that pays is that account's, and nobody has named it yet. `connectedBal`
+		// reports 0 for a wallet login (currentBalance only fills it from a Hive
+		// account), so gating on it would print "insufficient balance" about an
+		// account the user has not chosen — over the prompt asking them to choose
+		// one. The Hive-connect blocker holds Review instead.
+		if (hiveSourceNeedsConnect) return false;
 		const bal = customTokens.some((t) => t.symbol === from.coin.value)
 			? ($customTokenBalances.bal[from.coin.value] ?? 0)
 			: getBalanceSmallestUnits($accountBalance, from.coin, from.network);
@@ -1241,6 +1277,11 @@
 	const maxAmount: CoinAmount<Coin> | undefined = $derived.by(() => {
 		const from = txState.from;
 		if (!from) return undefined;
+		// Not known rather than zero: see `insufficientBalance`. A wallet login
+		// has no Hive account yet, and `connectedBal.hive` is a hardcoded 0 for
+		// one — showing "Balance: 0 HIVE" and a Max button that fills in nothing
+		// states a fact about an account that has not been named.
+		if (hiveSourceNeedsConnect) return undefined;
 		const coinValue = from.coin.value;
 		// BTC on Bitcoin is the wallet's on-chain balance (connectedBal), as for
 		// Hive L1; reading the Magi-mapped balance here showed one balance and
@@ -1293,10 +1334,16 @@
 	const reviewBlocker = $derived.by(() => {
 		if (!txState.from || !txState.to) return 'Pick the asset to pay with and the one to receive.';
 		if (!txState.fromAmount || txState.fromAmount === '0') return 'Enter an amount to swap.';
-		// Already explained inline, on the field that caused it.
-		if (sameCoinError || insufficientBalance || exceedsPoolDepth) return undefined;
+		// Already explained inline, on the field that caused it. The Hive-connect
+		// prompt sits under "You pay" and names its own way out, so it belongs in
+		// this list rather than being restated under the button.
+		if (sameCoinError || insufficientBalance || exceedsPoolDepth || hiveSourceNeedsConnect)
+			return undefined;
 		if (destChoice === 'address' && !destAddress.trim()) {
-			return 'Enter the address the output should go to.';
+			// Named for the chain it will settle on, not "an address": the
+			// mainnet-to-mainnet default sends most new visitors straight here,
+			// and what Hive wants is a username.
+			return `Enter ${recipientHint(recipientTarget)} to receive the output.`;
 		}
 		// The existence check disables Review for a moment with nothing to show
 		// for it, so it says so rather than looking stuck.
@@ -1318,8 +1365,16 @@
 	const recipientSummary = $derived.by(() => {
 		const where = destNetwork.value === Network.magi.value ? 'Magi' : chainLabel;
 		const typed = destAddress.trim();
-		if (destChoice === 'address' && typed) {
-			return { who: getAccountNameFromAddress(typed), where, mine: false };
+		if (destChoice === 'address') {
+			// Nothing typed yet is its own answer, and the only honest one. It
+			// used to fall through to the login below, so "Send to address" with
+			// an empty field read "To bc1qw508…8f3t4 (you)" — the login's Bitcoin
+			// address, named as the recipient of a HIVE payout that will not go
+			// there. Harmless while this state was reached only by hand; the
+			// mainnet-to-mainnet default opens in it for every wallet login.
+			return typed
+				? { who: getAccountNameFromAddress(typed), where, mine: false }
+				: { who: 'not set yet', where, mine: false };
 		}
 		const own = getUsernameFromAuth(auth);
 		return {
@@ -1449,6 +1504,12 @@
 			// The Magi ledger is always readable, so here zero IS the answer.
 			return typeof bal === 'number' && bal > 0 ? pretty(bal) : '0';
 		}
+		// Hive L1 before a Hive account is connected: `connectedBal` carries a
+		// hardcoded `hive: 0, hbd: 0` for a wallet login (currentBalance fills
+		// those two from a Hive account and nothing else does), so this card was
+		// the one mainnet that DID print a confident zero — about an account the
+		// user has not named yet.
+		if (needsHiveConnection(networkValue, auth)) return undefined;
 		const bal =
 			$accountBalance.connectedBal?.[coinValue as keyof typeof $accountBalance.connectedBal];
 		if (typeof bal !== 'number') return undefined;
@@ -1627,7 +1688,11 @@
 	 * to the sender would be the worst kind of helpful. Anything typed stays in
 	 * the field either way — flipping the card hides it, never clears it.
 	 */
-	function setDestNetworkChoice(choice: 'magi' | 'mainnet', toCoinValue?: string) {
+	function setDestNetworkChoice(
+		choice: 'magi' | 'mainnet',
+		toCoinValue?: string,
+		{ remember = true }: { remember?: boolean } = {}
+	) {
 		destNetworkChoice = choice;
 		const target =
 			choice === 'magi' ? Network.magi : mainnetSwapDest(toCoinValue ?? txState.to?.coin.value);
@@ -1635,12 +1700,44 @@
 		if (!payableToSelf && destChoice === 'wallet') {
 			destChoice = 'address';
 			destChoiceForcedByChain = true;
-			setAdvanced(true);
+			setAdvanced(true, { remember });
 		} else if (payableToSelf && destChoiceForcedByChain) {
 			destChoice = 'wallet';
 			destChoiceForcedByChain = false;
 		}
 	}
+
+	/**
+	 * Make the opening settlement chain reachable for the login that lands.
+	 *
+	 * The card opens mainnet-to-mainnet (M9) — BTC on Bitcoin to HIVE on Hive
+	 * for a first-time visitor — but `resolveDestNetwork` drops a mainnet
+	 * payout back to Magi whenever the login cannot be PAID on that chain, and
+	 * only says so behind Advanced. So the default read "settles on Magi" for
+	 * every BTC, EVM and logged-out visitor, which is not the swap the two
+	 * pickers above were showing. `setDestNetworkChoice` already resolves this
+	 * exactly — switch to "Send to address" and open the box holding the field
+	 * — but only when the user operates the toggle; the default never went
+	 * through it. This runs it for them, once per login.
+	 *
+	 * Keyed on the login rather than fired once, because the answer changes
+	 * with it: connect a Hive account afterwards and the same call undoes the
+	 * switch (that is the function's symmetric half), so the card stops asking
+	 * for an address the swap no longer needs. A destination the USER picked is
+	 * never touched — `destChoiceForcedByChain` is cleared the moment they
+	 * click a recipient card, and the undo branch is the only one that reads it.
+	 */
+	let reconciledDestFor = $state<string | undefined>();
+	$effect(() => {
+		// 'pending' is the first frame of every page load and reads like a
+		// wallet login, which would force an address on a Hive account.
+		if (auth.status === 'pending') return;
+		const key = `${auth.status}:${auth.value?.did ?? ''}`;
+		if (reconciledDestFor === key || !txState.to) return;
+		reconciledDestFor = key;
+		if (destNetworkChoice === 'magi') return;
+		untrack(() => setDestNetworkChoice('mainnet', txState.to?.coin.value, { remember: false }));
+	});
 
 	/** The user picking a recipient card: their choice from here on. */
 	function setDestChoice(choice: 'wallet' | 'address') {
@@ -1942,6 +2039,16 @@
 				amount={fromAmountInput}
 				errors={fromErrors}
 			/>
+
+			<!-- The Hive signature this source needs, asked for where the source
+			     is chosen. Review is held back until it exists; `send()` refuses
+			     the same combination as a backstop. -->
+			{#if hiveSourceNeedsConnect && txState.from}
+				<HiveSourceConnectNotice
+					assetLabel={coinDisplayLabel(txState.from.coin)}
+					networkLabel={txState.from.network.label}
+				/>
+			{/if}
 
 			<!-- Swap Arrow -->
 			<div class="swap-toggle-wrapper">

@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { canPayFrom, isSourceOffered, mustMoveSourceToMagi } from './sourceNetworks';
+import {
+	canPayFrom,
+	isSourceOffered,
+	mustMoveSourceToMagi,
+	needsHiveConnection
+} from './sourceNetworks';
 import { Network } from './sendOptions';
 
 const hive = { provider: 'aioha', did: 'hive:alice' };
@@ -15,10 +20,18 @@ describe('canPayFrom: the sources each login can pay a swap from', () => {
 	it('Magi: every login', () => {
 		for (const a of [hive, evm, btc]) expect(canPayFrom(Network.magi.value, a)).toBe(true);
 	});
-	it('Hive: only a Hive login', () => {
-		expect(canPayFrom(Network.hiveMainnet.value, hive)).toBe(true);
-		expect(canPayFrom(Network.hiveMainnet.value, evm)).toBe(false);
-		expect(canPayFrom(Network.hiveMainnet.value, btc)).toBe(false);
+	/**
+	 * Hive is fundable from ANY login: the HIVE/HBD leave a Hive account in the
+	 * same Hive transaction as the swap, so a Hive signature is required — and a
+	 * login that cannot give one can connect a Hive account that can (type the
+	 * username, sign with Keychain, HiveAuth, Ledger, Peak Vault, MetaMask
+	 * Snap). Refusing the source instead left a BTC or EVM login no route to the
+	 * HIVE it holds on Hive: the card hid Hive Mainnet and offered Magi, where
+	 * that balance is not. `needsHiveConnection` is what says the step is still
+	 * outstanding.
+	 */
+	it('Hive: every login, because a Hive account can be connected to sign', () => {
+		for (const a of [hive, evm, btc]) expect(canPayFrom(Network.hiveMainnet.value, a)).toBe(true);
 	});
 	/**
 	 * Bitcoin is payable from ANY login. Only a Bitcoin wallet login can have the
@@ -31,8 +44,13 @@ describe('canPayFrom: the sources each login can pay a swap from', () => {
 	it('Bitcoin: every login, because the sender need not be the login', () => {
 		for (const a of [btc, hive, evm]) expect(canPayFrom(Network.btcMainnet.value, a)).toBe(true);
 	});
+	it('Ethereum: only an EVM login, whose signature carries the instruction', () => {
+		expect(canPayFrom(Network.ethMainnet.value, evm)).toBe(true);
+		expect(canPayFrom(Network.ethMainnet.value, hive)).toBe(false);
+		expect(canPayFrom(Network.ethMainnet.value, btc)).toBe(false);
+	});
 	it('nothing without a login, and no unknown network', () => {
-		expect(canPayFrom(Network.hiveMainnet.value, undefined)).toBe(false);
+		expect(canPayFrom(Network.ethMainnet.value, undefined)).toBe(false);
 		expect(canPayFrom('somewhere', hive)).toBe(false);
 	});
 });
@@ -40,9 +58,12 @@ describe('canPayFrom: the sources each login can pay a swap from', () => {
 describe('mustMoveSourceToMagi: only replaces a source for a login we know', () => {
 	const authed = (value: object) => ({ status: 'authenticated', value });
 
+	// Ethereum is the one source that genuinely cannot be funded from another
+	// login: the swap rides in the calldata of a transfer the depositor signs,
+	// so there is no address somebody on another chain could pay instead.
 	it('replaces a source the signed-in wallet cannot pay from', () => {
-		expect(mustMoveSourceToMagi(Network.hiveMainnet.value, authed(evm))).toBe(true);
-		expect(mustMoveSourceToMagi(Network.hiveMainnet.value, authed(btc))).toBe(true);
+		expect(mustMoveSourceToMagi(Network.ethMainnet.value, authed(hive))).toBe(true);
+		expect(mustMoveSourceToMagi(Network.ethMainnet.value, authed(btc))).toBe(true);
 	});
 
 	it('leaves a Bitcoin source alone on any login — it is funded externally', () => {
@@ -50,9 +71,21 @@ describe('mustMoveSourceToMagi: only replaces a source for a login we know', () 
 			expect(mustMoveSourceToMagi(Network.btcMainnet.value, authed(a))).toBe(false);
 	});
 
+	/**
+	 * And leaves a HIVE source alone on any login, for the same reason the card
+	 * offers it: a wallet login connects a Hive account to sign it. Rewriting it
+	 * to Magi here would be worse than hiding it — SendSwap persists what this
+	 * causes to be written, so the preference would be lost for good.
+	 */
+	it('leaves a Hive source alone on any login — a Hive account can be connected', () => {
+		for (const a of [hive, evm, btc])
+			expect(mustMoveSourceToMagi(Network.hiveMainnet.value, authed(a))).toBe(false);
+	});
+
 	it('leaves a source the signed-in wallet can pay from', () => {
 		expect(mustMoveSourceToMagi(Network.hiveMainnet.value, authed(hive))).toBe(false);
 		expect(mustMoveSourceToMagi(Network.btcMainnet.value, authed(btc))).toBe(false);
+		expect(mustMoveSourceToMagi(Network.ethMainnet.value, authed(evm))).toBe(false);
 		for (const a of [hive, evm, btc])
 			expect(mustMoveSourceToMagi(Network.magi.value, authed(a))).toBe(false);
 	});
@@ -66,22 +99,22 @@ describe('mustMoveSourceToMagi: only replaces a source for a login we know', () 
 	 * the Magi source to localStorage.
 	 */
 	it('replaces nothing while the login is still resolving', () => {
+		expect(mustMoveSourceToMagi(Network.ethMainnet.value, { status: 'pending' })).toBe(false);
 		expect(mustMoveSourceToMagi(Network.hiveMainnet.value, { status: 'pending' })).toBe(false);
 		expect(mustMoveSourceToMagi(Network.btcMainnet.value, { status: 'pending' })).toBe(false);
 	});
 
 	it('replaces nothing when logged out, or with no auth object at all', () => {
+		expect(mustMoveSourceToMagi(Network.ethMainnet.value, { status: 'none' })).toBe(false);
 		expect(mustMoveSourceToMagi(Network.hiveMainnet.value, { status: 'none' })).toBe(false);
 		expect(mustMoveSourceToMagi(Network.btcMainnet.value, { status: 'none' })).toBe(false);
-		expect(mustMoveSourceToMagi(Network.hiveMainnet.value, undefined)).toBe(false);
+		expect(mustMoveSourceToMagi(Network.ethMainnet.value, undefined)).toBe(false);
 	});
 
 	it('an authenticated login with no value replaces nothing either', () => {
 		// Defensive: `canPayFrom(..., undefined)` is false for everything but
 		// Magi, so a half-built auth object must not trigger a write.
-		expect(mustMoveSourceToMagi(Network.hiveMainnet.value, { status: 'authenticated' })).toBe(
-			false
-		);
+		expect(mustMoveSourceToMagi(Network.ethMainnet.value, { status: 'authenticated' })).toBe(false);
 	});
 });
 
@@ -144,7 +177,8 @@ describe('isSourceOffered: what the source step shows before a login resolves', 
 		const hive = { status: 'authenticated' as const, value: hiveLogin };
 		const evm = { status: 'authenticated' as const, value: evmLogin };
 		expect(isSourceOffered(Network.hiveMainnet.value, hive)).toBe(true);
-		expect(isSourceOffered(Network.hiveMainnet.value, evm)).toBe(false);
+		// Offered to a wallet login too: it brings a Hive account along to sign.
+		expect(isSourceOffered(Network.hiveMainnet.value, evm)).toBe(true);
 		expect(isSourceOffered(Network.ethMainnet.value, evm)).toBe(true);
 		expect(isSourceOffered(Network.ethMainnet.value, hive)).toBe(false);
 		expect(isSourceOffered(Network.magi.value, evm)).toBe(true);
@@ -162,6 +196,59 @@ describe('isSourceOffered: what the source step shows before a login resolves', 
 		]) {
 			for (const net of [Network.hiveMainnet.value, Network.ethMainnet.value]) {
 				expect(isSourceOffered(net, auth)).toBe(!mustMoveSourceToMagi(net, auth));
+			}
+		}
+	});
+});
+
+/**
+ * The other half of making Hive Mainnet fundable from any login: the card has
+ * to ask for the Hive signature it now assumes can be obtained. `canPayFrom`
+ * says the source is allowed; this says the step is still owed, and the swap
+ * card turns it into the inline prompt, a suppressed balance (there is no
+ * account yet to have one) and a disabled Review.
+ */
+describe('needsHiveConnection: when the Hive signature is still missing', () => {
+	const authed = (value: object) => ({ status: 'authenticated' as const, value });
+
+	it('is true for a wallet login paying from Hive L1', () => {
+		expect(needsHiveConnection(Network.hiveMainnet.value, authed(evm))).toBe(true);
+		expect(needsHiveConnection(Network.hiveMainnet.value, authed(btc))).toBe(true);
+	});
+
+	it('is false for a Hive login, which already signs there', () => {
+		expect(needsHiveConnection(Network.hiveMainnet.value, authed(hive))).toBe(false);
+	});
+
+	it('is false for every other source network', () => {
+		for (const net of [Network.magi.value, Network.btcMainnet.value, Network.ethMainnet.value]) {
+			expect(needsHiveConnection(net, authed(evm))).toBe(false);
+		}
+	});
+
+	/**
+	 * Same guard as the two rules above, for the same reason: `{ status:
+	 * 'pending' }` is the first frame of every page load and reads exactly like
+	 * a wallet login, so acting on it would flash "connect a Hive account" at
+	 * the Hive user whose login is about to land.
+	 */
+	it('claims nothing about a login that has not resolved', () => {
+		for (const auth of [
+			undefined,
+			{ status: 'none' as const },
+			{ status: 'pending' as const },
+			{ status: 'authenticated' as const }
+		]) {
+			expect(needsHiveConnection(Network.hiveMainnet.value, auth)).toBe(false);
+		}
+	});
+
+	// A source that is offered and then cannot be paid, with nothing on screen
+	// asking for what is missing, is the dead end this pair exists to avoid.
+	it('only ever asks about a source that is actually offered', () => {
+		for (const a of [hive, evm, btc]) {
+			if (needsHiveConnection(Network.hiveMainnet.value, authed(a))) {
+				expect(isSourceOffered(Network.hiveMainnet.value, authed(a))).toBe(true);
 			}
 		}
 	});

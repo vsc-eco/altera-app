@@ -82,10 +82,26 @@ describe('mainnetSwapSource', () => {
 		expect(mainnetSwapSource(Coin.hbd.value).value).toBe(Network.hiveMainnet.value);
 	});
 
-	/** BTC's mainnet is not a usable swap source, so the card starts on Magi
-	 *  rather than offering a pair that cannot be signed. */
-	it('starts BTC on Magi', () => {
-		expect(mainnetSwapSource(Coin.btc.value).value).toBe(Network.magi.value);
+	/**
+	 * BTC starts on BITCOIN. `send()` cannot classify that source — and must not
+	 * (H1) — but the swap is not funded through `send()`: the mapping bot issues
+	 * a deposit address and `ReviewSwap.onConfirm` opens it instead. Paying a
+	 * swap with BTC you hold on Bitcoin is the ordinary case, and measuring this
+	 * against the send() gate started every BTC swap on Magi, where a visitor
+	 * arriving with BTC has nothing. This is the source half of the card's
+	 * mainnet-to-mainnet default: BTC on Bitcoin to HIVE on Hive.
+	 */
+	it('starts BTC on Bitcoin, which the mapping bot funds', () => {
+		expect(mainnetSwapSource(Coin.btc.value).value).toBe(Network.btcMainnet.value);
+		// and the send() gate is still shut on it
+		expect(isSelectableSource(Coin.btc.value, Network.btcMainnet.value)).toBe(false);
+	});
+
+	it('never starts a coin on a network it is not offered on', () => {
+		for (const c of [Coin.hive, Coin.hbd, Coin.btc, Coin.shbd]) {
+			const net = mainnetSwapSource(c.value);
+			expect(isOfferableSwapSource(c.value, net.value)).toBe(true);
+		}
 	});
 
 	it('starts Magi-only assets on Magi', () => {
@@ -264,6 +280,27 @@ describe('swapping slots keeps a source the new coin can be on', () => {
 			Network.hiveMainnet.value
 		);
 	});
+
+	/**
+	 * Resolved against what the card may SHOW, not against the send() gate.
+	 * Through the gate, "BTC · BTC Mainnet" came back from localStorage as
+	 * "BTC · Magi" — a different swap than the one that was stored, and the
+	 * selection the user is most likely to make now that it is the default.
+	 */
+	it('keeps BTC on Bitcoin, which the card offers and the bot funds', () => {
+		expect(resolveSourceNetwork(Coin.btc.value, Network.btcMainnet.value).value).toBe(
+			Network.btcMainnet.value
+		);
+	});
+
+	it('agrees with mainnetSwapSource about every stored pair it accepts', () => {
+		for (const c of [Coin.hive, Coin.hbd, Coin.btc, Coin.shbd]) {
+			for (const n of [Network.magi, Network.hiveMainnet, Network.btcMainnet, Network.lightning]) {
+				const resolved = resolveSourceNetwork(c.value, n.value);
+				expect(isOfferableSwapSource(c.value, resolved.value)).toBe(true);
+			}
+		}
+	});
 });
 
 /**
@@ -296,9 +333,7 @@ describe('isOfferableSwapSource: what the swap card may show', () => {
 		const nets = [Network.magi, Network.hiveMainnet, Network.lightning];
 		for (const c of coins) {
 			for (const n of nets) {
-				expect(isOfferableSwapSource(c.value, n.value)).toBe(
-					isSelectableSource(c.value, n.value)
-				);
+				expect(isOfferableSwapSource(c.value, n.value)).toBe(isSelectableSource(c.value, n.value));
 			}
 		}
 	});

@@ -48,14 +48,14 @@
 	/* Opaque variant: keeps the glass silhouette (rounded corners, inset
 	   highlights from --dash-card-shadow, outer shadow, gradient direction)
 	   but uses a solid fill so content underneath doesn't bleed through.
-	   The gradient stops approximate what the translucent card renders as
-	   over the dark canvas, so it visually lines up with glass cards. */
+	   `--dash-card-opaque` approximates what the translucent card renders as
+	   over each theme's canvas, so it lines up with glass cards. It used to
+	   be an inlined gradient plus a one-off `.light-theme` override here;
+	   three other components inlined the same gradient WITHOUT that override
+	   and stayed dark on light, so it is a token now. */
 	div.opaque {
-		background: linear-gradient(135deg, #20202a 0%, #13131a 100%);
+		background: var(--dash-card-opaque);
 		-webkit-backdrop-filter: none;
 		backdrop-filter: none;
-	}
-	:global(.light-theme) div.opaque {
-		background: #ffffff;
 	}
 </style>

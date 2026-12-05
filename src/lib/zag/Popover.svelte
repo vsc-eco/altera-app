@@ -143,7 +143,7 @@
 		margin-bottom: 0.6rem;
 		width: 100%;
 		justify-content: space-between;
-		border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+		border-bottom: 1px solid var(--dash-card-border);
 	}
 	.top-flex :global([data-part='close-trigger']) {
 		margin-bottom: 0;

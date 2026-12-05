@@ -309,7 +309,7 @@
 		border-radius: 50%;
 		object-fit: cover;
 		flex-shrink: 0;
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 	}
 	.avatar-hero {
 		width: 38px;
@@ -317,9 +317,9 @@
 	}
 	/* Loading skeleton (mirrors the hero so the layout doesn't jump) */
 	.skeleton-panel {
-		background: rgba(255, 255, 255, 0.02);
-		border-color: rgba(255, 255, 255, 0.06);
-		border-left-color: rgba(255, 255, 255, 0.12);
+		background: var(--dash-chip);
+		border-color: var(--dash-card-border);
+		border-left-color: var(--dash-card-border-highlight);
 	}
 	.skeleton {
 		display: inline-block;
@@ -432,8 +432,8 @@
 		font-family: 'Noto Sans Mono', monospace;
 		color: var(--dash-text-primary);
 		text-decoration: none;
-		background: rgba(255, 255, 255, 0.05);
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip);
+		border: 1px solid var(--dash-card-border);
 		padding: 0.18rem 0.5rem;
 		border-radius: 8px;
 	}

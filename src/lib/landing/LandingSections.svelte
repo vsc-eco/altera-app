@@ -175,7 +175,7 @@
 		font-size: 0.7rem;
 		font-weight: 700;
 		letter-spacing: 0.12em;
-		color: #7b74ff;
+		color: var(--dash-text-accent);
 		margin-bottom: 0.75rem;
 	}
 	h2 {
@@ -186,7 +186,7 @@
 	}
 	.section-sub {
 		font-size: 1rem;
-		color: rgba(255, 255, 255, 0.5);
+		color: var(--dash-text-secondary);
 		max-width: 500px;
 		margin: 0 auto 2.5rem;
 	}
@@ -203,13 +203,13 @@
 		text-align: left;
 		padding: 1.5rem;
 		border-radius: 20px;
-		border: 1px solid rgba(255, 255, 255, 0.08);
-		background: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02));
+		border: 1px solid var(--dash-card-border);
+		background: var(--dash-card-bg);
 		transition:
 			border-color 0.2s ease,
 			transform 0.2s ease;
 		&:hover {
-			border-color: rgba(255, 255, 255, 0.15);
+			border-color: var(--dash-card-border-highlight);
 			transform: translateY(-2px);
 		}
 		h3 {
@@ -220,7 +220,7 @@
 		p {
 			font-size: 0.85rem;
 			line-height: 1.6;
-			color: rgba(255, 255, 255, 0.5);
+			color: var(--dash-text-secondary);
 			margin: 0;
 			min-height: 2.7rem;
 		}
@@ -232,7 +232,7 @@
 		padding: 0.2rem 0.6rem;
 		border-radius: 2rem;
 		background: rgba(251, 191, 36, 0.15);
-		color: #fbbf24;
+		color: color-mix(in oklab, #fbbf24, #000 var(--dash-hue-darken));
 		font-size: 0.65rem;
 		font-weight: 700;
 		letter-spacing: 0.05em;
@@ -248,27 +248,27 @@
 	}
 	.feature-card.purple .feature-icon {
 		background: rgba(111, 106, 248, 0.15);
-		color: #7b74ff;
+		color: color-mix(in oklab, #7b74ff, #000 var(--dash-hue-darken));
 	}
 	.feature-card.blue .feature-icon {
 		background: rgba(59, 130, 246, 0.15);
-		color: #60a5fa;
+		color: color-mix(in oklab, #60a5fa, #000 var(--dash-hue-darken));
 	}
 	.feature-card.green .feature-icon {
 		background: rgba(74, 222, 128, 0.15);
-		color: #4ade80;
+		color: color-mix(in oklab, #4ade80, #000 var(--dash-hue-darken));
 	}
 	.feature-card.amber .feature-icon {
 		background: rgba(251, 191, 36, 0.15);
-		color: #fbbf24;
+		color: color-mix(in oklab, #fbbf24, #000 var(--dash-hue-darken));
 	}
 	.feature-card.teal .feature-icon {
 		background: rgba(45, 212, 191, 0.15);
-		color: #2dd4bf;
+		color: color-mix(in oklab, #2dd4bf, #000 var(--dash-hue-darken));
 	}
 	.feature-card.pink .feature-icon {
 		background: rgba(236, 72, 153, 0.15);
-		color: #ec4899;
+		color: color-mix(in oklab, #ec4899, #000 var(--dash-hue-darken));
 	}
 
 	/* ═══ Testimonials ═══ */
@@ -306,14 +306,14 @@
 		width: 340px;
 		padding: 1.5rem;
 		border-radius: 20px;
-		border: 1px solid rgba(255, 255, 255, 0.08);
-		background: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02));
+		border: 1px solid var(--dash-card-border);
+		background: var(--dash-card-bg);
 		text-align: left;
 	}
 	.testimonial-text {
 		font-size: 0.9rem;
 		line-height: 1.65;
-		color: rgba(255, 255, 255, 0.65);
+		color: var(--dash-text-secondary);
 		margin: 0 0 1.25rem;
 		font-style: italic;
 	}
@@ -338,7 +338,7 @@
 	}
 	.author-title {
 		font-size: 0.75rem;
-		color: rgba(255, 255, 255, 0.4);
+		color: var(--dash-text-muted);
 	}
 
 	/* ═══ Login Modal ═══ */

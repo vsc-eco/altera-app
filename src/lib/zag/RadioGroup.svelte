@@ -136,12 +136,12 @@
 		display: flex;
 		align-items: center;
 		justify-content: left;
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		border: 1px solid var(--dash-card-border);
 		border-radius: 16px;
 		cursor: pointer;
 		position: relative;
 		color: var(--dash-text-primary);
-		background: rgba(255, 255, 255, 0.05);
+		background: var(--dash-chip);
 		font-family: 'Nunito Sans', sans-serif;
 	}
 	[data-part='item-text'] {
@@ -152,8 +152,8 @@
 	}
 	[data-part='item'][data-focus] {
 		z-index: 1;
-		background-color: rgba(255, 255, 255, 0.08);
-		border: 1px solid rgba(255, 255, 255, 0.15);
+		background-color: var(--dash-chip-hover);
+		border: 1px solid var(--dash-card-border);
 	}
 
 	[data-part='item'][data-state='checked'] {
@@ -175,7 +175,7 @@
 		width: 20%;
 	}
 	[data-part='item'][data-disabled] {
-		background-color: rgba(255, 255, 255, 0.03);
+		background-color: var(--dash-chip);
 		color: var(--dash-text-muted);
 		cursor: default;
 		:global(img) {

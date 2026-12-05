@@ -113,7 +113,7 @@
 	}
 	[data-scope='progress'][data-part='track'] {
 		height: 0.5rem;
-		background-color: rgba(255, 255, 255, 0.08);
+		background-color: var(--dash-chip-hover);
 		border-radius: 0.5rem;
 		overflow: hidden;
 		position: relative;

@@ -734,8 +734,8 @@
 	   the three wallet task pages read as one family. */
 	$accent: #6f6af8;
 	$accent-soft: rgba(111, 106, 248, 0.16);
-	$border: rgba(255, 255, 255, 0.09);
-	$border-strong: rgba(255, 255, 255, 0.16);
+	$border: var(--dash-card-border);
+	$border-strong: var(--dash-card-border-highlight);
 	$surface: rgba(255, 255, 255, 0.035);
 
 	.page {
@@ -912,8 +912,8 @@
 		border-radius: 16px;
 		@media screen and (min-width: 450px) {
 			:global(input) {
-				background-color: rgba(0, 0, 0, 0.25);
-				border: 1px solid rgba(255, 255, 255, 0.08);
+				background-color: var(--dash-swap-field-bg);
+				border: 1px solid var(--dash-card-border);
 				border-radius: 12px;
 			}
 		}
@@ -1030,8 +1030,8 @@
 		.fee-display {
 			width: 100%;
 			box-sizing: border-box;
-			background-color: rgba(0, 0, 0, 0.25);
-			border: 1px solid rgba(255, 255, 255, 0.08);
+			background-color: var(--dash-swap-field-bg);
+			border: 1px solid var(--dash-card-border);
 			border-radius: 12px;
 			padding: 0.625rem 0.75rem;
 			color: var(--dash-text-primary);

@@ -212,7 +212,7 @@
 		font-weight: 700;
 		letter-spacing: 0.06em;
 		color: var(--dash-text-secondary);
-		background: rgba(255, 255, 255, 0.04);
+		background: var(--dash-chip);
 		white-space: nowrap;
 		cursor: help;
 	}
@@ -275,7 +275,7 @@
 		height: 1.25rem;
 		padding: 0 0.4rem;
 		border-radius: 999px;
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 		font-size: 0.7rem;
 		font-weight: 700;
 		letter-spacing: 0;
@@ -299,8 +299,8 @@
 		gap: 0.6rem;
 		padding: 0.85rem 1rem;
 		border-radius: 12px;
-		border: 1px solid rgba(255, 255, 255, 0.08);
-		background: rgba(255, 255, 255, 0.03);
+		border: 1px solid var(--dash-card-border);
+		background: var(--dash-chip);
 	}
 	.row.pending-row {
 		grid-template-columns: 1fr auto;
@@ -340,7 +340,7 @@
 		letter-spacing: 0.06em;
 		padding: 0.18rem 0.5rem;
 		border-radius: 4px;
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-secondary);
 	}
 	.kind.kind-pool {
@@ -364,7 +364,7 @@
 		color: #ffc48a;
 	}
 	.kind.kind-other {
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-secondary);
 	}
 
@@ -384,7 +384,7 @@
 	.row-meta code {
 		font-family: 'Noto Sans Mono', monospace;
 		font-size: 0.78em;
-		background: rgba(255, 255, 255, 0.06);
+		background: var(--dash-chip-hover);
 		padding: 0.05rem 0.3rem;
 		border-radius: 4px;
 		color: var(--dash-text-primary);
@@ -427,7 +427,7 @@
 		font-size: 0.78rem;
 		padding: 0.3rem 0.55rem;
 		border-radius: 6px;
-		background: rgba(255, 255, 255, 0.06);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-primary);
 		text-decoration: none;
 		transition: background-color 150ms ease;

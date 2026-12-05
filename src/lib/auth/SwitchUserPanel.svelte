@@ -178,7 +178,7 @@
 		min-width: 0;
 	}
 	.switch-btn:hover {
-		background: rgba(255, 255, 255, 0.05);
+		background: var(--dash-chip);
 	}
 	.name {
 		font-weight: 600;
@@ -216,7 +216,7 @@
 	}
 	.remove-btn:hover {
 		color: var(--dash-text-primary);
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 	}
 	.empty {
 		margin: 0;

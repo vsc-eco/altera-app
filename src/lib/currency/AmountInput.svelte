@@ -456,8 +456,8 @@
 			font-weight: 400;
 		}
 		.amount-input {
-			border: 1px solid rgba(255, 255, 255, 0.08);
-			background: rgba(0, 0, 0, 0.25);
+			border: 1px solid var(--dash-card-border);
+			background: var(--dash-swap-field-bg);
 			color: var(--dash-text-primary);
 			border-radius: 12px;
 			display: flex;
@@ -478,7 +478,7 @@
 
 			hr {
 				height: 1.5rem;
-				border-right: 1px solid rgba(255, 255, 255, 0.08);
+				border-right: 1px solid var(--dash-card-border);
 			}
 
 			.max-button-wrapper {

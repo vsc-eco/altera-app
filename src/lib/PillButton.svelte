@@ -191,11 +191,11 @@
 			}
 			&:hover {
 				text-decoration: underline;
-				background-color: rgba(255, 255, 255, 0.06);
+				background-color: var(--dash-chip-hover);
 				color: var(--dash-text-primary);
 			}
 			&:active {
-				background-color: rgba(255, 255, 255, 0.06);
+				background-color: var(--dash-chip-hover);
 				color: var(--dash-text-primary);
 			}
 		}
@@ -226,13 +226,13 @@
 			cursor: default;
 			color: var(--dash-text-muted);
 			transform: scale(0.98);
-			background: rgba(255, 255, 255, 0.05);
+			background: var(--dash-chip);
 			box-shadow: none;
 			&:active,
 			&:hover,
 			&:focus {
 				color: var(--dash-text-muted);
-				background: rgba(255, 255, 255, 0.05);
+				background: var(--dash-chip);
 				box-shadow: none;
 				transform: scale(0.98);
 			}

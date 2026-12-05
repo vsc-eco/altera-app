@@ -183,7 +183,7 @@
 		position: fixed;
 		inset: 0;
 		z-index: 100;
-		background: rgba(0, 0, 0, 0.5);
+		background: var(--dash-overlay);
 		backdrop-filter: blur(4px);
 		display: flex;
 		justify-content: center;
@@ -193,7 +193,7 @@
 		width: 90%;
 		max-width: 480px;
 		max-height: 400px;
-		background: linear-gradient(135deg, #0000001a, #ffffff0d);
+		background: var(--dash-card-bg);
 		backdrop-filter: blur(25px);
 		border: 1px solid var(--dash-card-border);
 		border-radius: 16px;
@@ -229,7 +229,7 @@
 		border-radius: 4px;
 		font-size: 0.65rem;
 		color: var(--dash-text-muted);
-		background: rgba(255, 255, 255, 0.05);
+		background: var(--dash-chip);
 	}
 	.palette-results {
 		overflow-y: auto;

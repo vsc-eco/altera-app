@@ -417,8 +417,8 @@
 		gap: 0.75rem;
 		padding: 0.85rem 1rem;
 		border-radius: 12px;
-		border: 1px solid rgba(255, 255, 255, 0.08);
-		background: rgba(255, 255, 255, 0.03);
+		border: 1px solid var(--dash-card-border);
+		background: var(--dash-chip);
 	}
 	.row-main {
 		display: flex;
@@ -447,7 +447,7 @@
 		letter-spacing: 0.06em;
 		padding: 0.18rem 0.5rem;
 		border-radius: 4px;
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-secondary);
 	}
 	.kind.kind-reserve_payout {
@@ -462,7 +462,7 @@
 	.history {
 		margin-top: 1.5rem;
 		padding-top: 1.25rem;
-		border-top: 1px solid rgba(255, 255, 255, 0.08);
+		border-top: 1px solid var(--dash-card-border);
 	}
 	.history-title {
 		margin: 0 0 0.75rem;
@@ -485,7 +485,7 @@
 		color: #8fdc9b;
 	}
 	.outcome-expired {
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-muted);
 	}
 	.explorer-link {
@@ -507,7 +507,7 @@
 	.row-meta code {
 		font-family: 'Noto Sans Mono', monospace;
 		font-size: 0.78em;
-		background: rgba(255, 255, 255, 0.06);
+		background: var(--dash-chip-hover);
 		padding: 0.05rem 0.3rem;
 		border-radius: 4px;
 		color: var(--dash-text-primary);

@@ -81,7 +81,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		background-color: rgba(0, 0, 0, 0.55);
+		background-color: var(--dash-overlay);
 		backdrop-filter: blur(5px);
 		-webkit-backdrop-filter: blur(5px);
 		pointer-events: auto;
@@ -92,7 +92,7 @@
 			display: flex;
 			flex-direction: column;
 			align-items: center;
-			background: rgba(10, 10, 18, 0.6);
+			background: var(--dash-wash);
 			border: 1px solid var(--dash-card-border);
 			border-radius: 27px;
 			height: min-content;

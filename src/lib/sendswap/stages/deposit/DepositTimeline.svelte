@@ -486,8 +486,8 @@
 <style lang="scss">
 	$accent: #6f6af8;
 	$accent-soft: rgba(111, 106, 248, 0.16);
-	$border: rgba(255, 255, 255, 0.09);
-	$border-strong: rgba(255, 255, 255, 0.16);
+	$border: var(--dash-card-border);
+	$border-strong: var(--dash-card-border-highlight);
 	$surface: rgba(255, 255, 255, 0.035);
 
 	.page {

@@ -265,7 +265,7 @@
 		gap: 0.5rem;
 		padding: 0.25rem 0 0.5rem;
 		img {
-			background: rgba(255, 255, 255, 0.04);
+			background: var(--dash-chip);
 			border: 1px solid var(--dash-card-border);
 			border-radius: 16px;
 			padding: 0.75rem;

@@ -2150,8 +2150,8 @@
 
 	/* Fields */
 	.swap-field {
-		background: rgba(0, 0, 0, 0.25);
-		border: 1px solid rgba(255, 255, 255, 0.06);
+		background: var(--dash-swap-field-bg);
+		border: 1px solid var(--dash-card-border);
 		border-radius: 16px;
 		padding: 0.875rem 1rem;
 	}
@@ -2174,8 +2174,8 @@
 		margin-right: 0.5rem;
 		padding: 0.2rem 0.55rem;
 		border-radius: 1rem;
-		background: rgba(255, 255, 255, 0.04);
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip);
+		border: 1px solid var(--dash-card-border);
 		color: var(--dash-text-muted);
 		font-size: 0.65rem;
 		font-weight: 600;
@@ -2299,8 +2299,8 @@
 	.receiver-input-wrap {
 		display: flex;
 		align-items: center;
-		background: rgba(0, 0, 0, 0.25);
-		border: 1px solid rgba(255, 255, 255, 0.06);
+		background: var(--dash-swap-field-bg);
+		border: 1px solid var(--dash-card-border);
 		border-radius: 16px;
 		padding: 0.875rem 1rem;
 	}
@@ -2415,7 +2415,7 @@
 		gap: 0.5rem;
 		padding: 0.25rem 0 0.5rem;
 		img {
-			background: rgba(255, 255, 255, 0.04);
+			background: var(--dash-chip);
 			border: 1px solid var(--dash-card-border);
 			border-radius: 16px;
 			padding: 0.75rem;
@@ -2453,7 +2453,7 @@
 		align-items: center;
 		gap: 0.375rem;
 		padding: 0.375rem 0.625rem;
-		background: rgba(255, 255, 255, 0.05);
+		background: var(--dash-chip);
 		border: 1px solid rgba(111, 106, 248, 0.35);
 		border-radius: 2rem;
 		color: white;
@@ -2490,7 +2490,7 @@
 		justify-content: space-evenly;
 		gap: 0.375rem;
 		padding: 0.75rem 0 0.25rem;
-		border-top: 1px solid rgba(255, 255, 255, 0.04);
+		border-top: 1px solid var(--dash-card-border);
 		margin-top: 0.5rem;
 	}
 	.detail-row {

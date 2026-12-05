@@ -326,7 +326,7 @@
 		padding: 0.45rem 1rem;
 		border-radius: 999px;
 		border: 1px solid var(--dash-card-border);
-		background: rgba(255, 255, 255, 0.04);
+		background: var(--dash-chip);
 		color: var(--dash-text-primary);
 		font: inherit;
 		font-size: 0.85rem;
@@ -338,7 +338,7 @@
 			border-color 150ms ease;
 	}
 	.filter-trigger:hover {
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 	}
 	.filter-trigger.active {
 		border-color: var(--dash-accent-purple, #6f6af8);
@@ -384,7 +384,7 @@
 		padding: 0.3rem 0.8rem;
 		border-radius: 999px;
 		border: 1px solid var(--dash-card-border);
-		background: rgba(255, 255, 255, 0.03);
+		background: var(--dash-chip);
 		color: var(--dash-text-secondary);
 		font: inherit;
 		font-size: 0.78rem;
@@ -394,7 +394,7 @@
 		transition: all 130ms ease;
 	}
 	.chip:hover {
-		border-color: rgba(255, 255, 255, 0.28);
+		border-color: var(--dash-card-border-highlight);
 		color: var(--dash-text-primary);
 	}
 	.chip.on {
@@ -441,7 +441,7 @@
 	.drawer-backdrop {
 		position: fixed;
 		inset: 0;
-		background: rgba(0, 0, 0, 0.55);
+		background: var(--dash-overlay);
 		z-index: 40;
 	}
 	.drawer {
@@ -454,7 +454,7 @@
 		z-index: 41;
 		display: flex;
 		flex-direction: column;
-		background: linear-gradient(135deg, #20202a 0%, #13131a 100%);
+		background: var(--dash-card-opaque);
 		border-left: 1px solid var(--dash-card-border);
 		box-shadow: -12px 0 40px rgba(0, 0, 0, 0.45);
 		padding: 1.25rem 1.5rem;
@@ -488,7 +488,7 @@
 			color 130ms ease;
 	}
 	.drawer-close:hover {
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-primary);
 	}
 
@@ -535,7 +535,7 @@
 		flex: none;
 		font: inherit;
 		font-size: 0.85rem;
-		background: rgba(255, 255, 255, 0.04);
+		background: var(--dash-chip);
 		border: 1px solid var(--dash-card-border);
 		color: var(--dash-text-primary);
 		border-radius: 10px;
@@ -562,7 +562,7 @@
 		box-sizing: border-box;
 		font: inherit;
 		font-size: 0.85rem;
-		background: rgba(255, 255, 255, 0.04);
+		background: var(--dash-chip);
 		border: 1px solid var(--dash-card-border);
 		color: var(--dash-text-primary);
 		border-radius: 10px;

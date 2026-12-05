@@ -151,7 +151,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		background: rgba(0, 0, 0, 0.5);
+		background: var(--dash-overlay);
 		backdrop-filter: blur(10px);
 		animation: overlayIn 0.2s ease;
 	}
@@ -168,8 +168,9 @@
 		max-width: 400px;
 		width: calc(100% - 2rem);
 		background:
-			radial-gradient(ellipse at 50% 30%, rgba(99, 88, 255, 0.08) 0%, transparent 70%), #0f1225;
-		border: 1px solid rgba(255, 255, 255, 0.08);
+			radial-gradient(ellipse at 50% 30%, rgba(99, 88, 255, 0.08) 0%, transparent 70%),
+			var(--dash-modal-bg);
+		border: 1px solid var(--dash-card-border);
 		border-radius: 16px;
 		padding: 2rem 1.75rem;
 		display: flex;
@@ -194,20 +195,25 @@
 		filter: invert(1) brightness(2);
 		margin-bottom: 0.75rem;
 	}
+	:global(.light-theme) .modal-logo {
+		/* The asset is dark artwork; the invert above exists to make it legible
+		   on the dark shell and would erase it on a white one. */
+		filter: none;
+	}
 	.modal-close {
 		position: absolute;
 		top: 0.75rem;
 		right: 0.75rem;
 		background: none;
 		border: none;
-		color: rgba(255, 255, 255, 0.3);
+		color: var(--dash-text-muted);
 		cursor: pointer;
 		padding: 0.25rem;
 		border-radius: 50%;
 		display: flex;
 		transition: color 0.15s;
 		&:hover {
-			color: white;
+			color: var(--dash-text-primary);
 		}
 	}
 	.login-title {
@@ -219,17 +225,17 @@
 	.login-subtitle {
 		text-align: center;
 		font-size: 0.8rem;
-		color: rgba(255, 255, 255, 0.4);
+		color: var(--dash-text-secondary);
 		margin: 0 0 1.5rem;
 	}
 	.continue {
 		font-size: 0.85rem;
-		color: rgba(255, 255, 255, 0.5);
+		color: var(--dash-text-secondary);
 		margin: -0.5rem 0 1rem;
 	}
 	.redirect {
 		font-family: 'Noto Sans Mono Variable', monospace;
-		color: #7b74ff;
+		color: var(--dash-text-accent);
 		text-decoration: underline;
 	}
 
@@ -241,8 +247,8 @@
 		align-items: center;
 		justify-content: space-between;
 		padding: 0.875rem 1rem;
-		background: #1a1f35;
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		background: var(--dash-modal-row);
+		border: 1px solid var(--dash-card-border);
 		border-radius: 12px;
 		cursor: pointer;
 		transition:
@@ -258,7 +264,7 @@
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;
-		color: rgba(255, 255, 255, 0.6);
+		color: var(--dash-text-secondary);
 	}
 	.option-text {
 		display: flex;
@@ -267,18 +273,18 @@
 	.option-label {
 		font-weight: 600;
 		font-size: 0.9rem;
-		color: var(--dash-text-primary, white);
+		color: var(--dash-text-primary);
 	}
 	.option-hint {
 		font-size: 0.65rem;
-		color: rgba(255, 255, 255, 0.3);
+		color: var(--dash-text-muted);
 		margin-top: 0.1rem;
 	}
 	.option-right {
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
-		color: rgba(255, 255, 255, 0.25);
+		color: var(--dash-text-muted);
 	}
 	/* Web3 button overlay covers entire card */
 	.option-button {
@@ -303,11 +309,11 @@
 		width: 100%;
 		:global(button) {
 			width: 100% !important;
-			background: #1a1f35 !important;
-			border: 1px solid rgba(255, 255, 255, 0.08) !important;
+			background: var(--dash-modal-row) !important;
+			border: 1px solid var(--dash-card-border) !important;
 			border-radius: 12px !important;
 			padding: 0.875rem 1rem !important;
-			color: white !important;
+			color: var(--dash-text-primary) !important;
 			font-family: 'Nunito Sans', sans-serif !important;
 			font-weight: 600 !important;
 			font-size: 0.9rem !important;
@@ -331,7 +337,7 @@
 		margin: 0.75rem 0;
 		span {
 			font-size: 0.75rem;
-			color: rgba(255, 255, 255, 0.25);
+			color: var(--dash-text-muted);
 			white-space: nowrap;
 		}
 		&::before,
@@ -339,7 +345,7 @@
 			content: '';
 			flex: 1;
 			height: 1px;
-			background: rgba(255, 255, 255, 0.08);
+			background: var(--dash-divider);
 		}
 	}
 
@@ -357,16 +363,17 @@
 		gap: 0.4rem;
 		span {
 			font-size: 0.75rem;
-			color: rgba(255, 255, 255, 0.3);
+			color: var(--dash-text-muted);
 		}
 		img {
 			height: 18px;
 			opacity: 0.5;
+			filter: var(--dash-magi-filter);
 		}
 	}
 	.custody-note {
 		font-size: 0.65rem;
-		color: rgba(255, 255, 255, 0.2);
+		color: var(--dash-text-muted);
 		letter-spacing: 0.02em;
 	}
 </style>

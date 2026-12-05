@@ -3198,7 +3198,7 @@
 		transform: translate(-50dvw, -50dvh);
 		display: flex;
 		justify-content: center;
-		background-color: rgba(10, 10, 18, 0.6);
+		background-color: var(--dash-wash);
 		backdrop-filter: blur(4px);
 		pointer-events: none;
 		z-index: 1;

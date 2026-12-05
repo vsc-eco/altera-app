@@ -447,7 +447,7 @@
 			height: 1.35rem;
 			border-radius: 50%;
 			margin-top: 0.05rem;
-			background: rgba(255, 255, 255, 0.06);
+			background: var(--dash-chip-hover);
 			color: var(--dash-text-secondary);
 			&.kind-contract-update {
 				color: var(--dash-accent-purple);
@@ -542,7 +542,7 @@
 			background 0.12s,
 			color 0.12s;
 		&:hover:not(:disabled) {
-			background: rgba(255, 255, 255, 0.08);
+			background: var(--dash-chip-hover);
 			color: var(--dash-text-primary);
 		}
 		&:disabled {

@@ -187,7 +187,7 @@
 		height: 2.25rem;
 		box-sizing: border-box;
 		padding: 0 0.3rem 0 0.65rem;
-		background: rgba(255, 255, 255, 0.04);
+		background: var(--dash-chip);
 		border: 1px solid var(--dash-card-border);
 		border-radius: 10px;
 		color: var(--dash-text-muted);
@@ -225,7 +225,7 @@
 	}
 	.icon-btn:hover {
 		color: var(--dash-text-primary);
-		background: rgba(255, 255, 255, 0.06);
+		background: var(--dash-chip-hover);
 	}
 	.view-btn {
 		height: 1.65rem;

@@ -77,7 +77,7 @@
 	.popup-backdrop {
 		position: fixed;
 		inset: 0;
-		background: rgba(0, 0, 0, 0.6);
+		background: var(--dash-overlay);
 		z-index: 49;
 		cursor: pointer;
 	}

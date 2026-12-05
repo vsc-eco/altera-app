@@ -106,8 +106,44 @@
 	.landing {
 		position: relative;
 		min-height: 100dvh;
+		/**
+		 * The marketing page is a fixed dark design — hard canvas, gradient
+		 * mesh, hero glow and white ink all the way down. It used to pin the
+		 * canvas with a literal while taking its INK from
+		 * `--dash-text-primary`, and the light theme turns that near-black:
+		 * every element that set no colour of its own (the bare paragraphs,
+		 * the list items, the footer) went #111118 on #07070e and vanished.
+		 *
+		 * The fix is not to pin each colour, because `LandingSections` is
+		 * also rendered on the swap page INSIDE the themed shell, where it
+		 * must follow the theme. That component is written against the
+		 * tokens, so this page pins the tokens themselves: everything inside
+		 * stays dark here, and the same markup goes light on the swap page.
+		 */
+		--dash-text-primary: #e8e6f0;
+		--dash-text-secondary: rgba(255, 255, 255, 0.5);
+		--dash-text-muted: rgba(255, 255, 255, 0.4);
+		--dash-text-accent: #7b74ff;
+		--dash-card-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02));
+		--dash-card-border: rgba(255, 255, 255, 0.08);
+		--dash-card-border-highlight: rgba(255, 255, 255, 0.15);
+		--dash-chip: rgba(255, 255, 255, 0.05);
+		--dash-chip-hover: rgba(255, 255, 255, 0.08);
+		--dash-hue-darken: 0%;
+		/* base.scss declares the legacy `--primary-fg-*`/`--neutral-fg-*` family
+		   on `:root` as `var(--dash-text-primary)`. A custom property is
+		   substituted where it is DECLARED, not where it is used, so those
+		   kept the ROOT value and the global `h1..h6 { color:
+		   var(--primary-fg-mid) }` painted this page's headings near-black on
+		   near-black. Re-declaring them here re-substitutes against the local
+		   values above. */
+		--primary-fg-mid: var(--dash-text-primary);
+		--neutral-fg: var(--dash-text-primary);
+		--neutral-fg-mid: var(--dash-text-secondary);
+		--neutral-fg-accent: var(--dash-text-muted);
+
 		background: #07070e;
-		color: var(--dash-text-primary, #e8e6f0);
+		color: var(--dash-text-primary);
 		font-family: 'Nunito Sans', sans-serif;
 		overflow-x: hidden;
 	}

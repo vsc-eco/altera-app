@@ -77,6 +77,34 @@ $color-nums: 1, 2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 85, 90
 		rgba(255, 255, 255, 0.05) 100%
 	);
 	--dash-card-border: rgba(255, 255, 255, 0.15);
+
+	/* Opaque surfaces — dropdowns, popovers, drawers and any panel that
+	 * floats over page content. The glass `--dash-card-bg` is translucent, so
+	 * text underneath shows through a menu; these two are the same look with
+	 * nothing behind them. Every component that used to inline
+	 * `linear-gradient(135deg, #20202a, #13131a)` reads this instead — that
+	 * literal was the single biggest source of panels that stayed dark in the
+	 * light theme. */
+	--dash-card-opaque: linear-gradient(135deg, #20202a 0%, #13131a 100%);
+	/* The connect/confirm modal shell and the rows inside it */
+	--dash-modal-bg: #0f1225;
+	--dash-modal-row: #1a1f35;
+	/* Modal scrim, and the inner wash used behind nested panels */
+	--dash-overlay: rgba(0, 0, 0, 0.5);
+	--dash-wash: rgba(10, 10, 18, 0.6);
+	/* magi-with-name.svg is white-text artwork: legible as-is on dark, needs
+	 * inverting on light. Mirrors `--alt-magi-filter`. */
+	--dash-magi-filter: none;
+	/* How far a saturated accent hue used as INK is pushed toward black.
+	 * A badge drawn as `hue text on 15% hue tint` reads on a dark canvas and
+	 * is ~1.5:1 on a light one, so the light theme darkens the ink and keeps
+	 * the tint. Used with color-mix so each hue stays a single literal. */
+	--dash-hue-darken: 0%;
+	/* Chips, table-row stripes, hover fills, progress tracks: every surface
+	 * that used to be an inline `rgba(255,255,255,0.0x)`. White-on-white is
+	 * nothing, so on light these are a faint accent tint instead. */
+	--dash-chip: rgba(255, 255, 255, 0.05);
+	--dash-chip-hover: rgba(255, 255, 255, 0.08);
 	--dash-card-border-highlight: rgba(255, 255, 255, 0.45);
 	--dash-card-border-shadow: rgba(255, 255, 255, 0.04);
 	--dash-card-bg-hover: linear-gradient(
@@ -178,7 +206,24 @@ $color-nums: 1, 2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 85, 90
 	--dash-surface-alt: #f9f9fc;
 	--dash-card-bg: #ffffff;
 	--dash-card-border: #e0e0e8;
+	/* These two had no light value at all: they only existed in the
+	 * `prefers-color-scheme` block below, which never applies now that the
+	 * theme always puts an explicit class on <html>. A white-45% highlight
+	 * is nothing on a white card. */
+	--dash-card-border-highlight: rgba(111, 106, 248, 0.22);
+	--dash-card-border-shadow: rgba(0, 0, 0, 0.04);
 	--dash-card-bg-hover: #f5f5fa;
+	--dash-card-opaque: #ffffff;
+	--dash-modal-bg: #ffffff;
+	--dash-modal-row: #f5f4fa;
+	--dash-overlay: rgba(17, 17, 24, 0.32);
+	/* Opaque on light: the light scrim behind it is dark-tinted, and a
+	 * translucent panel over it came out grey. */
+	--dash-wash: #f5f4fa;
+	--dash-magi-filter: invert(1);
+	--dash-hue-darken: 34%;
+	--dash-chip: rgba(111, 106, 248, 0.06);
+	--dash-chip-hover: rgba(111, 106, 248, 0.12);
 	--dash-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
 	--dash-card-hover-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
 	--dash-sidebar-bg: #ffffff;
@@ -193,7 +238,9 @@ $color-nums: 1, 2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 85, 90
 	--dash-accent-purple-hover: #5b54e0;
 	--dash-accent-purple-light: rgba(111, 106, 248, 0.08);
 	--dash-accent-green: #16a34a;
-	--dash-accent-green-light: #22c55e;
+	/* #22c55e is 2.0:1 on the light canvas — the transaction table's credit
+	 * amounts were effectively unreadable. */
+	--dash-accent-green-light: #15803d;
 	--dash-accent-red: #dc2626;
 	--dash-text-primary: #111118;
 	--dash-text-secondary: #6b7280;

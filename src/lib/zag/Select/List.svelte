@@ -42,7 +42,7 @@
 <style lang="scss">
 	[data-part='content'] {
 		border-radius: 16px;
-		background: linear-gradient(135deg, #20202a 0%, #13131a 100%);
+		background: var(--dash-card-opaque);
 		-webkit-backdrop-filter: none;
 		backdrop-filter: none;
 		border: 1px solid var(--dash-card-border);
@@ -52,7 +52,7 @@
 	}
 	[data-part='content'].card {
 		box-sizing: border-box;
-		background: linear-gradient(135deg, #20202a 0%, #13131a 100%);
+		background: var(--dash-card-opaque);
 		-webkit-backdrop-filter: none;
 		backdrop-filter: none;
 		border: 1px solid var(--dash-card-border);
@@ -86,8 +86,8 @@
 		color: var(--dash-text-muted);
 	}
 	[data-part='item'].card {
-		background: rgba(255, 255, 255, 0.05);
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip);
+		border: 1px solid var(--dash-card-border);
 	}
 	[data-part='item'].dropdown {
 		display: flex;

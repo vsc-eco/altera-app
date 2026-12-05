@@ -233,8 +233,8 @@
 
 <style lang="scss">
 	$accent: #6f6af8;
-	$border: rgba(255, 255, 255, 0.09);
-	$border-strong: rgba(255, 255, 255, 0.16);
+	$border: var(--dash-card-border);
+	$border-strong: var(--dash-card-border-highlight);
 	$surface: rgba(255, 255, 255, 0.035);
 	$surface-strong: rgba(255, 255, 255, 0.06);
 
@@ -304,7 +304,7 @@
 	/* Direction, not status, drives the colour here: on a transfer rail what
 	   matters at a glance is whether money left or arrived. */
 	.recent-icon {
-		background: rgba(255, 255, 255, 0.07);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-secondary);
 	}
 	.recent-icon[data-status='pending'] {

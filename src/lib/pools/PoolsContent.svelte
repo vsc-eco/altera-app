@@ -554,8 +554,8 @@
 		font: inherit;
 		font-family: 'Nunito Sans', sans-serif;
 		color: var(--dash-text-primary);
-		background-color: rgba(0, 0, 0, 0.25);
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		background-color: var(--dash-swap-field-bg);
+		border: 1px solid var(--dash-card-border);
 		border-radius: 12px;
 		padding: 0.5rem 0.75rem;
 		min-width: 10rem;

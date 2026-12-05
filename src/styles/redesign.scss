@@ -153,6 +153,28 @@ html {
 	--dash-accent-red: var(--alt-red);
 	--dash-swap-field-bg: var(--alt-field);
 	--dash-input-border: var(--alt-field-border);
+	/* Floating opaque surfaces (dropdowns, popovers, drawers, modal cards).
+	 * `--alt-modal` is already the opaque sibling of `--alt-card` in all three
+	 * variants, so the two stay in step. The same tokens are defined on
+	 * `:root` in colors.scss as well, because a portalled overlay renders
+	 * OUTSIDE `.alt-root` and would otherwise get nothing here. */
+	--dash-card-opaque: var(--alt-modal);
+	--dash-modal-bg: var(--alt-modal);
+	--dash-modal-row: var(--alt-chip);
+	--dash-overlay: var(--alt-overlay);
+	--dash-wash: var(--alt-field);
+	--dash-magi-filter: var(--alt-magi-filter);
+	--dash-chip: var(--alt-chip);
+	--dash-chip-hover: var(--alt-chip-hover);
+	/* base.scss maps the legacy `--primary-fg-*`/`--neutral-fg-*` family onto
+	 * `--dash-*` at `:root`, and substitution happens at the DECLARATION, so
+	 * those never saw this block's remapping. The global heading rule
+	 * (`h1..h6 { color: var(--primary-fg-mid) }`) therefore ignored the shell's
+	 * palette. Re-declared here so it follows. */
+	--primary-fg-mid: var(--alt-tx);
+	--neutral-fg: var(--alt-tx);
+	--neutral-fg-mid: var(--alt-tx-2);
+	--neutral-fg-accent: var(--alt-mut);
 }
 
 /* ── Primitives shared by every redesigned page ───────────────────────── */

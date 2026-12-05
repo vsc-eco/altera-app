@@ -85,7 +85,7 @@
 
 <style lang="scss">
 	[data-part='backdrop'] {
-		background-color: rgba(0, 0, 0, 0.5);
+		background-color: var(--dash-overlay);
 		backdrop-filter: blur(10px);
 		will-change: transform;
 		position: fixed;
@@ -151,8 +151,8 @@
 	// 	color: var(--dash-text-primary);
 	// }
 	[data-part='content'] :global(fieldset) {
-		background: rgba(0, 0, 0, 0.15);
-		border-color: rgba(255, 255, 255, 0.08);
+		background: var(--dash-swap-field-bg);
+		border-color: var(--dash-input-border);
 		min-width: 0;
 		overflow: visible;
 	}

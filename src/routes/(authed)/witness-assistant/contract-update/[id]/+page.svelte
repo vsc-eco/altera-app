@@ -252,7 +252,7 @@
 		transition: background-color 150ms ease;
 	}
 	.back:hover {
-		background: rgba(255, 255, 255, 0.05);
+		background: var(--dash-chip);
 		color: var(--dash-text-primary);
 	}
 
@@ -296,7 +296,7 @@
 		letter-spacing: 0.06em;
 		padding: 0.22rem 0.55rem;
 		border-radius: 4px;
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-secondary);
 	}
 	.kind.kind-pool {
@@ -320,7 +320,7 @@
 		color: #ffc48a;
 	}
 	.kind.kind-other {
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-secondary);
 	}
 	.status-pending {
@@ -380,7 +380,7 @@
 	.meta code,
 	.cid {
 		font-family: 'Noto Sans Mono', monospace;
-		background: rgba(255, 255, 255, 0.06);
+		background: var(--dash-chip-hover);
 		padding: 0.15rem 0.4rem;
 		border-radius: 4px;
 		font-size: 0.82em;
@@ -416,8 +416,8 @@
 		gap: 0.75rem;
 		padding: 0.85rem 1rem;
 		border-radius: 10px;
-		background: rgba(255, 255, 255, 0.03);
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip);
+		border: 1px solid var(--dash-card-border);
 	}
 	.code-links .muted-row {
 		opacity: 0.7;
@@ -451,7 +451,7 @@
 		text-decoration: underline;
 	}
 	.cid {
-		background: rgba(0, 0, 0, 0.25);
+		background: var(--dash-swap-field-bg);
 		padding: 0.4rem 0.55rem;
 		font-size: 0.75rem;
 		color: var(--dash-text-secondary);

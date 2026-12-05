@@ -376,8 +376,8 @@
 <style lang="scss">
 	$accent: #6f6af8;
 	$accent-soft: rgba(111, 106, 248, 0.16);
-	$border: rgba(255, 255, 255, 0.09);
-	$border-strong: rgba(255, 255, 255, 0.16);
+	$border: var(--dash-card-border);
+	$border-strong: var(--dash-card-border-highlight);
 	$surface: rgba(255, 255, 255, 0.035);
 	$surface-strong: rgba(255, 255, 255, 0.06);
 
@@ -595,7 +595,7 @@
 		font-style: italic;
 		margin: 0;
 		padding: 0.6rem 0.75rem;
-		background: rgba(255, 255, 255, 0.03);
+		background: var(--dash-chip);
 		border: 1px dashed rgba(255, 255, 255, 0.1);
 		border-radius: 8px;
 	}

@@ -846,7 +846,11 @@
 		width: 100%;
 		/* Named so a full-bleed child can cancel exactly this much. */
 		--alt-main-pad-x: clamp(16px, 4vw, 32px);
-		padding: clamp(32px, 8vh, 88px) var(--alt-main-pad-x) 48px;
+		/* 2vh, not the 8vh this started at: 8vh of a tall desktop window is 88px
+			 of nothing between the nav and the page's own heading, which reads as a
+			 hole rather than as breathing room. Small enough now that the phone
+			 breakpoint no longer needs its own, smaller value. */
+		padding: clamp(12px, 2vh, 24px) var(--alt-main-pad-x) 48px;
 		box-sizing: border-box;
 	}
 	/* A task page's CARD is 470px, but its heading is not — the hero has to
@@ -926,12 +930,6 @@
 		}
 		.account-name {
 			display: none;
-		}
-		/* 8vh of a phone screen is ~67px of nothing between the nav and the
-		   page's own heading — and the nav has usually wrapped to two rows by
-		   here, so the gap reads as a hole. */
-		main {
-			padding-top: clamp(16px, 2.5vh, 28px);
 		}
 	}
 

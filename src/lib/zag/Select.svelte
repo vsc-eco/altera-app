@@ -123,9 +123,9 @@
 	// 	width: calc(var(--reference-width) - 2 * (0.5rem - var(--x))) !important;
 	// }
 	[data-part='positioner'] {
-		background: var(--dash-card-bg);
-		backdrop-filter: blur(25px);
-		-webkit-backdrop-filter: blur(25px);
+		background: var(--dash-pop);
+		backdrop-filter: var(--dash-pop-blur);
+		-webkit-backdrop-filter: var(--dash-pop-blur);
 		border-radius: 16px;
 	}
 	[data-part='positioner'].card {

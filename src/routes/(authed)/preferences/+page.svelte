@@ -24,12 +24,11 @@
 	import PillButton from '$lib/PillButton.svelte';
 	import { Laptop, Moon, Sun } from '@lucide/svelte';
 	import {
-		DARK_STYLES,
+		PANEL_STYLES,
 		THEME_MODES,
-		appearance,
-		darkStyle,
+		panelStyle,
 		themeMode,
-		type DarkStyle,
+		type PanelStyle,
 		type ThemeMode
 	} from '$lib/theme';
 	import { keyHiveApiAllowBackups, keyHiveApiList } from '$lib/magiTransactions/dhive';
@@ -62,7 +61,7 @@
 		hint: m.hint,
 		icon: MODE_ICON[m.value]
 	}));
-	const styleItems: SegmentedItem[] = DARK_STYLES.map((s) => ({
+	const styleItems: SegmentedItem[] = PANEL_STYLES.map((s) => ({
 		value: s.value,
 		label: s.label,
 		hint: s.hint
@@ -325,21 +324,19 @@
 			bind:value={() => $themeMode, (v) => themeMode.set(v as ThemeMode)}
 			ariaLabel="Theme"
 		/>
-		<!-- Only while dark is what you actually get: offering a dark style
-		     under a light theme is a control with nothing to change. -->
-		{#if $appearance === 'dark'}
-			<div class="sub">
-				<LabelHint
-					text="Dark style"
-					hint="Glass is the frosted look over the background mesh. Flat is opaque, with no blur — lighter on an older machine."
-				/>
-				<Segmented
-					items={styleItems}
-					bind:value={() => $darkStyle, (v) => darkStyle.set(v as DarkStyle)}
-					ariaLabel="Dark style"
-				/>
-			</div>
-		{/if}
+		<!-- Both appearances have both styles: this used to be gated on dark,
+		     and Light was stuck with the one look. -->
+		<div class="sub">
+			<LabelHint
+				text="Panel style"
+				hint="Glass is the frosted look over the background mesh. Flat is opaque, with no blur — lighter on an older machine."
+			/>
+			<Segmented
+				items={styleItems}
+				bind:value={() => $panelStyle, (v) => panelStyle.set(v as PanelStyle)}
+				ariaLabel="Panel style"
+			/>
+		</div>
 	</Card>
 
 	<form onsubmit={save}>

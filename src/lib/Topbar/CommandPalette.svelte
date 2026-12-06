@@ -184,7 +184,8 @@
 		inset: 0;
 		z-index: 100;
 		background: var(--dash-overlay);
-		backdrop-filter: blur(4px);
+		backdrop-filter: var(--dash-overlay-blur);
+		-webkit-backdrop-filter: var(--dash-overlay-blur);
 		display: flex;
 		justify-content: center;
 		padding-top: 15vh;
@@ -193,8 +194,9 @@
 		width: 90%;
 		max-width: 480px;
 		max-height: 400px;
-		background: var(--dash-card-bg);
-		backdrop-filter: blur(25px);
+		background: var(--dash-pop);
+		backdrop-filter: var(--dash-pop-blur);
+		-webkit-backdrop-filter: var(--dash-pop-blur);
 		border: 1px solid var(--dash-card-border);
 		border-radius: 16px;
 		box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);

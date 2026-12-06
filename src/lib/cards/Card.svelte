@@ -39,6 +39,14 @@
 		backdrop-filter: blur(8px);
 		will-change: transform;
 	}
+	/* Flat: the same card with nothing frosted. `.alt-flat` is on <html>, so
+		 this reaches a Card wherever it renders — the shell's own tokens cannot,
+		 because this background is inlined rather than read from them. */
+	:global(.alt-flat) div.defaultBg {
+		background: var(--dash-card-opaque);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
 	:global(.light-theme) div.defaultBg {
 		background: #ffffff;
 		-webkit-backdrop-filter: none;

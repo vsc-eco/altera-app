@@ -3199,7 +3199,8 @@
 		display: flex;
 		justify-content: center;
 		background-color: var(--dash-wash);
-		backdrop-filter: blur(4px);
+		backdrop-filter: var(--dash-overlay-blur);
+		-webkit-backdrop-filter: var(--dash-overlay-blur);
 		pointer-events: none;
 		z-index: 1;
 		.waiting-card {

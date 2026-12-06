@@ -92,6 +92,14 @@ $color-nums: 1, 2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 85, 90
 	/* Modal scrim, and the inner wash used behind nested panels */
 	--dash-overlay: rgba(0, 0, 0, 0.5);
 	--dash-wash: rgba(10, 10, 18, 0.6);
+	/* Frosted floating panels (popover, menu, command palette) and the blur
+		 * behind a scrim. Inside the redesign shell these are re-pointed at
+		 * `--alt-pop` / `--alt-overlay-blur` (see redesign.scss); the values here
+		 * are what a node PORTALLED to <body> gets, since it has no `.alt-root`
+		 * above it. The Flat block near the end of this file turns both off. */
+	--dash-pop: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.05) 100%);
+	--dash-pop-blur: blur(10px);
+	--dash-overlay-blur: blur(10px);
 	/* magi-with-name.svg is white-text artwork: legible as-is on dark, needs
 	 * inverting on light. Mirrors `--alt-magi-filter`. */
 	--dash-magi-filter: none;
@@ -223,6 +231,9 @@ $color-nums: 1, 2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 85, 90
 	--dash-modal-bg: #ffffff;
 	--dash-modal-row: #f5f4fa;
 	--dash-overlay: rgba(17, 17, 24, 0.32);
+	--dash-pop: rgba(255, 255, 255, 0.85);
+	--dash-pop-blur: blur(14px);
+	--dash-overlay-blur: blur(8px);
 	/* Opaque on light: the light scrim behind it is dark-tinted, and a
 	 * translucent panel over it came out grey. */
 	--dash-wash: #f5f4fa;
@@ -291,6 +302,34 @@ $color-nums: 1, 2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 85, 90
 	--dash-topbar-badge-bg: #ffffff;
 	--dash-topbar-badge-border: #e0e0e8;
 	--dash-exchange-gradient: #6f6af8;
+}
+
+/* ========== FLAT panel style, for what renders outside the shell ==========
+ *
+ * `theme.ts` puts `alt-flat` on <html> as well as on the shell's `.alt-root`,
+ * because a popover, menu or dialog portalled to <body> has nothing else to
+ * read the reader's choice from — which is why those kept their frosted glass
+ * on Flat however many times the tokens were fixed inside the shell.
+ *
+ * Inside the shell redesign.scss's bridge wins (a declaration on a descendant
+ * beats an inherited one, whatever the specificity), so this block only ever
+ * paints what renders outside it. It mirrors `.alt-root.alt-flat`: the
+ * colours are dark-only, since the light palette is opaque already and only
+ * has its blur to lose.
+ */
+:root.alt-flat {
+	--dash-pop: var(--dash-modal-bg);
+	--dash-pop-blur: none;
+	--dash-overlay-blur: none;
+}
+:root.dark-theme.alt-flat {
+	--dash-card-opaque: #13131c;
+	--dash-modal-bg: #13131c;
+	--dash-modal-row: #1b1b27;
+	--dash-overlay: rgba(0, 0, 0, 0.6);
+	--dash-wash: #0c0c14;
+	--dash-chip: #1b1b27;
+	--dash-chip-hover: #252533;
 }
 
 /* Hide gradient mesh in light theme */

@@ -11,26 +11,37 @@
  * UI at all. And `getInitialTheme()` returned a hard-coded 'dark', so even on
  * an old-shell page the choice was forgotten on the next load.
  *
- * So: one `mode` the reader picks (System, Light, Dark), one `darkStyle` for
- * which of the two dark palettes to use, and one subscriber that keeps BOTH
- * the `html` class and the redesign's class in step. The old key (`theme`) is
- * kept so an existing choice survives, and `alt-theme` is read once to carry
- * a developer's glass/flat/light pick over.
+ * So: one `mode` the reader picks (System, Light, Dark), one `panelStyle`
+ * (Glass or Flat) that applies to BOTH appearances, and one subscriber that
+ * keeps BOTH the `html` class and the redesign's class in step. The old key
+ * (`theme`) is kept so an existing choice survives, and `alt-theme` is read
+ * once to carry a developer's glass/flat/light pick over.
+ *
+ * The panel style used to be a dark-only setting (`darkStyle`), and Light was
+ * a third palette with no style of its own. It is a style of either
+ * appearance now: the four combinations are glass/flat × light/dark, and
+ * `altThemeFor` names each one.
+ *
+ * Both classes also go on `<html>`, not only on the shell's `.alt-root` div.
+ * A popover or dialog that portals to `<body>` lands OUTSIDE `.alt-root`, so
+ * that is the only place it can read the panel style from — see the
+ * `--dash-pop-*` tokens in colors.scss.
  */
 import { browser } from '$app/environment';
 import { derived, get, writable, type Readable } from 'svelte/store';
 
 /** What the reader picked. */
 export type ThemeMode = 'system' | 'light' | 'dark';
-/** Which dark palette. Glass is the frosted default; flat is opaque. */
-export type DarkStyle = 'glass' | 'flat';
+/** How panels are drawn. Glass is the frosted default; flat is opaque. */
+export type PanelStyle = 'glass' | 'flat';
 /** What `mode` resolves to once the system preference is known. */
 export type Appearance = 'light' | 'dark';
-/** The class the redesigned shell wears. */
-export type AltTheme = 'glass' | 'flat' | 'light';
+/** The class the redesigned shell wears: one per appearance × panel style. */
+export type AltTheme = 'glass' | 'flat' | 'light' | 'light-flat';
 
 const MODE_KEY = 'theme';
-const DARK_STYLE_KEY = 'alt-dark-style';
+/** Still `alt-dark-style`: renaming it would forget everyone's choice. */
+const PANEL_STYLE_KEY = 'alt-dark-style';
 /** The redesign's old standalone key, read once for migration. */
 const LEGACY_ALT_KEY = 'alt-theme';
 
@@ -55,9 +66,9 @@ export function nextThemeMode(mode: ThemeMode): ThemeMode {
 	return order[(i + 1) % order.length];
 }
 
-export const DARK_STYLES: { value: DarkStyle; label: string; hint: string }[] = [
-	{ value: 'glass', label: 'Glass', hint: 'Frosted panels over the mesh' },
-	{ value: 'flat', label: 'Flat', hint: 'Opaque panels, no blur' }
+export const PANEL_STYLES: { value: PanelStyle; label: string; hint: string }[] = [
+	{ value: 'glass', label: 'Glass', hint: 'Frosted, translucent panels over the mesh' },
+	{ value: 'flat', label: 'Flat', hint: 'Opaque panels, no blur — lighter on an older machine' }
 ];
 
 function lsGet(key: string): string | null {
@@ -80,11 +91,11 @@ function lsSet(key: string, value: string) {
 /** `alt-theme` held one value for two questions. Split it. */
 export function migrateLegacyAltTheme(raw: string | null): {
 	mode?: ThemeMode;
-	darkStyle?: DarkStyle;
+	panelStyle?: PanelStyle;
 } {
 	if (raw === 'light') return { mode: 'light' };
-	if (raw === 'flat') return { darkStyle: 'flat' };
-	if (raw === 'glass') return { darkStyle: 'glass' };
+	if (raw === 'flat') return { panelStyle: 'flat' };
+	if (raw === 'glass') return { panelStyle: 'glass' };
 	return {};
 }
 
@@ -97,14 +108,14 @@ function readMode(): ThemeMode {
 	return migrateLegacyAltTheme(lsGet(LEGACY_ALT_KEY)).mode ?? 'dark';
 }
 
-function readDarkStyle(): DarkStyle {
-	const stored = lsGet(DARK_STYLE_KEY);
+function readPanelStyle(): PanelStyle {
+	const stored = lsGet(PANEL_STYLE_KEY);
 	if (stored === 'glass' || stored === 'flat') return stored;
-	return migrateLegacyAltTheme(lsGet(LEGACY_ALT_KEY)).darkStyle ?? 'glass';
+	return migrateLegacyAltTheme(lsGet(LEGACY_ALT_KEY)).panelStyle ?? 'glass';
 }
 
 export const themeMode = writable<ThemeMode>(readMode());
-export const darkStyle = writable<DarkStyle>(readDarkStyle());
+export const panelStyle = writable<PanelStyle>(readPanelStyle());
 
 /**
  * Whether the device asks for dark. A store rather than a one-off read so
@@ -125,9 +136,10 @@ export function resolveAppearance(mode: ThemeMode, prefersDark: boolean): Appear
 	return mode;
 }
 
-/** Pure: which redesign palette an appearance + dark style selects. */
-export function altThemeFor(appearance: Appearance, style: DarkStyle): AltTheme {
-	return appearance === 'light' ? 'light' : style;
+/** Pure: which redesign palette an appearance + panel style selects. */
+export function altThemeFor(appearance: Appearance, style: PanelStyle): AltTheme {
+	if (appearance === 'light') return style === 'flat' ? 'light-flat' : 'light';
+	return style;
 }
 
 /** Light or dark, after System has been resolved. */
@@ -137,13 +149,26 @@ export const appearance: Readable<Appearance> = derived(
 );
 
 /** The redesigned shell's palette. `AltShell` turns this into its class. */
-export const altTheme: Readable<AltTheme> = derived([appearance, darkStyle], ([appear, style]) =>
+export const altTheme: Readable<AltTheme> = derived([appearance, panelStyle], ([appear, style]) =>
 	altThemeFor(appear, style)
 );
 
-/** The class `redesign.scss` keys on. Glass is the unsuffixed default. */
+/**
+ * The class(es) `redesign.scss` keys on. Dark glass is the unsuffixed
+ * default, and light + flat wears both modifiers rather than a class of its
+ * own: `.alt-light` carries the palette, `.alt-flat` takes the blur and the
+ * mesh away, so neither has to repeat the other's values.
+ */
+const ALT_CLASSES: Record<AltTheme, string> = {
+	glass: '',
+	flat: 'alt-flat',
+	light: 'alt-light',
+	'light-flat': 'alt-light alt-flat'
+};
+
 export function altThemeClass(theme: AltTheme): string {
-	return theme === 'glass' ? '' : `alt-${theme}`;
+	// A hand-edited value must still render a shell rather than an empty one.
+	return ALT_CLASSES[theme] ?? '';
 }
 
 /**
@@ -160,12 +185,33 @@ function applyRootClass(appear: Appearance) {
 	root.style.colorScheme = appear;
 }
 
+/**
+ * The same classes the shell's `.alt-root` wears, on `<html>` as well.
+ *
+ * Inside the shell the div's own classes win (a declaration on a descendant
+ * beats an inherited one, whatever the specificity), so this changes nothing
+ * there. It is for everything that renders OUTSIDE it: a popover, menu or
+ * dialog portalled to `<body>` sees only `<html>`, and without this it had no
+ * way to know the reader asked for Flat — which is why those kept their
+ * frosted glass on every theme.
+ */
+function applyAltClass(theme: AltTheme) {
+	if (!browser) return;
+	const names = altThemeClass(theme).split(' ').filter(Boolean);
+	const root = document.documentElement;
+	root.classList.toggle('alt-flat', names.includes('alt-flat'));
+	root.classList.toggle('alt-light', names.includes('alt-light'));
+}
+
 if (browser) {
 	themeMode.subscribe((mode) => {
 		lsSet(MODE_KEY, mode);
 		applyRootClass(resolveAppearance(mode, get(systemPrefersDark)));
 	});
-	darkStyle.subscribe((style) => lsSet(DARK_STYLE_KEY, style));
+	panelStyle.subscribe((style) => lsSet(PANEL_STYLE_KEY, style));
+	// Never unsubscribed on purpose: the page's lights are a module-level
+	// concern, and `altTheme` is derived from stores that live as long.
+	altTheme.subscribe(applyAltClass);
 	systemPrefersDark.subscribe((prefersDark) =>
 		applyRootClass(resolveAppearance(get(themeMode), prefersDark))
 	);

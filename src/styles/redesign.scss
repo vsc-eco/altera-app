@@ -10,8 +10,11 @@
  * reads `--bg`, `--bg-accent` and `--fg-mid` from whatever ancestor sets them,
  * so a `--bg` on the page wrapper would silently repaint every chart.
  *
- * Three themes. Glass is the default and is closest to the current site; Flat
- * drops the translucency and the mesh; Light is the light scheme.
+ * Two appearances (dark, light) x two panel styles (glass, flat). Glass is
+ * the default and is closest to the current site; Flat drops the
+ * translucency, the blur and the mesh. `.alt-light` carries the light
+ * palette and `.alt-flat` takes the glass away, so light + flat wears both
+ * classes and neither block repeats the other.
  */
 
 /**
@@ -44,6 +47,13 @@ html {
 	--alt-acc-soft-hover: rgba(111, 106, 248, 0.25);
 	--alt-acc-tx: #a9a5ff;
 	--alt-modal: #0f1225;
+	/* Floating panels — popovers, menus, the command palette, a dialog's own
+		 card. `--alt-modal` is the opaque surface for the ones that must not let
+		 text through; this pair is for the ones that may be frosted. Flat sets
+		 it to the opaque surface and drops the blur, which is the whole point of
+		 Flat, so NO component may inline either value. */
+	--alt-pop: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.05) 100%);
+	--alt-pop-blur: blur(10px);
 	--alt-overlay: rgba(0, 0, 0, 0.55);
 	--alt-overlay-blur: blur(8px);
 	--alt-green: #4ade80;
@@ -81,12 +91,24 @@ html {
 	--alt-pri: #6f6af8;
 	--alt-pri-shadow: none;
 	--alt-modal: #13131c;
+	--alt-pop: var(--alt-modal);
+	--alt-pop-blur: none;
 	--alt-overlay: rgba(0, 0, 0, 0.6);
+	/* Flat means no blur ANYWHERE, scrim included: a blurred backdrop is the
+		 most expensive thing on the page, and the reason to pick Flat is often
+		 that the machine cannot afford it. */
+	--alt-overlay-blur: none;
 	--alt-dis-bg: #1b1b27;
 	--alt-mesh-opacity: 0;
 	--alt-flip-ring: #0a0a12;
 }
 
+/**
+ * Light. The values here are the ones both panel styles share, PLUS the flat
+ * ones — opaque cards, no blur, no mesh — because that is what Light has
+ * always looked like and it is what `.alt-light.alt-flat` must keep. The
+ * block below re-frosts them for Light + Glass.
+ */
 .alt-root.alt-light {
 	--alt-bg: #f2f1f6;
 	--alt-card: #ffffff;
@@ -107,7 +129,10 @@ html {
 	--alt-acc-soft-hover: rgba(111, 106, 248, 0.18);
 	--alt-acc-tx: #4f48d6;
 	--alt-modal: #ffffff;
+	--alt-pop: var(--alt-modal);
+	--alt-pop-blur: none;
 	--alt-overlay: rgba(15, 14, 26, 0.35);
+	--alt-overlay-blur: none;
 	--alt-green: #15803d;
 	--alt-green-soft: rgba(22, 163, 74, 0.1);
 	--alt-red: #dc2626;
@@ -117,6 +142,41 @@ html {
 	--alt-magi-filter: invert(1);
 	--alt-mesh-opacity: 0;
 	--alt-flip-ring: #ffffff;
+}
+
+/**
+ * Light + Glass.
+ *
+ * `:not(.alt-flat)` rather than a class of its own, so Light + Flat is just
+ * the block above with nothing added. Specificity (0,3,0) beats both
+ * `.alt-root.alt-light` and `.alt-root.alt-flat`, which is what lets the two
+ * modifiers be combined in either order.
+ *
+ * The card border stays the accent tint rather than becoming a white glass
+ * edge: `--dash-card-border` is also every divider inside a white popover,
+ * and white-on-white is nothing.
+ */
+.alt-root.alt-light:not(.alt-flat) {
+	--alt-bg: #edebf7;
+	--alt-card: linear-gradient(135deg, rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.62));
+	--alt-card-border: rgba(111, 106, 248, 0.16);
+	--alt-card-shadow:
+		0 1px 2px rgba(17, 16, 40, 0.04), 0 16px 40px rgba(111, 106, 248, 0.14),
+		inset 0 1px 1px rgba(255, 255, 255, 0.9);
+	--alt-card-blur: blur(14px);
+	--alt-field: rgba(255, 255, 255, 0.55);
+	--alt-field-2: rgba(255, 255, 255, 0.4);
+	--alt-field-border: rgba(111, 106, 248, 0.1);
+	--alt-chip: rgba(255, 255, 255, 0.6);
+	--alt-chip-hover: rgba(255, 255, 255, 0.85);
+	--alt-pop: rgba(255, 255, 255, 0.85);
+	--alt-pop-blur: blur(14px);
+	--alt-overlay-blur: blur(8px);
+	/* The mesh is the same four purple-blue clouds the dark themes use; over a
+		 pale canvas they read as a faint lavender wash, which is what gives the
+		 frosted panels something to frost. */
+	--alt-mesh-opacity: 0.45;
+	--alt-flip-ring: #f3f1fb;
 }
 
 /**
@@ -162,6 +222,11 @@ html {
 	--dash-modal-bg: var(--alt-modal);
 	--dash-modal-row: var(--alt-chip);
 	--dash-overlay: var(--alt-overlay);
+	/* Floating panels and the scrim's blur. Also on `:root` in colors.scss,
+		 for the ones that portal out of the shell. */
+	--dash-pop: var(--alt-pop);
+	--dash-pop-blur: var(--alt-pop-blur);
+	--dash-overlay-blur: var(--alt-overlay-blur);
 	--dash-wash: var(--alt-field);
 	--dash-magi-filter: var(--alt-magi-filter);
 	--dash-chip: var(--alt-chip);

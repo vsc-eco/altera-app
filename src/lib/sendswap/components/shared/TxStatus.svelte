@@ -82,8 +82,8 @@
 		align-items: center;
 		justify-content: center;
 		background-color: var(--dash-overlay);
-		backdrop-filter: blur(5px);
-		-webkit-backdrop-filter: blur(5px);
+		backdrop-filter: var(--dash-overlay-blur);
+		-webkit-backdrop-filter: var(--dash-overlay-blur);
 		pointer-events: auto;
 		z-index: 2147483647;
 		.waiting-card {

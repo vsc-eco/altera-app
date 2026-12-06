@@ -128,7 +128,8 @@
 		width: 100%;
 		height: 100%;
 		background-color: var(--dash-overlay);
-		backdrop-filter: blur(10px);
+		backdrop-filter: var(--dash-overlay-blur);
+		-webkit-backdrop-filter: var(--dash-overlay-blur);
 	}
 	[data-part='positioner'] {
 		border-radius: 27px;

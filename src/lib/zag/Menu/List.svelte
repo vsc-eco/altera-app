@@ -20,8 +20,9 @@
 <style lang="scss">
 	ul {
 		border-radius: 16px;
-		background: linear-gradient(135deg, rgba(255,255,255,0.1) 0%, rgba(255,255,255,0.05) 100%);
-		backdrop-filter: blur(10px);
+		background: var(--dash-pop);
+		backdrop-filter: var(--dash-pop-blur);
+		-webkit-backdrop-filter: var(--dash-pop-blur);
 		border: 1px solid var(--dash-card-border);
 		padding: 0.25rem;
 		box-shadow: var(--dash-card-shadow);

@@ -152,8 +152,9 @@
 	[data-part='content'][data-variant='full'] {
 		max-width: calc(100vw - 2rem);
 		position: relative;
-		background: linear-gradient(135deg, rgba(255,255,255,0.1) 0%, rgba(255,255,255,0.05) 100%);
-		backdrop-filter: blur(10px);
+		background: var(--dash-pop);
+		backdrop-filter: var(--dash-pop-blur);
+		-webkit-backdrop-filter: var(--dash-pop-blur);
 		border: 1px solid var(--dash-card-border);
 		padding: 0.85rem 1rem 1rem;
 		z-index: 2;
@@ -165,8 +166,9 @@
 	[data-part='content'][data-variant='simple'] {
 		max-width: calc(20rem);
 		position: relative;
-		background: linear-gradient(135deg, rgba(255,255,255,0.1) 0%, rgba(255,255,255,0.05) 100%);
-		backdrop-filter: blur(10px);
+		background: var(--dash-pop);
+		backdrop-filter: var(--dash-pop-blur);
+		-webkit-backdrop-filter: var(--dash-pop-blur);
 		border: 1px solid var(--dash-card-border);
 		padding: 0.5rem;
 		z-index: 2;
@@ -178,7 +180,9 @@
 		font-size: 0.8rem;
 	}
 	[data-part='arrow'] {
-		--arrow-background: rgba(255, 255, 255, 0.1);
+		/* The panel's own surface, so the tip is opaque wherever the panel is
+			 (Flat) and frosted where it is not (Glass). */
+		--arrow-background: var(--dash-pop);
 		--arrow-size: 1rem;
 	}
 </style>

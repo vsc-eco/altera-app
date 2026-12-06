@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-	DARK_STYLES,
+	PANEL_STYLES,
 	THEME_MODES,
 	altThemeClass,
 	altThemeFor,
@@ -37,31 +37,44 @@ describe('altThemeFor: which redesign palette an appearance selects', () => {
 	 * — so on every redesigned page the Light/Dark control changed nothing,
 	 * while `alt-theme`, which did control them, had no UI at all.
 	 */
-	it('light means the light palette, whatever the dark style is', () => {
-		for (const style of DARK_STYLES) {
-			expect(altThemeFor('light', style.value)).toBe('light');
-		}
-	});
-
-	it('dark keeps the chosen dark style', () => {
+	it('keeps the chosen panel style in BOTH appearances', () => {
 		expect(altThemeFor('dark', 'glass')).toBe('glass');
 		expect(altThemeFor('dark', 'flat')).toBe('flat');
+		// Light used to discard the style and always answer 'light', so Flat
+		// was a dark-only setting and the light theme had one look.
+		expect(altThemeFor('light', 'glass')).toBe('light');
+		expect(altThemeFor('light', 'flat')).toBe('light-flat');
 	});
 
-	it('names a class for every palette, with glass unsuffixed', () => {
+	it('offers a distinct palette for every appearance x style pair', () => {
+		const seen = new Set(
+			(['light', 'dark'] as const).flatMap((appear) =>
+				PANEL_STYLES.map((style) => altThemeFor(appear, style.value))
+			)
+		);
+		expect(seen.size).toBe(2 * PANEL_STYLES.length);
+	});
+
+	it('names a class for every palette, with dark glass unsuffixed', () => {
 		expect(altThemeClass('glass')).toBe('');
 		expect(altThemeClass('flat')).toBe('alt-flat');
 		expect(altThemeClass('light')).toBe('alt-light');
+		// Both modifiers, so neither CSS block has to repeat the other's values.
+		expect(altThemeClass('light-flat')).toBe('alt-light alt-flat');
 	});
 
 	/** Every combination has to produce a palette that exists in
 	 *  `redesign.scss`, or the shell renders with no tokens set. */
 	it('covers every mode × style pair', () => {
 		for (const mode of THEME_MODES) {
-			for (const style of DARK_STYLES) {
+			for (const style of PANEL_STYLES) {
 				for (const prefersDark of [true, false]) {
 					const theme = altThemeFor(resolveAppearance(mode.value, prefersDark), style.value);
-					expect(['glass', 'flat', 'light']).toContain(theme);
+					expect(['glass', 'flat', 'light', 'light-flat']).toContain(theme);
+					// Every class it names has to be one redesign.scss actually keys on.
+					for (const cls of altThemeClass(theme).split(' ').filter(Boolean)) {
+						expect(['alt-flat', 'alt-light']).toContain(cls);
+					}
 				}
 			}
 		}
@@ -70,14 +83,14 @@ describe('altThemeFor: which redesign palette an appearance selects', () => {
 
 describe('migrateLegacyAltTheme', () => {
 	// `alt-theme` answered two questions with one value. Light is a mode;
-	// glass and flat are styles of the dark one.
+	// glass and flat are panel styles, which either mode can wear.
 	it('reads a stored light as a mode', () => {
 		expect(migrateLegacyAltTheme('light')).toEqual({ mode: 'light' });
 	});
 
-	it('reads glass and flat as dark styles, not modes', () => {
-		expect(migrateLegacyAltTheme('flat')).toEqual({ darkStyle: 'flat' });
-		expect(migrateLegacyAltTheme('glass')).toEqual({ darkStyle: 'glass' });
+	it('reads glass and flat as panel styles, not modes', () => {
+		expect(migrateLegacyAltTheme('flat')).toEqual({ panelStyle: 'flat' });
+		expect(migrateLegacyAltTheme('glass')).toEqual({ panelStyle: 'glass' });
 	});
 
 	it('claims nothing about an absent or unknown value', () => {
@@ -93,7 +106,7 @@ describe('the control offers what the code understands', () => {
 	});
 
 	it('explains every option it offers', () => {
-		for (const item of [...THEME_MODES, ...DARK_STYLES]) {
+		for (const item of [...THEME_MODES, ...PANEL_STYLES]) {
 			expect(item.label).toBeTruthy();
 			expect(item.hint).toBeTruthy();
 		}

@@ -86,7 +86,8 @@
 <style lang="scss">
 	[data-part='backdrop'] {
 		background-color: var(--dash-overlay);
-		backdrop-filter: blur(10px);
+		backdrop-filter: var(--dash-overlay-blur);
+		-webkit-backdrop-filter: var(--dash-overlay-blur);
 		will-change: transform;
 		position: fixed;
 		top: 0;

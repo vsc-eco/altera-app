@@ -182,7 +182,8 @@
 		align-items: center;
 		justify-content: center;
 		background: var(--dash-overlay);
-		backdrop-filter: blur(10px);
+		backdrop-filter: var(--dash-overlay-blur);
+		-webkit-backdrop-filter: var(--dash-overlay-blur);
 		animation: overlayIn 0.2s ease;
 	}
 	@keyframes overlayIn {

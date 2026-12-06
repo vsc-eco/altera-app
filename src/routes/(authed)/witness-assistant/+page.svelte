@@ -13,11 +13,11 @@
 </script>
 
 <svelte:head>
-	<title>Witness Assistant</title>
+	<title>Witness</title>
 </svelte:head>
 
 <PageHeader
-	title="Witness Assistant"
+	title="Witness"
 	spacing="page"
 	subtitle="Review pending contract updates, manage your consensus stake, and vote."
 	hint="A witness runs a VSC node and takes part in consensus. Staking HIVE puts you in
@@ -32,10 +32,10 @@
 	     regardless of auth provider, so it sits outside the Hive gate. -->
 	<ContractUpdatesSection />
 
-	<!-- 2. The two standing views, side by side: what YOU hold in consensus on
-	     the left, what the committee is DOING with it on the right. They are
-	     each about half a screen tall, so stacking them pushed the second one
-	     below the fold for no reason. Below ~820px they stack. -->
+	<!-- 2. The two things a witness ACTS on, side by side: what YOU hold in
+	     consensus on the left, what is waiting for your vote on the right.
+	     They are each about half a screen tall, so stacking them pushed the
+	     second one below the fold for no reason. Below ~820px they stack. -->
 	<div class="cols">
 		<div class="col">
 			{#if canStake}
@@ -52,16 +52,20 @@
 				</Notice>
 			{/if}
 		</div>
-		<div class="col">
-			<CurrentValidators />
-		</div>
+		<!-- Governance is Hive-only for the same reason staking is, so the whole
+		     column goes rather than its contents: an empty grid track would
+		     leave half the row blank beside the notice on the left. -->
+		{#if canStake}
+			<div class="col">
+				<GovernanceProposals />
+			</div>
+		{/if}
 	</div>
 
-	<!-- 3. Governance proposals last: dormant until safety slashing activates,
-	     so this is usually an empty box and must not lead the page. -->
-	{#if canStake}
-		<GovernanceProposals />
-	{/if}
+	<!-- 3. Block production last: the one view here nobody has to act on —
+	     read-only, works on any wallet, and the full width suits its two
+	     rows of validators better than half of one. -->
+	<CurrentValidators />
 </div>
 
 <style lang="scss">

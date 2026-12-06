@@ -33,7 +33,7 @@ export const paths: SidebarPath[] = [
 		icon: Droplets,
 		href: '/pools'
 	},
-	{ name: 'Witness Assistant', icon: Eye, href: '/witness-assistant' },
+	{ name: 'Witness', icon: Eye, href: '/witness-assistant' },
 	{
 		name: 'Magi Tokens / NFTs',
 		icon: Coins,

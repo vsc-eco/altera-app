@@ -81,11 +81,28 @@
 			<div class="tabs">
 				<Segmented items={ASSET_TABS} bind:value={assetTab} ariaLabel="Asset group" />
 			</div>
-			{#if assetTab === 'base'}
-				<AccBalance {did} />
-			{:else}
-				<HeldTokenList {did} />
-			{/if}
+			<!-- One box, sized by Base, with Custom laid over it.
+
+			     Base is a fixed five-row list; Custom is however many tokens
+			     this account happens to hold. Swapping one for the other
+			     resized the card under the reader's cursor — 526px on Base,
+			     350px on Custom — and the row stopped lining up with the
+			     cards beside it. So Base stays in the flow and keeps the box
+			     at its own height whichever tab is showing, and Custom is
+			     laid over that box and scrolls inside it when it is longer.
+			     `visibility: hidden` and not `display: none`: the hidden
+			     panel still has to occupy its space, and visibility already
+			     takes it out of the tab order and the a11y tree. -->
+			<div class="panels">
+				<div class="panel" class:off={assetTab !== 'base'}>
+					<AccBalance {did} />
+				</div>
+				{#if assetTab === 'custom'}
+					<div class="panel over">
+						<HeldTokenList {did} />
+					</div>
+				{/if}
+			</div>
 		{:else}
 			<p class="empty">Connect a wallet to see your balances.</p>
 		{/if}
@@ -209,6 +226,24 @@
 	   its own 4px padding, so this is the only gap it needs. */
 	.tabs {
 		margin-bottom: 10px;
+	}
+	.panels {
+		position: relative;
+		min-width: 0;
+	}
+	.panel.off {
+		visibility: hidden;
+	}
+	/* Out of flow, so a long list cannot push the card past the height Base
+	   set for it — it scrolls within that box instead. */
+	.panel.over {
+		position: absolute;
+		inset: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		/* The only hint that there is more below: the box no longer grows to
+		   show it, and an overlay scrollbar is invisible until it moves. */
+		scrollbar-width: thin;
 	}
 	.empty {
 		color: var(--alt-mut);

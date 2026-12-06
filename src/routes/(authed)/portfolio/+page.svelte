@@ -163,13 +163,21 @@
 		min-width: 0;
 	}
 	/* "In your wallet" and "In pools", one under the other. The wrapper is the
-	   grid item; the cards inside it are not, so they keep their own heights
-	   instead of being stretched to a shared row. */
+	   grid item, so it stretches to the row; the bottom card then takes
+	   whatever is left over, which is what squares the column off against
+	   Assets beside it. "In your wallet" is two fixed rows and has nothing to
+	   do with the slack, so it keeps its own height. */
 	.side {
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
 		min-width: 0;
+		align-self: stretch;
+	}
+	/* `:global` because the cards are separate components: Svelte scopes this
+	   stylesheet to elements written in THIS file, and their roots are not. */
+	.side > :global(:last-child) {
+		flex: 1;
 	}
 	/* Every column of the row. `auto-fit` tracks are explicit tracks, so
 	   `1 / -1` spans however many the viewport turned out to have — one on a

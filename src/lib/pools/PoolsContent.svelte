@@ -21,12 +21,15 @@
 	import PoolDetail from './PoolDetail.svelte';
 	import { getAuth } from '$lib/auth/store';
 	import { openConnect } from '$lib/auth/connectModal';
-	import { isDeprecatedPool } from '../../client';
+	import { isDeprecatedPool, isVscTestnet } from '../../client';
 	import { registrationHint } from './routerRegistry';
 	import PairIcons from './PairIcons.svelte';
 	import { Hint } from '$lib/ui';
 	import { ETH_CHAIN_ID } from '$lib/constants';
 	import { poolNetworkLabel } from './network';
+	/* Read once: `isVscTestnet()` reads the viewer's network choice out of
+		   localStorage, and the table calls the label helper once per row. */
+	const onTestnet = isVscTestnet();
 
 	/** Which slice of the registry this instance shows. The Pools and Custom
 	 *  pools tabs render the same component; only this prop differs, so every
@@ -332,7 +335,7 @@
 										pool.pair
 									)
 								: undefined}
-						{@const network = poolNetworkLabel(pool.pairSymbols, ETH_CHAIN_ID)}
+						{@const network = poolNetworkLabel(pool.pairSymbols, ETH_CHAIN_ID, onTestnet)}
 						<tr class="clickable" onclick={() => (selectedPool = pool)}>
 							<td class="col-pair" data-label="Pair">
 								<div class="pair-cell">
@@ -478,7 +481,7 @@
 				<tbody>
 					{#each rows as row (row.id)}
 						{@const fullPool = pools.find((p) => p.contractId === row.contractId)}
-						{@const network = poolNetworkLabel(row.pairSymbols, ETH_CHAIN_ID)}
+						{@const network = poolNetworkLabel(row.pairSymbols, ETH_CHAIN_ID, onTestnet)}
 						<tr
 							class="clickable"
 							onclick={() => {
@@ -655,7 +658,7 @@
 		font-weight: 500;
 		color: var(--dash-text-primary);
 	}
-	/* The network an ETH/USDC pool's tokens are on, on its own line under the
+	/* The network a pool's tokens are on, on its own line under the
 	   icons and the pair: narrower than the pair row above it, so the Pair
 	   column keeps its width, in a row the price and fee columns already make
 	   taller. */

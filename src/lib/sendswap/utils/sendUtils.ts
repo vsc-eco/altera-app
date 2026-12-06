@@ -43,7 +43,12 @@ import {
 	sizeEvmPayoutSwap
 } from '$lib/magiTransactions/hive/vscOperations/rcSizing';
 import { BTC_MAPPING_CONTRACT_ID, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants';
-import { fetchCustomTokens, customTokenCoin, type CustomToken } from '$lib/tokens/customTokens';
+import {
+	fetchCustomTokens,
+	fetchTransferableTokens,
+	customTokenCoin,
+	type CustomToken
+} from '$lib/tokens/customTokens';
 import { assertBtcRecipientAllowed } from './btcAddressGuard';
 import { getCustomTokenTransferOp } from '$lib/magiTransactions/hive/vscOperations/customTokenTransfer';
 import { magiRecipient, magiSettlementMismatch, sameMagiAccount } from './magiRecipient';
@@ -643,7 +648,14 @@ export async function send(
 	// Custom tokens are discovered, not listed in the static catalog, so fetch
 	// them at most once per send and only when something actually needs them.
 	let customTokensCache: CustomToken[] | null = null;
-	const getCustomTokens = async () => (customTokensCache ??= await fetchCustomTokens());
+	/** Routable tokens — the set a SWAP may use. A swap goes through the DEX
+	 *  router, which aborts on an asset or pool it has no registration for. */
+	const getSwapTokens = async () => (customTokensCache ??= await fetchCustomTokens());
+	let transferTokensCache: CustomToken[] | null = null;
+	/** Every token a TRANSFER may move. Wider: a send is a call on the token's
+	 *  own contract, so it needs no pool and no router registration. */
+	const getTransferTokens = async () =>
+		(transferTokensCache ??= await fetchTransferableTokens());
 
 	// `fromCoin`/`toCoin` are AssetOption (catalog entries with networks list)
 	// — needed downstream for `.networks` lookups. The coin and network
@@ -658,10 +670,14 @@ export async function send(
 	let toCoin = getToOption(details.to!.coin.value);
 	if (!fromCoin || !toCoin) {
 		// Only pay for token discovery when the static catalog actually misses.
+		// The transferable list, not the routable one: a send of a pool-less
+		// token must still resolve its asset, or it is rejected here as "isn't
+		// a swappable asset on this network" before it ever reaches the
+		// transfer branch below.
 		({ from: fromCoin, to: toCoin } = resolveSendAssets(
 			details.from!.coin.value,
 			details.to!.coin.value,
-			await getCustomTokens()
+			await getTransferTokens()
 		));
 	}
 	if (!fromCoin || !toCoin) {
@@ -722,7 +738,7 @@ export async function send(
 			let txOps: Transaction[];
 			let walletSwap: ReturnType<typeof walletSwapFromMagi> = null;
 			if (fromNetwork.value === Network.magi.value && fromCoin.coin.value !== toCoin.coin.value) {
-				const customTokens = await getCustomTokens();
+				const customTokens = await getSwapTokens();
 				walletSwap = walletSwapFromMagi({
 					caller: auth.value.did,
 					fromCoin: fromCoin.coin,
@@ -861,9 +877,17 @@ export async function send(
 		// Custom tokens are swappable wherever they have a pool, so the set is
 		// resolved at broadcast time rather than hardcoded. Discovery is cached
 		// and falls back to [] on failure, which just leaves the native three.
-		const customTokens = await getCustomTokens();
-		const customToken = customTokens.find((t) => t.symbol === fromCoin.coin.value);
-		const swapCoins = [...nativeSwapCoins(), ...customTokens.map((t) => t.symbol)];
+		const swapTokens = await getSwapTokens();
+		// `swapToken` gates the DEX path; `customToken` gates the plain send.
+		// They are deliberately different sets — a token with no pool can be
+		// sent but not swapped — and conflating them meant either that an
+		// unswappable token was routed into a swap the router aborts, or that a
+		// sendable one was refused outright.
+		const swapToken = swapTokens.find((t) => t.symbol === fromCoin.coin.value);
+		const customToken = (await getTransferTokens()).find(
+			(t) => t.symbol === fromCoin.coin.value
+		);
+		const swapCoins = [...nativeSwapCoins(), ...swapTokens.map((t) => t.symbol)];
 		const fromIsNativeHive =
 			fromCoin.coin.value === Coin.hive.value || fromCoin.coin.value === Coin.hbd.value;
 		const fromOnMagi = fromNetwork.value === Network.magi.value;
@@ -936,12 +960,12 @@ export async function send(
 			} else if (isEvmBridgeCoin(fromCoin.coin)) {
 				// ETH/USDC: same as BTC, but on the EVM bridge, naming the asset.
 				extraOps.push(getEvmAssetApproveOp(auth.value.username!, fromCa));
-			} else if (customToken) {
+			} else if (swapToken) {
 				// Same shape as BTC: the router pulls the funds with
 				// `transferFrom`, so it needs an allowance on the token's own
 				// contract. Without this the swap aborts on the pull.
 				extraOps.push(
-					getTokenApproveOp(auth.value.username!, customToken.contractId, fromCa.amount)
+					getTokenApproveOp(auth.value.username!, swapToken.contractId, fromCa.amount)
 				);
 			} else if (needsDeposit) {
 				// Prepend the L1→Magi deposit so the router's HiveDraw
@@ -1208,9 +1232,11 @@ export async function send(
 			// path the op named an asset the ledger does not have, so nothing
 			// moved and the RC was spent anyway.
 			//
-			// `customToken` is resolved from the pool the symbol is bound to
-			// (mainnet has two LASSECASH contracts), and its own `decimals` set
-			// the smallest unit the contract counts in.
+			// `customToken` comes from the transferable list — every
+			// `magi_token` contract, pool or no pool — and its own `decimals`
+			// set the smallest unit the contract counts in. Where a symbol is
+			// claimed by two contracts (mainnet has two LASSECASH), that list
+			// has already picked one; see `fetchTransferableTokens`.
 			const raw = new CoinAmount(amount, customTokenCoin(customToken)).amount;
 			opType = 'transfer';
 			setStatus('Waiting for Hive wallet approval…');

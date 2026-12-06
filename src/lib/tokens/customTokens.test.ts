@@ -36,8 +36,13 @@ vi.mock('../../client', () => ({
 	DEX_ROUTER_CONTRACT_ID: 'vsc1Brvi4YZHLkocYNAFd7Gf1JpsPjzNnv4i45'
 }));
 
-const { fetchCustomTokens, customTokenCoin, customTokenIcon, CUSTOM_TOKEN_ICON } =
-	await import('./customTokens');
+const {
+	fetchCustomTokens,
+	fetchTransferableTokens,
+	customTokenCoin,
+	customTokenIcon,
+	CUSTOM_TOKEN_ICON
+} = await import('./customTokens');
 
 // Live mainnet identifiers, 2026-09-09.
 const LASSE_POOL = 'vsc1BrBFAwZ3Mr8L4ijRqT9RPEPvhK9FWDaYSr';
@@ -104,8 +109,7 @@ function mockState(poolState: Record<string, string>, routerState: Record<string
 	queryOnceMock.mockImplementation((_store: unknown, opts: any) =>
 		Promise.resolve({
 			data: {
-				getStateByKeys:
-					opts?.variables?.contractId === ROUTER ? routerState : poolState
+				getStateByKeys: opts?.variables?.contractId === ROUTER ? routerState : poolState
 			}
 		})
 	);
@@ -204,7 +208,10 @@ describe('fetchCustomTokens', () => {
 	});
 
 	it('skips a pool bound to a different router', async () => {
-		mockState({ ...LASSE_BINDING, rtr: 'vsc1BsupersededRouterXXXXXXXXXXXXXXXXX' }, ROUTER_REGISTERED);
+		mockState(
+			{ ...LASSE_BINDING, rtr: 'vsc1BsupersededRouterXXXXXXXXXXXXXXXXX' },
+			ROUTER_REGISTERED
+		);
 		expect(await fetchCustomTokens()).toEqual([]);
 	});
 
@@ -242,7 +249,9 @@ describe('customTokenCoin', () => {
 
 describe('customTokenIcon', () => {
 	it('uses the known logo for a token we have artwork for', () => {
-		expect(customTokenIcon('lassecash')).toBe('https://lassecash.com/logo/lassecash-circle-512.png');
+		expect(customTokenIcon('lassecash')).toBe(
+			'https://lassecash.com/logo/lassecash-circle-512.png'
+		);
 	});
 
 	it('uses artwork shipped with the app (STARPRO)', () => {
@@ -267,5 +276,83 @@ describe('customTokenIcon', () => {
 	it('puts the logo on the coin the swap and liquidity forms render', async () => {
 		const [token] = await fetchCustomTokens();
 		expect(customTokenCoin(token).icon).toBe('https://lassecash.com/logo/lassecash-circle-512.png');
+	});
+});
+
+/**
+ * The transfer set.
+ *
+ * A send is a `transfer` call on the token's own contract: it never reaches
+ * the DEX router, so a pool and a router registration are irrelevant to it.
+ * Gating the send picker on `fetchCustomTokens` hid holdings the wallet was
+ * showing the user (3SP on mainnet has no pool), with nothing saying why.
+ */
+describe('fetchTransferableTokens', () => {
+	it('includes tokens with no pool at all', async () => {
+		const tokens = await fetchTransferableTokens();
+		expect(tokens.map((t) => t.symbol).sort()).toEqual(['diy', 'lassecash']);
+	});
+
+	it('marks a pool-less token transfer-only, so no swap path picks it up', async () => {
+		const diy = (await fetchTransferableTokens()).find((t) => t.symbol === 'diy')!;
+		expect(diy.poolContractId).toBe('');
+		expect(diy.routerRegistered).toBe(false);
+		expect(diy.decimals).toBe(0);
+		expect(diy.name).toBe('DIY token');
+	});
+
+	it('keeps the pool binding for a token that has one', async () => {
+		const lasse = (await fetchTransferableTokens()).find((t) => t.symbol === 'lassecash')!;
+		expect(lasse.contractId).toBe(LASSE_BOUND);
+		expect(lasse.poolContractId).toBe(LASSE_POOL);
+		expect(lasse.routerRegistered).toBe(true);
+	});
+
+	it('still offers a token whose pool the router cannot route', async () => {
+		// The swap list is empty here (mainnet's real 2026-09-09 state), but a
+		// transfer does not go through the router, so it must still be sendable.
+		mockState(LASSE_BINDING, {});
+		expect(await fetchCustomTokens()).toEqual([]);
+		const tokens = await fetchTransferableTokens();
+		expect(tokens.map((t) => t.symbol).sort()).toEqual(['diy', 'lassecash']);
+	});
+
+	it('excludes a paused token — every transfer on it aborts', async () => {
+		// `fetchTokenRegistry` caches for the lifetime of the module, so this
+		// needs a fresh one to see a different overview. The cache is the
+		// intended behaviour (the registry is read on nearly every render); a
+		// contract paused mid-session is caught by the call aborting on chain.
+		vi.resetModules();
+		hasuraQueryMock.mockResolvedValue({
+			magi_token_overview: OVERVIEW.map((r) => (r.symbol === 'DIY' ? { ...r, paused: true } : r))
+		});
+		const fresh = await import('./customTokens');
+		const tokens = await fresh.fetchTransferableTokens();
+		expect(tokens.some((t) => t.symbol === 'diy')).toBe(false);
+		// The pool-backed one is unaffected.
+		expect(tokens.some((t) => t.symbol === 'lassecash')).toBe(true);
+	});
+
+	it('prefers the pool-bound contract when a symbol is claimed twice', async () => {
+		const lasse = (await fetchTransferableTokens()).filter((t) => t.symbol === 'lassecash');
+		expect(lasse).toHaveLength(1);
+		expect(lasse[0].contractId).toBe(LASSE_BOUND);
+	});
+
+	it('prefers a HELD contract over the pool-bound one for the same symbol', async () => {
+		// The reader's balance is in the decoy contract. Showing them the
+		// pool-bound entry would report 0 and make their holding unreachable.
+		const lasse = (await fetchTransferableTokens(new Set([LASSE_DECOY]))).filter(
+			(t) => t.symbol === 'lassecash'
+		);
+		expect(lasse).toHaveLength(1);
+		expect(lasse[0].contractId).toBe(LASSE_DECOY);
+		// Resolved from the registry, so it carries no pool — transfer only.
+		expect(lasse[0].routerRegistered).toBe(false);
+	});
+
+	it('offers each symbol exactly once', async () => {
+		const symbols = (await fetchTransferableTokens()).map((t) => t.symbol);
+		expect(new Set(symbols).size).toBe(symbols.length);
 	});
 });

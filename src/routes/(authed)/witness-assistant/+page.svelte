@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { getAuth } from '$lib/auth/store';
 	import StakeUnstakeTabsModal from './StakeUnstakeTabsModal.svelte';
+	import WitnessControl from './WitnessControl.svelte';
 	import ContractUpdatesSection from '$lib/witness/contractUpdates/ContractUpdatesSection.svelte';
 	import GovernanceProposals from './GovernanceProposals.svelte';
 	import CurrentValidators from './CurrentValidators.svelte';
@@ -39,6 +40,11 @@
 	<div class="cols">
 		<div class="col">
 			{#if canStake}
+				<!-- Above the stake form, because it gates it: the chain refuses
+				     to unstake a consensus bond while the witness is still
+				     electable, so "disable the witness" is step one of the job
+				     the form below is for. -->
+				<WitnessControl />
 				<StakeUnstakeTabsModal />
 			{:else}
 				<Notice
@@ -86,7 +92,12 @@
 	}
 	/* Grid items default to `min-width: auto`, so one long unbreakable string
 	   (a block number, an @account) would otherwise widen the whole column. */
+	/* Two cards in the left column now (witness status, then stake/unstake),
+	   so it needs the same gap the page grid uses between its own rows. */
 	.col {
+		display: grid;
+		gap: 1rem;
+		align-content: start;
 		min-width: 0;
 	}
 </style>

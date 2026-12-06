@@ -10,6 +10,8 @@
 -->
 <script lang="ts">
 	import AccBalance from '$lib/AccBalance.svelte';
+	import HeldTokenList from '$lib/tokens/HeldTokenList.svelte';
+	import Segmented from '$lib/ui/Segmented.svelte';
 	import AssetBalanceChart from '$lib/cards/Balance/AssetBalanceChart.svelte';
 	import PopOut from '$lib/redesign/PopOut.svelte';
 	import ConnectedWalletCard from '$lib/redesign/ConnectedWalletCard.svelte';
@@ -21,6 +23,24 @@
 
 	const auth = $derived(getAuth()());
 	const did = $derived(auth.value?.did);
+
+	/**
+	 * Which group of assets the Assets card is showing.
+	 *
+	 * The two are different kinds of thing, not two halves of one list: "Base"
+	 * is the fixed set of ledger assets every account has a slot for, read from
+	 * the VSC node; "Custom" is whatever `magi_token` contracts this account
+	 * happens to hold, discovered from the indexer. Running them together put a
+	 * reader's five permanent balances in the same column as an open-ended list
+	 * of tokens anyone can mint, and pushed the base ones off screen for a
+	 * wallet holding a few dozen.
+	 */
+	type AssetTab = 'base' | 'custom';
+	let assetTab = $state<AssetTab>('base');
+	const ASSET_TABS = [
+		{ value: 'base', label: 'Base' },
+		{ value: 'custom', label: 'Custom' }
+	];
 
 	const ACTION_ICON = {
 		transfer: Send,
@@ -58,7 +78,14 @@
 			</div>
 		</div>
 		{#if did}
-			<AccBalance {did} />
+			<div class="tabs">
+				<Segmented items={ASSET_TABS} bind:value={assetTab} ariaLabel="Asset group" />
+			</div>
+			{#if assetTab === 'base'}
+				<AccBalance {did} />
+			{:else}
+				<HeldTokenList {did} />
+			{/if}
 		{:else}
 			<p class="empty">Connect a wallet to see your balances.</p>
 		{/if}
@@ -177,6 +204,11 @@
 		background: var(--alt-chip-hover);
 		border-color: var(--alt-card-border);
 		color: var(--alt-tx);
+	}
+	/* Between the card title row and the list. The segmented control carries
+	   its own 4px padding, so this is the only gap it needs. */
+	.tabs {
+		margin-bottom: 10px;
 	}
 	.empty {
 		color: var(--alt-mut);

@@ -33,11 +33,12 @@
 		type Contact
 	} from '$lib/sendswap/contacts/contacts';
 	import ContactSearchBox from '$lib/sendswap/contacts/ContactSearchBox.svelte';
-	import { fetchCustomTokens, customTokenCoin, type CustomToken } from '$lib/tokens/customTokens';
 	import {
-		customTokenBalances,
-		refreshCustomTokenBalances
-	} from '$lib/tokens/customTokenBalances';
+		fetchTransferableTokens,
+		customTokenCoin,
+		type CustomToken
+	} from '$lib/tokens/customTokens';
+	import { heldTokens, refreshHeldTokens } from '$lib/tokens/heldTokens';
 	import { CoinAmount } from '$lib/currency/CoinAmount';
 	import { type AssetObject } from '../components/info/SendSnippets.svelte';
 	import AssetInfo from '../components/info/AssetInfo.svelte';
@@ -417,7 +418,9 @@
 		// native asset with no balance is.
 		for (const token of customTokens) {
 			const coin = customTokenCoin(token);
-			const raw = $customTokenBalances.bal[token.symbol] ?? 0;
+			// Keyed by CONTRACT: two contracts can share a symbol, and only the
+			// contract id says which one this entry's balance belongs to.
+			const raw = heldRaw.get(token.contractId) ?? 0;
 			if (raw > 0) {
 				result.push({ coin, coinOpt: { coin, networks: [Network.magi] } });
 			}
@@ -484,8 +487,18 @@
 	 * native assets the VSC node reports, while token balances are per-contract
 	 * rows in the indexer — hence the separate store, refreshed for whoever is
 	 * signed in. Magi only: a custom token has no mainnet form.
+	 *
+	 * The list is `fetchTransferableTokens`, NOT `fetchCustomTokens`: a send is
+	 * a call on the token's own contract and never reaches the DEX, so a pool
+	 * and a router registration are beside the point. Reading the swap-gated
+	 * list here left tokens like 3SP out of the picker even though the wallet
+	 * showed the balance.
 	 */
 	let customTokens = $state.raw<CustomToken[]>([]);
+
+	/** Raw holdings by CONTRACT id. Symbols are not unique, so a symbol-keyed
+	 *  map cannot say which contract a balance is in. */
+	const heldRaw = $derived(new Map($heldTokens.tokens.map((t) => [t.contractId, t.raw])));
 
 	$effect(() => {
 		const did = auth.value?.did;
@@ -493,11 +506,19 @@
 			customTokens = [];
 			return;
 		}
+		refreshHeldTokens(did);
+		return () => {};
+	});
+
+	/* Discovery depends on what is held (it breaks a symbol tie in favour of
+	   the contract the reader's balance is actually in), so it re-runs when the
+	   holdings land rather than racing them. */
+	$effect(() => {
+		const ids = new Set($heldTokens.tokens.map((t) => t.contractId));
 		let live = true;
-		fetchCustomTokens().then((tokens) => {
+		fetchTransferableTokens(ids).then((tokens) => {
 			if (live) customTokens = tokens;
 		});
-		refreshCustomTokenBalances(did);
 		return () => {
 			live = false;
 		};
@@ -505,8 +526,9 @@
 
 	/** Raw smallest units of a custom token, or null when `coin` is not one. */
 	function customRawBalance(coinValue: string): number | null {
-		if (!customTokens.some((t) => t.symbol === coinValue)) return null;
-		return $customTokenBalances.bal[coinValue] ?? 0;
+		const token = customTokens.find((t) => t.symbol === coinValue);
+		if (!token) return null;
+		return heldRaw.get(token.contractId) ?? 0;
 	}
 
 	/** The balance behind each chip, for the sub-line. */

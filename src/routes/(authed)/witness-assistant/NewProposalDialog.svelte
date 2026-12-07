@@ -161,12 +161,18 @@
 					</Notice>
 
 					<label>
-						<span>Candidate account</span>
+						<span>
+							Candidate account
+							<Hint size={14}>
+								The account that will OPERATE the seat and stand for election — the one running the
+								node, e.g. <code>tibfox.vsc</code>.
+							</Hint>
+						</span>
 						<input
 							type="text"
 							spellcheck="false"
 							autocomplete="off"
-							placeholder="e.g. jef-001.magi"
+							placeholder="e.g. tibfox.vsc"
 							bind:value={candidate}
 						/>
 						{#if candidate.trim() && !accountOk}
@@ -181,19 +187,21 @@
 						<span>
 							Beneficial owner reference (ubo_id)
 							<Hint size={14}>
-								Your off-chain vetting reference for the person or company behind the candidate —
-								not the proposal id, and not something to generate per candidate. The chain enforces
-								that it is present and UNIQUE across seats, which is what makes "one operator, one
-								seat" structural: reuse the same reference for the same owner and a second seat is
-								refused. It cannot verify that the reference is true — that is what your vetting
-								before this vote is for.
+								Who is BEHIND the operator — not the proposal id, and not something to generate per
+								candidate. A seat run by <code>tibfox.vsc</code> on behalf of tibfox takes
+								<code>tibfox</code>, the owner's main account: the strongest identity the other
+								seats can actually check, and one they can reconstruct without a side channel — the
+								API never returns this value. The chain enforces that it is present and UNIQUE
+								across seats, which is what makes "one operator, one seat" structural: reuse the
+								same reference for the same owner and the second seat is refused. It cannot verify
+								that the reference is TRUE — that is what your vetting before this vote is for.
 							</Hint>
 						</span>
 						<input
 							type="text"
 							spellcheck="false"
 							autocomplete="off"
-							placeholder="e.g. ubo-2026-0007"
+							placeholder="e.g. tibfox"
 							bind:value={uboId}
 						/>
 						{#if uboId.trim() && !uboOk}
@@ -253,22 +261,34 @@
 </Dialog>
 
 <style>
-	/* The dialog positioner is `width: max-content`, so the width lives here. */
+	/* The dialog positioner is `width: max-content`, so the width lives here —
+	   and it has to be a DEFINITE length. `min(32rem, 100%)` resolved to 32rem
+	   for layout but still contributed the unwrapped max-content width of the
+	   prose to the positioner, which came out ~950px around a 512px column. */
 	.body {
 		box-sizing: border-box;
-		width: min(32rem, 100%);
+		width: 32rem;
+		max-width: 100%;
 		display: flex;
 		flex-direction: column;
 		gap: 0.9rem;
 	}
 	.lead {
 		margin: -0.5rem 0 0;
+		line-height: 1.4;
 		font-size: 0.8rem;
 		color: var(--dash-text-secondary);
 	}
+	/* `base.scss` styles every `label` as a max-content, centred, indented row
+	   (a caption beside its control). This one is a column that owns the full
+	   width of the dialog, so all four of those are overridden — `width` is
+	   the one that matters: max-content sized each field to its caption. */
 	label {
 		display: flex;
 		flex-direction: column;
+		align-items: stretch;
+		width: auto;
+		margin: 0;
 		gap: 0.35rem;
 	}
 	label > span {
@@ -283,6 +303,7 @@
 	}
 	input {
 		box-sizing: border-box;
+		width: 100%;
 		padding: 0.5rem 0.65rem;
 		font: inherit;
 		font-size: 0.9rem;

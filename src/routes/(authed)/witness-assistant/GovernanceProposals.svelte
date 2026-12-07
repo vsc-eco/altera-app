@@ -30,6 +30,7 @@
 	import { Coin } from '$lib/sendswap/utils/sendOptions';
 	import { getHiveExplorerTxUrl } from '$lib/constants';
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
+	import NewProposalDialog from './NewProposalDialog.svelte';
 
 	type Proposal = FindGovernanceProposals$result['findGovernanceProposals'][number];
 
@@ -253,6 +254,11 @@
 				Review each open proposal and cast your approval vote. A vote is final once broadcast.
 			</p>
 		</div>
+		<!-- Opening a round is the same op as voting on one (the first
+		     `vsc.admit_vote` IS the proposal), so it belongs on this card
+		     rather than in a panel of its own. Gated by the card's own
+		     election query so there is a single source of truth. -->
+		<NewProposalDialog canOpen={canVote} onOpened={fetchProposals} />
 	</header>
 
 	{#if !canVote}
@@ -446,6 +452,11 @@
 
 <style lang="scss">
 	.head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 1rem;
+		flex-wrap: wrap;
 		margin-bottom: 1.25rem;
 	}
 	h3 {

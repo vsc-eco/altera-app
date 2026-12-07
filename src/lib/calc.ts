@@ -1472,6 +1472,72 @@ export function maxHbdForPoolDeposit(
 	return Math.max(0, hbdLedgerMilli - Math.max(0, minRc - freeRc));
 }
 
+/**
+ * What a swap of HBD already on the Magi ledger costs, as a floor for its
+ * `rc_limit`.
+ *
+ * An HBD input is always one hop (`hiveSwapRcLimit`: a pair is two-hop only
+ * when NEITHER side is HBD, since HBD is the hop asset), and a one-hop swap
+ * measured at most 896 rc_used on mainnet 11-21. Rounded up, and deliberately
+ * well under `SWAP_ONE_HOP_RC_LIMIT`: every milli between the floor and the
+ * cap is a milli of HBD the swap cannot reach (see `maxHbdForSwap`), so the
+ * floor buys the gas and the cap keeps the headroom.
+ */
+export const SWAP_HBD_MIN_RC = 900;
+
+/**
+ * The `rc_limit` for a swap whose input is HBD already on the Magi ledger.
+ *
+ * Same reservation as a pool deposit (`addLiquidityRcLimit`): the input rides
+ * in on a `transfer.allow` intent, and before that pull the node reserves
+ * `rc_limit − freeRcRemaining` of the caller's HBD against RC. A FIXED limit
+ * therefore makes a swap near the top of the balance fail `insufficient
+ * balance` with the HBD plainly in the ledger — which is what the Hive-keyed
+ * route did, at `SWAP_ONE_HOP_RC_LIMIT`, for every destination that is not a
+ * BTC or Ethereum payout (those were already sized, by `btcPayoutSwapRcLimit`
+ * and `sizeEvmPayoutSwap`).
+ *
+ * `cap` is the limit the route would have declared, kept as the ceiling so a
+ * swap with RC headroom declares exactly what it always did: this can only
+ * ever lower a limit that was about to fail.
+ */
+export function hbdSwapRcLimit(
+	available: number,
+	hbdLedgerMilli: number,
+	hbdPulledFromMagi: number,
+	cap: number,
+	minRc: number = SWAP_HBD_MIN_RC
+): RcSizing {
+	const ceiling = hbdPullRcCeiling(available, hbdLedgerMilli, hbdPulledFromMagi);
+	const limit = Math.min(ceiling, Math.floor(available), cap, MAX_RC_LIMIT);
+	if (limit < minRc) {
+		return {
+			ok: false,
+			reason: 'insufficient-rc',
+			needed: minRc,
+			available: Math.max(0, limit)
+		};
+	}
+	return { ok: true, rcLimit: limit };
+}
+
+/**
+ * The most HBD a swap can take from the Magi ledger, in milli-HBD.
+ *
+ * `maxHbdForPoolDeposit` for the swap's floor: the whole balance while the
+ * free RC allowance covers `minRc`, and short by the part of it the allowance
+ * cannot back once it is frozen. It agrees with `hbdSwapRcLimit` by
+ * construction — an input of exactly this much sizes to exactly `minRc` — so
+ * the Max button offers the largest amount that will actually go through.
+ */
+export function maxHbdForSwap(
+	available: number,
+	hbdLedgerMilli: number,
+	minRc: number = SWAP_HBD_MIN_RC
+): number {
+	return maxHbdForPoolDeposit(available, hbdLedgerMilli, minRc);
+}
+
 /** RC → the HBD deposit that would cover it, rounded up to the cent. */
 export function rcShortfallToHbd(needed: number, available: number): number {
 	return Math.ceil(Math.max(0, needed - available) / 10) / 100;

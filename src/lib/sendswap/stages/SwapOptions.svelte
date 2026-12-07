@@ -51,6 +51,7 @@
 		magiSettlementMismatch
 	} from '$lib/sendswap/utils/magiRecipient';
 	import { btcSendFeeReserve, maxSendableSats } from '$lib/stores/btcSpendable';
+	import { maxHbdForSwap } from '$lib/magiTransactions/hive/vscOperations/rcSizing';
 	import type { AccountBalance } from '$lib/stores/currentBalance';
 	import { EVM_BRIDGE_ENABLED, numberFormatLanguage } from '$lib/constants';
 	import { getHiveAssetName, getHbdAssetName, vscNetworkId } from '$lib/../client';
@@ -1344,8 +1345,35 @@
 		txState.from?.coin.value === Coin.btc.value &&
 			txState.from?.network.value === Network.btcMainnet.value
 	);
+	/**
+	 * HBD drawn from the Magi balance cannot be swapped to the last milli.
+	 *
+	 * The input rides in on a `transfer.allow` intent, and before that pull the
+	 * node reserves the call's `rc_limit` minus the unfrozen part of the free RC
+	 * allowance out of the caller's HBD. So while the allowance is spent, the
+	 * top of the balance is unreachable: Max used to offer the whole of it and
+	 * the swap came back `insufficient balance` with the HBD plainly on screen
+	 * — the same failure a pool deposit had, which `maxHbdForPoolDeposit` fixed
+	 * on that card.
+	 *
+	 * HBD on HIVE is not this case: it is deposited in the same transaction and
+	 * the Hive balance is what caps it.
+	 */
+	const drawsHbdFromMagi = $derived(
+		txState.from?.coin.value === Coin.hbd.value &&
+			txState.from?.network.value !== Network.hiveMainnet.value
+	);
 	const maxSendable = $derived.by(() => {
-		if (!maxAmount || !paysBitcoinFee) return maxAmount;
+		if (!maxAmount) return maxAmount;
+		if (drawsHbdFromMagi) {
+			const bal = $accountBalance.bal;
+			// No RC reading yet: offer the balance, as before. The send path sizes
+			// the call again against fresh numbers and refuses with a figure.
+			if (!bal || bal.resource_credits == null) return maxAmount;
+			const cap = maxHbdForSwap(Number(bal.resource_credits), Number(bal.hbd ?? 0));
+			return new CoinAmount(Math.max(0, Math.min(maxAmount.amount, cap)), maxAmount.coin, true);
+		}
+		if (!paysBitcoinFee) return maxAmount;
 		const sats = maxSendableSats(maxAmount.amount, $btcSendFeeReserve);
 		return sats > 0 ? new CoinAmount(sats, maxAmount.coin, true) : undefined;
 	});

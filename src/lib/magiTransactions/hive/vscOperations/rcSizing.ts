@@ -37,7 +37,10 @@ export {
 	freeRcRemaining,
 	hbdPullRcCeiling,
 	addLiquidityRcLimit,
-	maxHbdForPoolDeposit
+	maxHbdForPoolDeposit,
+	SWAP_HBD_MIN_RC,
+	hbdSwapRcLimit,
+	maxHbdForSwap
 } from '$lib/calc';
 export type { ActiveConsensus, InsufficientRc, RcSizing } from '$lib/calc';
 
@@ -47,6 +50,8 @@ import {
 	btcPayoutSwapMinRc,
 	sizeRcLimit,
 	btcPayoutSwapRcLimit,
+	SWAP_HBD_MIN_RC,
+	hbdSwapRcLimit,
 	type ActiveConsensus,
 	type InsufficientRc,
 	type RcSizing
@@ -220,6 +225,43 @@ export function poolDepositHbdCapMessage(maxHbdMilli: number, minRc: number): st
 	return (
 		`Not enough HBD left to pay for this deposit: you can add at most ${max} HBD ` +
 		`right now. Magi holds back ${held} HBD of your balance to pay the deposit's ` +
+		`RC, because your free RC allowance is currently used up — it frees up again ` +
+		`as recent activity ages out, or right away if you deposit more HBD to Magi.`
+	);
+}
+
+/**
+ * `hbdSwapRcLimit` on the account's fresh RC and HBD, for a swap whose input
+ * is HBD already on the Magi ledger.
+ *
+ * `cap` is the limit the route would have declared on its own
+ * (`hiveSwapRcLimit` with no sizing), kept as the ceiling. A node that cannot
+ * answer returns `undefined` rather than a refusal: the swap then goes with
+ * the route's own limit, exactly as it did before this sizing existed, instead
+ * of being blocked by a reading we could not take.
+ */
+export async function sizeHbdSwap(
+	did: string,
+	hbdPulledFromMagi: number,
+	cap: number
+): Promise<RcSizing | undefined> {
+	const rc = await fetchRcAndHbd(did);
+	if (!rc) return undefined;
+	return hbdSwapRcLimit(rc.available, rc.hbdMilli, hbdPulledFromMagi, cap);
+}
+
+/**
+ * What to tell a user whose swap asks for more HBD than the node will leave
+ * spendable. The pool deposit's message, for the swap: not a funding problem
+ * and not a pool problem, so quote the cap in HBD — what the user typed — and
+ * say why the top of the balance is out of reach.
+ */
+export function swapHbdCapMessage(maxHbdMilli: number, minRc: number = SWAP_HBD_MIN_RC): string {
+	const max = (maxHbdMilli / 1000).toFixed(3);
+	const held = (minRc / 1000).toFixed(3);
+	return (
+		`Not enough HBD left to pay for this swap: you can swap at most ${max} HBD ` +
+		`right now. Magi holds back ${held} HBD of your balance to pay the swap's ` +
 		`RC, because your free RC allowance is currently used up — it frees up again ` +
 		`as recent activity ages out, or right away if you deposit more HBD to Magi.`
 	);

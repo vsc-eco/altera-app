@@ -35,7 +35,8 @@ import {
 	getHiveSwapOp,
 	hivePaidSwapRcNeeded,
 	hivePaidSwapRcShortfall,
-	hiveSwapRcLimit
+	hiveSwapRcLimit,
+	SWAP_ONE_HOP_RC_LIMIT
 } from './swap';
 
 async function rcLimitOf(destinationChain?: string, payoutRcLimit?: number) {
@@ -293,5 +294,29 @@ describe('hivePaidSwapRcNeeded: measured, not capped', () => {
 				10_000
 			);
 		}
+	});
+});
+
+describe('hiveSwapRcLimit with a sized HBD limit', () => {
+	it('takes the sized limit when it is below the route cap', () => {
+		expect(hiveSwapRcLimit(Coin.hbd, Coin.hive, undefined, undefined, false, 950)).toBe(950);
+	});
+
+	it('keeps the route cap when the sized limit is above it', () => {
+		// Sizing only ever LOWERS a limit: a swap with RC headroom declares
+		// exactly what it always did.
+		expect(hiveSwapRcLimit(Coin.hbd, Coin.hive, undefined, undefined, false, 99_000)).toBe(
+			SWAP_ONE_HOP_RC_LIMIT
+		);
+	});
+
+	it('is unchanged when no sized limit is passed', () => {
+		expect(hiveSwapRcLimit(Coin.hbd, Coin.hive)).toBe(SWAP_ONE_HOP_RC_LIMIT);
+	});
+
+	it('leaves a BTC payout to its own sizing', () => {
+		// payoutRcLimit wins for BTC/ETH: those were already sized against the
+		// pull, by btcPayoutSwapRcLimit.
+		expect(hiveSwapRcLimit(Coin.hbd, Coin.btc, 'BTC', 12_000, false, 950)).toBe(12_000);
 	});
 });

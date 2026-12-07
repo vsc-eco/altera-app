@@ -29,7 +29,11 @@ import {
 	hbdPullRcCeiling,
 	maxHbdForPoolDeposit,
 	poolDepositHbdCapMessage,
-	APPROVE_RC_LIMIT
+	APPROVE_RC_LIMIT,
+	SWAP_HBD_MIN_RC,
+	hbdSwapRcLimit,
+	maxHbdForSwap,
+	swapHbdCapMessage
 } from './rcSizing';
 import { FREE_RC_ALLOWANCE } from '$lib/calc';
 
@@ -461,5 +465,96 @@ describe('poolDepositHbdCapMessage', () => {
 				'RC, because your free RC allowance is currently used up — it frees up again ' +
 				'as recent activity ages out, or right away if you deposit more HBD to Magi.'
 		);
+	});
+});
+
+describe('hbdSwapRcLimit', () => {
+	/** SWAP_ONE_HOP_RC_LIMIT. Inlined: importing swap.ts here would pull in the
+	 *  houdini client. swap.test.ts asserts the real constant. */
+	const CAP = 1_400;
+
+	it('declares the route cap when the swap leaves room for it', () => {
+		// Half the balance: the reservation has the other half to come out of.
+		const sizing = hbdSwapRcLimit(TIBFOX_RC, TIBFOX_HBD, 8_000, CAP);
+		expect(sizing).toEqual({ ok: true, rcLimit: CAP });
+	});
+
+	it('lowers the limit for a swap near the top of the balance', () => {
+		// The bug: a fixed CAP reserved CAP − freeRc of the HBD, so a pull this
+		// close to the balance was short and the node said "insufficient
+		// balance". tibfox's allowance is fully frozen (RC below the ledger), so
+		// 17.000 of 17.931 HBD leaves 931 RC — under the cap, over the floor.
+		const sizing = hbdSwapRcLimit(TIBFOX_RC, TIBFOX_HBD, 17_000, CAP);
+		expect(sizing).toEqual({ ok: true, rcLimit: 931 });
+		// Exactly what the pull leaves: balance − pulled + free RC.
+		expect(sizing.ok && sizing.rcLimit).toBe(
+			hbdPullRcCeiling(TIBFOX_RC, TIBFOX_HBD, 17_000)
+		);
+	});
+
+	it('refuses the whole balance, because no limit is small enough', () => {
+		// Not a regression: with the allowance frozen the reservation comes
+		// entirely out of the balance, so swapping the last milli is impossible
+		// however the limit is chosen. The Max button caps at maxHbdForSwap for
+		// exactly this reason, and the refusal quotes that figure.
+		const sizing = hbdSwapRcLimit(TIBFOX_RC, TIBFOX_HBD, TIBFOX_HBD, CAP);
+		expect(sizing).toEqual({
+			ok: false,
+			reason: 'insufficient-rc',
+			needed: SWAP_HBD_MIN_RC,
+			available: 0
+		});
+	});
+
+	it('agrees with maxHbdForSwap at the cap, to the milli', () => {
+		const max = maxHbdForSwap(TIBFOX_RC, TIBFOX_HBD);
+		expect(hbdSwapRcLimit(TIBFOX_RC, TIBFOX_HBD, max, CAP)).toEqual({
+			ok: true,
+			rcLimit: SWAP_HBD_MIN_RC
+		});
+		// One milli more than the Max button offers cannot be paid for.
+		expect(hbdSwapRcLimit(TIBFOX_RC, TIBFOX_HBD, max + 1, CAP).ok).toBe(false);
+	});
+
+	it('refuses below the floor rather than send a call that runs out of gas', () => {
+		expect(hbdSwapRcLimit(TIBFOX_RC, TIBFOX_HBD, TIBFOX_HBD - 100, CAP)).toEqual({
+			ok: false,
+			reason: 'insufficient-rc',
+			needed: SWAP_HBD_MIN_RC,
+			available: 100 + freeRcRemaining(TIBFOX_RC, TIBFOX_HBD)
+		});
+	});
+
+	it('never declares more RC than the account has', () => {
+		// A funded ledger but RC frozen down to 1,000: the cap is unaffordable.
+		const sizing = hbdSwapRcLimit(1_000, TIBFOX_HBD, 1, CAP);
+		expect(sizing).toEqual({ ok: true, rcLimit: 1_000 });
+	});
+});
+
+describe('maxHbdForSwap', () => {
+	it('offers the whole balance while the free allowance covers the floor', () => {
+		// Fresh account: RC is the balance plus the untouched allowance.
+		const available = TIBFOX_HBD + FREE_RC_ALLOWANCE;
+		expect(maxHbdForSwap(available, TIBFOX_HBD)).toBe(TIBFOX_HBD);
+	});
+
+	it('holds back only the part of the floor the allowance cannot back', () => {
+		// Allowance fully frozen (RC === the ledger), so the floor comes out of
+		// the balance: 17.931 − 0.900 HBD.
+		expect(maxHbdForSwap(TIBFOX_HBD, TIBFOX_HBD)).toBe(TIBFOX_HBD - SWAP_HBD_MIN_RC);
+	});
+
+	it('is never negative on a balance smaller than the floor', () => {
+		expect(maxHbdForSwap(100, 100)).toBe(0);
+	});
+});
+
+describe('swapHbdCapMessage', () => {
+	it('quotes the cap and the held-back amount in HBD, not RC', () => {
+		const msg = swapHbdCapMessage(17_031);
+		expect(msg).toContain('at most 17.031 HBD');
+		expect(msg).toContain('holds back 0.900 HBD');
+		expect(msg).not.toContain('RC,  ');
 	});
 });

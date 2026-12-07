@@ -30,6 +30,7 @@ import {
 	getHiveSwapOp,
 	hasQuoteMinimum,
 	hivePaidSwapRcShortfall,
+	hiveSwapRcLimit,
 	SWAP_NEEDS_QUOTE_MESSAGE
 } from '$lib/magiTransactions/hive/vscOperations/swap';
 import {
@@ -40,7 +41,10 @@ import {
 	MAX_RC_LIMIT,
 	rcShortfallMessage,
 	sizeBtcPayoutSwap,
-	sizeEvmPayoutSwap
+	sizeEvmPayoutSwap,
+	sizeHbdSwap,
+	swapHbdCapMessage,
+	maxHbdForSwap
 } from '$lib/magiTransactions/hive/vscOperations/rcSizing';
 import { BTC_MAPPING_CONTRACT_ID, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants';
 import {
@@ -1039,6 +1043,8 @@ export async function send(
 			// fixed 10,000 every such swap failed with ("cost limit exceeded"):
 			// give it the RC the account has, or say why it cannot pay.
 			let payoutRcLimit: number | undefined;
+			/** Set for an HBD input drawn from the Magi balance (see below). */
+			let hbdRcLimit: number | undefined;
 			let payoutGasLimit: number | null = null;
 			if (destinationChain === 'BTC') {
 				setStatus('Estimating network resources…');
@@ -1102,6 +1108,42 @@ export async function send(
 					setStatus(msg, true);
 					return new Error(msg);
 				}
+			} else if (fromCoin.coin.value === Coin.hbd.value) {
+				// HBD drawn from the Magi balance, settling on Magi or Hive: the
+				// last route whose `rc_limit` was a fixed constant. The input rides
+				// in on a `transfer.allow` intent, and before that pull the node
+				// reserves `rc_limit` minus the unfrozen free RC allowance out of
+				// the caller's HBD — so the route's cap made a swap near the top of
+				// the balance fail `insufficient balance` with the HBD plainly in
+				// the ledger, the same failure a pool deposit had (mainnet tx
+				// e8f8b33b). The BTC and Ethereum payouts above were already sized;
+				// this is their sibling.
+				setStatus('Estimating network resources…');
+				const cap = hiveSwapRcLimit(
+					fromCoin.coin,
+					toCoin.coin,
+					destinationChain,
+					undefined,
+					needsDeposit
+				);
+				const sizing = await sizeHbdSwap(auth.value.did, fromCa.amount, cap);
+				// `undefined` is the node declining to answer, not a refusal: go
+				// with the route's own limit rather than block a swap that may be
+				// perfectly affordable.
+				if (sizing && !sizing.ok) {
+					const rc = get(accountBalance).bal;
+					const maxHbd = maxHbdForSwap(Number(rc.resource_credits ?? 0), Number(rc.hbd ?? 0));
+					// Quote the cap in HBD when there IS an amount that would go
+					// through; fall back to the RC wording when even the floor is
+					// unaffordable, since then no smaller swap helps either.
+					const msg =
+						maxHbd > 0 && maxHbd < fromCa.amount
+							? swapHbdCapMessage(maxHbd)
+							: rcShortfallMessage(sizing, 'swap');
+					setStatus(msg, true);
+					return new Error(msg);
+				}
+				if (sizing?.ok) hbdRcLimit = sizing.rcLimit;
 			}
 			sendOp = await getHiveSwapOp(
 				auth.value.username!,
@@ -1117,7 +1159,8 @@ export async function send(
 				// that fails goes back there. One paid from the Magi balance may
 				// come back to the Magi balance.
 				needsDeposit,
-				payoutGasLimit
+				payoutGasLimit,
+				hbdRcLimit
 			);
 			opType = 'swap';
 		} else if (

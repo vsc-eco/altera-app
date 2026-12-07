@@ -221,7 +221,20 @@ export function hiveSwapRcLimit(
 	assetOut: Coin,
 	destinationChain?: string,
 	payoutRcLimit?: number,
-	returnToHive?: boolean
+	returnToHive?: boolean,
+	/**
+	 * The limit sized against an HBD input already on the Magi ledger
+	 * (`hbdSwapRcLimit`), applied as a CEILING over the route's own.
+	 *
+	 * The route constants are caps chosen for gas, and the node reserves
+	 * `rc_limit` minus the free RC allowance out of the caller's HBD before it
+	 * honours the input's `transfer.allow` intent — so on an account whose
+	 * allowance is spent, a cap the swap cannot afford fails `insufficient
+	 * balance` with the HBD plainly in the ledger. Left out (a HIVE input, a
+	 * mapped input, or a node that could not say), the route's own limit
+	 * stands, exactly as before.
+	 */
+	hbdRcLimit?: number
 ): number {
 	if ((destinationChain === 'BTC' || destinationChain === 'ETH') && payoutRcLimit != null) {
 		return payoutRcLimit;
@@ -254,6 +267,9 @@ export function hiveSwapRcLimit(
 			? SWAP_TWO_HOP_RC_LIMIT
 			: SWAP_ONE_HOP_RC_LIMIT;
 	if (returnToHive && assetIn.value === Coin.hive.value) rcLimit += HIVE_RETURN_EXTRA_RC;
+	// Never above what the HBD input leaves payable. A sized limit only ever
+	// lowers the route's cap, so a swap with RC headroom is unchanged.
+	if (hbdRcLimit != null) rcLimit = Math.min(rcLimit, hbdRcLimit);
 	return rcLimit;
 }
 
@@ -403,7 +419,10 @@ export async function getHiveSwapOp(
 	 *  HIVE), never staying in the Magi balance. */
 	returnToHive?: boolean,
 	/** An ETH payout's gas limit sized for its recipient (ethPayoutGasLimit). */
-	payoutGasLimit?: number | null
+	payoutGasLimit?: number | null,
+	/** For an HBD input drawn from the Magi balance: size it with
+	 *  `hbdSwapRcLimit` (rcSizing.ts re-exports it). See `hiveSwapRcLimit`. */
+	hbdRcLimit?: number
 ): Promise<CustomJsonOperation> {
 	if (!hasQuoteMinimum(minAmountOut)) throw new Error(SWAP_NEEDS_QUOTE_MESSAGE);
 	const caller = `hive:${username}`;
@@ -431,7 +450,14 @@ export async function getHiveSwapOp(
 	// once the free RC is spent (measured: 2,000 left 20.193 of 22.193 HBD
 	// swappable, 3,000 only 19.193), so the limit stays low where HBD goes in:
 	// an HBD input is always one hop (1,400, below the 2,000 it had).
-	const rcLimit = hiveSwapRcLimit(assetIn, assetOut, destinationChain, payoutRcLimit, returnToHive);
+	const rcLimit = hiveSwapRcLimit(
+		assetIn,
+		assetOut,
+		destinationChain,
+		payoutRcLimit,
+		returnToHive,
+		hbdRcLimit
+	);
 	const payload: Record<string, string | number> = {
 		type: 'swap',
 		version: '1.0.0',

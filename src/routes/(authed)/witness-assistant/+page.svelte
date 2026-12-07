@@ -3,6 +3,7 @@
 	import StakeUnstakeTabsModal from './StakeUnstakeTabsModal.svelte';
 	import ContractUpdatesSection from '$lib/witness/contractUpdates/ContractUpdatesSection.svelte';
 	import GovernanceProposals from './GovernanceProposals.svelte';
+	import AdmitSeatPropose from './AdmitSeatPropose.svelte';
 	import CurrentValidators from './CurrentValidators.svelte';
 	import { Notice, PageHeader } from '$lib/ui';
 
@@ -57,6 +58,7 @@
 		     leave half the row blank beside the notice on the left. -->
 		{#if canStake}
 			<div class="col">
+				<AdmitSeatPropose />
 				<GovernanceProposals />
 			</div>
 		{/if}

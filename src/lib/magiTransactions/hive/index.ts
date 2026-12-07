@@ -15,7 +15,19 @@ import { getAddLiquidityOp, getRemoveLiquidityOp } from './vscOperations/liquidi
 import { getBtcApproveOp, getEvmAssetApproveOp, getTokenApproveOp } from './vscOperations/swap';
 import { isEvmBridgeCoin } from '../evmBridge';
 import { fetchPoolTokens } from '$lib/tokens/customTokens';
-import { getReserveVoteOp, getSlashRestoreVoteOp } from './vscOperations/governance';
+import {
+	getAdmitSeatVoteOp,
+	getReserveVoteOp,
+	getSlashRestoreVoteOp
+} from './vscOperations/governance';
+import {
+	admitSeatProposalId,
+	canonicalUboId,
+	isPlausibleHiveAccount,
+	isPlausibleUboId,
+	normalizeAccount
+} from '$lib/witness/admitSeat';
+import { vscNetworkId } from '../../../client';
 import type { PoolRow } from '$lib/pools/poolsData';
 
 export const consensusTx = async (
@@ -231,6 +243,64 @@ export const slashRestoreVoteTx = async (
 			errorCode: 0
 		};
 	const op = getSlashRestoreVoteOp(voter, slashTxId, slashedAccount);
+	return executeTx(aioha, [op]);
+};
+
+/**
+ * Vote to admit a vetted candidate into the POA seat registry by signing and
+ * broadcasting a single `vsc.admit_vote` custom_json op (Active key).
+ *
+ * The FIRST vote for a (candidate, ubo_id) pair opens the round; later votes
+ * add to it. Pass `expectProposalId` when voting on a round that already
+ * exists: the id is a hash of the pair, and the node's API does not expose the
+ * ubo_id of an open round, so a mistyped ubo_id would quietly open a SECOND
+ * round for the same candidate instead of adding a vote. We recompute the id
+ * and refuse rather than broadcast a vote that cannot count.
+ *
+ * Every payload rule the node applies is checked here first (poa_admission.go):
+ * the candidate must be a syntactically valid Hive account and the ubo_id
+ * printable non-space ASCII, 1-128 chars — a payload that fails either is
+ * DROPPED SILENTLY on chain, costing RC and looking like a successful vote.
+ */
+export const admitSeatVoteTx = async (
+	voter: string,
+	candidate: string,
+	uboId: string,
+	aioha: Aioha,
+	expectProposalId?: string
+): Promise<OperationResult> => {
+	const account = normalizeAccount(candidate);
+	const ubo = canonicalUboId(uboId);
+	if (!account || !ubo)
+		return {
+			success: false,
+			error: 'Error: both a candidate account and a UBO id are required.',
+			errorCode: 0
+		};
+	if (!isPlausibleHiveAccount(account))
+		return {
+			success: false,
+			error: `Error: "${account}" is not a valid Hive account name, so the node would drop this vote.`,
+			errorCode: 0
+		};
+	if (!isPlausibleUboId(ubo))
+		return {
+			success: false,
+			error:
+				'Error: the UBO id must be 1-128 printable ASCII characters with no spaces, or the node drops this vote.',
+			errorCode: 0
+		};
+	if (expectProposalId) {
+		const derived = await admitSeatProposalId(account, ubo);
+		if (derived !== expectProposalId)
+			return {
+				success: false,
+				error:
+					'Error: that UBO id does not match this proposal. Voting with it would open a second, separate round for the same candidate instead of adding your vote. Check the exact value the round was opened with.',
+				errorCode: 0
+			};
+	}
+	const op = getAdmitSeatVoteOp(voter, account, ubo, vscNetworkId);
 	return executeTx(aioha, [op]);
 };
 

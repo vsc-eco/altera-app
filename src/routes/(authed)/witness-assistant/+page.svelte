@@ -33,18 +33,27 @@
 	     regardless of auth provider, so it sits outside the Hive gate. -->
 	<ContractUpdatesSection />
 
-	<!-- 2. The two things a witness ACTS on, side by side: what YOU hold in
-	     consensus on the left, what is waiting for your vote on the right.
-	     They are each about half a screen tall, so stacking them pushed the
-	     second one below the fold for no reason. Below ~820px they stack. -->
+	<!-- 2. Governance full width, directly under the updates: both are votes
+	     with a clock on them, so the two things a witness owes the network
+	     sit together at the top. The card carries wide content — a proposal
+	     row is a type, a vote count, an account, a block and an id on one
+	     line, and an admission also takes a beneficial-owner reference — so
+	     half a row forced it to wrap. Opening a new proposal lives in the
+	     dialog on its header, since on chain the first vote IS the proposal.
+	     Hive-only for the same reason as the stake column. -->
+	{#if canStake}
+		<GovernanceProposals />
+	{/if}
+
+	<!-- 3. Your own consensus position, side by side: the stake form on the
+	     left and the witness on/off switch beside it. They belong together —
+	     the chain refuses to unstake a consensus bond while the witness is
+	     still electable, so disabling the witness is step one of the job the
+	     stake form is for, and keeping the two in one eyeline makes that
+	     order visible. Below ~820px they stack. -->
 	<div class="cols">
 		<div class="col">
 			{#if canStake}
-				<!-- Above the stake form, because it gates it: the chain refuses
-				     to unstake a consensus bond while the witness is still
-				     electable, so "disable the witness" is step one of the job
-				     the form below is for. -->
-				<WitnessControl />
 				<StakeUnstakeTabsModal />
 			{:else}
 				<Notice
@@ -58,17 +67,17 @@
 				</Notice>
 			{/if}
 		</div>
-		<!-- Governance is Hive-only for the same reason staking is, so the whole
-		     column goes rather than its contents: an empty grid track would
-		     leave half the row blank beside the notice on the left. -->
+		<!-- Hive-only like staking, so the whole column goes rather than its
+		     contents: an empty grid track would leave half the row blank
+		     beside the notice on the left. -->
 		{#if canStake}
 			<div class="col">
-				<GovernanceProposals />
+				<WitnessControl />
 			</div>
 		{/if}
 	</div>
 
-	<!-- 3. Block production last: the one view here nobody has to act on —
+	<!-- 4. Block production last: the one view here nobody has to act on —
 	     read-only, works on any wallet, and the full width suits its two
 	     rows of validators better than half of one. -->
 	<CurrentValidators />
@@ -92,8 +101,9 @@
 	}
 	/* Grid items default to `min-width: auto`, so one long unbreakable string
 	   (a block number, an @account) would otherwise widen the whole column. */
-	/* Two cards in the left column now (witness status, then stake/unstake),
-	   so it needs the same gap the page grid uses between its own rows. */
+	/* One card per column today, but the gap stays: it is what keeps a column
+	   consistent with the page grid's own row rhythm if a second card lands in
+	   one of them again. */
 	.col {
 		display: grid;
 		gap: 1rem;

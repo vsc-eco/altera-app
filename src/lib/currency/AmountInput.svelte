@@ -16,6 +16,7 @@
 		coinOpts,
 		expressIn,
 		maxAmount,
+		balanceAmount,
 		minAmount,
 		onAmountChange,
 		styleType = 'normal',
@@ -31,6 +32,11 @@
 		coinOpts: CoinOnNetwork[];
 		expressIn?: Coin;
 		maxAmount?: CoinAmount<Coin>;
+		/** What the "Balance:" line shows, when that is not the same as the most
+		 *  the user may enter — a pool deposit caps Max below the balance to
+		 *  leave HBD for the call's RC, and the balance itself is unchanged.
+		 *  Defaults to `maxAmount`, so every other caller is unaffected. */
+		balanceAmount?: CoinAmount<Coin>;
 		minAmount?: CoinAmount<Coin>;
 		onAmountChange?: (amount: CoinAmount<Coin>) => void;
 		styleType?: 'normal' | 'big' | 'simple';
@@ -282,14 +288,17 @@
 				? getHbdAssetName()
 				: selected.coin.unit
 	);
+	/** The amount the "Balance:" line reports, which is the cap unless the
+	 *  caller distinguishes them. */
+	const shownBalance = $derived(balanceAmount ?? maxAmount);
 	// Balance string with display unit (e.g. TESTS/TBD) for hive/hbd
 	const balanceDisplay = $derived(
-		maxAmount && selected.coin.value === maxAmount.coin.value
+		shownBalance && selected.coin.value === shownBalance.coin.value
 			? (() => {
-					const n = Math.abs(maxAmount.amount) / 10 ** maxAmount.coin.decimalPlaces;
+					const n = Math.abs(shownBalance.amount) / 10 ** shownBalance.coin.decimalPlaces;
 					const formatter = new Intl.NumberFormat(undefined, {
 						useGrouping: true,
-						minimumFractionDigits: maxAmount.coin.decimalPlaces
+						minimumFractionDigits: shownBalance.coin.decimalPlaces
 					});
 					return `${formatter.format(n)} ${displayUnit}`;
 				})()
@@ -313,11 +322,11 @@
 	<div class="normal-wrapper">
 		<label for={id}>
 			<span>
-				{#if maxAmount !== undefined && selected.coin.value === maxAmount.coin.value}
+				{#if shownBalance !== undefined && selected.coin.value === shownBalance.coin.value}
 					<span style="white-space: nowrap;">
 						Balance:
 						<span class="balance-amount">
-							{balanceDisplay || maxAmount!.toPrettyString()}
+							{balanceDisplay || shownBalance!.toPrettyString()}
 						</span>
 					</span>
 				{/if}

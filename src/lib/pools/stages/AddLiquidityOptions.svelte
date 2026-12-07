@@ -149,6 +149,12 @@
 	);
 	/** True while the RC reservation puts part of the HBD balance out of reach. */
 	const hbdCapped = $derived(hbdDepositCap < $accountBalance.bal.hbd);
+	/** The real HBD balance, for the "Balance:" line. Max is capped below it,
+	 *  but the balance itself has not changed and must not read as if it had. */
+	const hbdBalanceAmount = $derived(new CoinAmount($accountBalance.bal.hbd, Coin.hbd, true));
+	/** The cap note belongs to whichever side holds HBD. */
+	const hbdIsSlot0 = $derived(isBtcHbdPool || coin0.value === Coin.hbd.value);
+	const hbdIsSlot1 = $derived(!isBtcHbdPool && coin1.value === Coin.hbd.value);
 
 	function getMaxForCoin(c: Coin): CoinAmount<Coin> | undefined {
 		if (c.value === Coin.btc.value) return new CoinAmount($accountBalance.bal.btc, Coin.btc, true);
@@ -317,6 +323,7 @@
 					bind:coinAmount={amount0Ca}
 					coinOpts={[{ coin: isBtcHbdPool ? Coin.hbd : coin0, network: Network.magi }]}
 					maxAmount={maxAmount0}
+					balanceAmount={hbdIsSlot0 ? hbdBalanceAmount : undefined}
 					styleType="normal"
 					hideUnit
 					hideNetwork
@@ -324,12 +331,6 @@
 				<!-- {#if exceed0}
 					<span class="error-text">Amount exceeds available balance</span>
 				{/if} -->
-				{#if hbdCapped && (isBtcHbdPool ? true : coin0.value === Coin.hbd.value)}
-					<span class="rc-cap-note">
-						Max {(hbdDepositCap / 1000).toFixed(3)} HBD — Magi holds back
-						{(depositMinRc / 1000).toFixed(3)} HBD of your balance to pay this deposit's RC.
-					</span>
-				{/if}
 			</div>
 
 			{#if isBtcHbdPool}
@@ -362,6 +363,7 @@
 						bind:coinAmount={amount1Ca}
 						coinOpts={[{ coin: coin1, network: Network.magi }]}
 						maxAmount={maxAmount1}
+						balanceAmount={hbdIsSlot1 ? hbdBalanceAmount : undefined}
 						styleType="normal"
 						hideUnit
 						hideNetwork
@@ -369,12 +371,17 @@
 					<!-- {#if exceed1}
 						<span class="error-text">Amount exceeds available balance</span>
 					{/if} -->
-					{#if hbdCapped && coin1.value === Coin.hbd.value}
-						<span class="rc-cap-note">
-							Max {(hbdDepositCap / 1000).toFixed(3)} HBD — Magi holds back
-							{(depositMinRc / 1000).toFixed(3)} HBD of your balance to pay this deposit's RC.
-						</span>
-					{/if}
+				</div>
+			{/if}
+
+			{#if hbdCapped}
+				<!-- A div, not a p/span: Dialog styles `[data-part='content'] p`
+					and `... span` at a higher specificity than a single class, so
+					a muted colour on either element loses to the dialog's primary
+					text colour. -->
+				<div class="rc-cap-note">
+					Max {(hbdDepositCap / 1000).toFixed(3)} HBD — {(depositMinRc / 1000).toFixed(3)} HBD
+					is held back to pay this deposit's RC.
 				</div>
 			{/if}
 
@@ -437,10 +444,10 @@
 		font-family: 'Nunito Sans', sans-serif;
 	}
 	.rc-cap-note {
-		display: block;
-		margin-top: 0.25rem;
+		margin: -0.25rem 0 0;
+		padding: 0 0.25rem;
 		font-size: var(--text-xs);
-		line-height: 1.3;
+		line-height: 1.35;
 		color: var(--dash-text-muted);
 		font-family: 'Nunito Sans', sans-serif;
 	}

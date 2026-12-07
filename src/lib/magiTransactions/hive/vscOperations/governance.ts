@@ -56,3 +56,45 @@ export function getSlashRestoreVoteOp(
 		}
 	];
 }
+
+/**
+ * Build a `vsc.admit_vote` custom_json op — a SEATED operator's vote to admit a
+ * vetted candidate into the POA seat registry.
+ *
+ * There is no separate "create" op: every vote for the same
+ * (candidate, ubo_id) pair derives the same proposal id, so the FIRST such op
+ * opens the round (and starts its ~3-day window) while later ones add votes.
+ * Approval needs ceil(2/3) of the seats.
+ *
+ * `ubo_id` is the off-chain vetting reference for the candidate's ultimate
+ * beneficial owner. The chain enforces that it is present and UNIQUE across
+ * seats — one operator, one seat — but it cannot and does not verify that the
+ * string is true; that is what the vetting before the vote is for. It is also
+ * part of the proposal id, so two voters passing different strings vote on two
+ * DIFFERENT proposals: pass the exact value the round was opened with (see
+ * $lib/witness/admitSeat, which recomputes the id to prove the match).
+ *
+ * Mirrors go-vsc-node modules/state-processing/poa_admission.go
+ * (handleAdmitVote). Signed with the voter's Active authority.
+ *
+ * @param voter the voting operator's Hive account (must hold a POA seat)
+ * @param candidate the account being admitted
+ * @param uboId the vetted beneficial-owner reference for the candidate
+ * @param netId the VSC network id (`vsc-mainnet` / `vsc-testnet`)
+ */
+export function getAdmitSeatVoteOp(
+	voter: string,
+	candidate: string,
+	uboId: string,
+	netId: string
+): CustomJsonOperation {
+	return [
+		'custom_json',
+		{
+			required_auths: [voter],
+			required_posting_auths: [],
+			id: 'vsc.admit_vote',
+			json: JSON.stringify({ candidate, ubo_id: uboId, net_id: netId })
+		}
+	];
+}

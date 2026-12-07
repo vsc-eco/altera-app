@@ -19,7 +19,9 @@
 	import Card from '$lib/cards/Card.svelte';
 	import PillButton from '$lib/PillButton.svelte';
 	import InfoTooltip from '$lib/components/InfoTooltip.svelte';
-	import { reserveVoteTx, slashRestoreVoteTx } from '$lib/magiTransactions/hive';
+	import { admitSeatVoteTx, reserveVoteTx, slashRestoreVoteTx } from '$lib/magiTransactions/hive';
+	import { ADMIT_SEAT_TYPE, admitVoteExpiryBlock, requiredVotes } from '$lib/witness/admitSeat';
+	import { vscNetworkId } from '../../../client';
 	import { Landmark, Loader2, Check } from '@lucide/svelte';
 	import { CoinAmount } from '$lib/currency/CoinAmount';
 	import { Coin } from '$lib/sendswap/utils/sendOptions';
@@ -40,7 +42,14 @@
 			.trim()
 			.toLowerCase()
 			.replace(/^hive:/, '');
-	const isKnownType = (t: string) => t === 'reserve_payout' || t === 'slash_restore';
+	const isKnownType = (t: string) =>
+		t === 'reserve_payout' || t === 'slash_restore' || t === ADMIT_SEAT_TYPE;
+	const isAdmitSeat = (t: string) => t === ADMIT_SEAT_TYPE;
+
+	// A seat admission carries no amount and needs the ubo_id its round was
+	// opened with, which the API does not return — so the row takes it as input
+	// and admitSeatVoteTx proves it hashes to this proposal id before signing.
+	let uboInput = $state<Record<string, string>>({});
 
 	// Elected witness set for the current consensus election. Only its members
 	// may cast a governance vote — the on-chain reserve_vote op rejects everyone
@@ -62,6 +71,11 @@
 	}
 
 	let isWitness = $derived(!!username && witnessAccounts?.has(normalizeAccount(username)) === true);
+	// ceil(2/3) of the POA SEATS. No seat-registry query exists, so this is
+	// sized from the current committee: identical today (16 of 16), an
+	// under-count for a seat temporarily out of the election. Shown as an
+	// approximation only — it never blocks a vote; the node is the real gate.
+	let approxRequired = $derived(witnessAccounts ? requiredVotes(witnessAccounts.size) : 0);
 	// A reserve_vote is a Hive Active-key custom_json — needs a Hive account
 	// (Aioha provider, not EVM) AND membership in the elected witness set.
 	let canVote = $derived(!!username && !!auth.value?.aioha && isWitness);
@@ -183,8 +197,17 @@
 		// Reserve payouts and slash restorations use DIFFERENT custom_json ops:
 		// reserve_vote is keyed by proposalId; slash_restore is keyed by the
 		// slash's tx id + slashed account (same op proposes and votes).
-		const res =
-			p.type === 'slash_restore'
+		const res = isAdmitSeat(p.type)
+			? await admitSeatVoteTx(
+					username,
+					p.beneficiary,
+					uboInput[p.proposalId] ?? '',
+					auth.value.aioha,
+					// Bind the vote to THIS round: a mistyped ubo_id would open a
+					// second one for the same candidate rather than add a vote.
+					p.proposalId
+				)
+			: p.type === 'slash_restore'
 				? await slashRestoreVoteTx(username, p.slashTxId, p.slashedAccount, auth.value.aioha)
 				: await reserveVoteTx(username, p.proposalId, auth.value.aioha);
 		if (!res.success) {
@@ -205,6 +228,7 @@
 	function typeLabel(type: string): string {
 		if (type === 'reserve_payout') return 'Reserve payout';
 		if (type === 'slash_restore') return 'Slash restoration';
+		if (type === ADMIT_SEAT_TYPE) return 'Seat admission';
 		return type;
 	}
 </script>
@@ -218,7 +242,9 @@
 				<InfoTooltip>
 					Open witness-vote proposals — reserve disbursements and wrongful-slash restorations.
 					Voting signs a custom_json with your witness account's Active key. Only elected witnesses
-					can vote. <a href="https://docs.magiprotocol.com" target="_blank" rel="noopener">Learn more →</a>
+					can vote. <a href="https://docs.magiprotocol.com" target="_blank" rel="noopener"
+						>Learn more →</a
+					>
 				</InfoTooltip>
 			</h3>
 			<p class="lead">
@@ -265,10 +291,18 @@
 					<div class="row-main">
 						<div class="row-head">
 							<span class="kind kind-{p.type}">{typeLabel(p.type)}</span>
-							<strong class="amount"
-								>{new CoinAmount(p.amount, Coin.hive, true).toPrettyString()}</strong
+							{#if !isAdmitSeat(p.type)}
+								<strong class="amount"
+									>{new CoinAmount(p.amount, Coin.hive, true).toPrettyString()}</strong
+								>
+							{/if}
+							<span class="votes"
+								>{p.votes.length} vote{p.votes.length === 1
+									? ''
+									: 's'}{#if isAdmitSeat(p.type) && approxRequired}
+									<span class="of">of ~{approxRequired} needed</span>
+								{/if}</span
 							>
-							<span class="votes">{p.votes.length} vote{p.votes.length === 1 ? '' : 's'}</span>
 						</div>
 						<div class="row-meta">
 							{#if p.type === 'reserve_payout'}
@@ -277,10 +311,37 @@
 							{:else if p.type === 'slash_restore'}
 								<span>restore <code>@{p.slashedAccount}</code></span>
 								{#if p.evidenceKind}<span class="dot">·</span><span>{p.evidenceKind}</span>{/if}
+							{:else if isAdmitSeat(p.type)}
+								<span>admit <code>@{p.beneficiary}</code> to the seat registry</span>
+								<span class="dot">·</span>
+								<span title="A round that expires is not fatal — a later vote starts a fresh one."
+									>round closes at block {admitVoteExpiryBlock(
+										Number(p.creationBlock),
+										vscNetworkId
+									).toLocaleString()}</span
+								>
 							{/if}
 							<span class="dot">·</span>
 							<span title={p.proposalId}>id <code>{shortId(p.proposalId)}</code></span>
 						</div>
+						{#if isAdmitSeat(p.type) && canVote && !voted}
+							<label class="ubo">
+								<span class="ubo-label">UBO id</span>
+								<input
+									type="text"
+									spellcheck="false"
+									autocomplete="off"
+									placeholder="e.g. ubo-2026-0007"
+									value={uboInput[p.proposalId] ?? ''}
+									oninput={(e) => (uboInput[p.proposalId] = e.currentTarget.value)}
+								/>
+								<small class="ubo-help"
+									>The vetting reference this round was opened with. It is part of the proposal id,
+									so it must match exactly — we check that before signing. Ask whoever opened the
+									round.</small
+								>
+							</label>
+						{/if}
 						{#if ui.error}<p class="row-error">{ui.error}</p>{/if}
 						{#if ui.status}<p class="row-status">{ui.status}</p>{/if}
 					</div>
@@ -291,7 +352,10 @@
 							<PillButton
 								styleType="invert"
 								theme="primary"
-								disabled={!canVote || ui.busy || !isKnownType(p.type)}
+								disabled={!canVote ||
+									ui.busy ||
+									!isKnownType(p.type) ||
+									(isAdmitSeat(p.type) && !(uboInput[p.proposalId] ?? '').trim())}
 								onclick={() => vote(p)}
 							>
 								{#if ui.busy}
@@ -446,6 +510,45 @@
 	.kind.kind-reserve_payout {
 		background: rgba(111, 106, 248, 0.22);
 		color: #b0acff;
+	}
+	.kind.kind-admit_seat {
+		background: rgba(80, 200, 160, 0.22);
+		color: #86e6c4;
+	}
+	.of {
+		margin-left: 0.3rem;
+		opacity: 0.8;
+	}
+	.ubo {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.35rem 0.55rem;
+		margin-top: 0.55rem;
+	}
+	.ubo-label {
+		font-size: 0.78rem;
+		color: var(--dash-text-secondary);
+	}
+	.ubo input {
+		flex: 1 1 14rem;
+		min-width: 0;
+		padding: 0.4rem 0.6rem;
+		font: inherit;
+		font-size: 0.85rem;
+		color: var(--dash-text);
+		background: var(--dash-chip-hover);
+		border: 1px solid var(--dash-card-border);
+		border-radius: 6px;
+	}
+	.ubo input:focus-visible {
+		outline: 2px solid var(--dash-accent, #6f6af8);
+		outline-offset: 1px;
+	}
+	.ubo-help {
+		flex: 1 1 100%;
+		font-size: 0.72rem;
+		color: var(--dash-text-secondary);
 	}
 	.kind.kind-slash_restore {
 		background: rgba(230, 150, 60, 0.22);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getReserveVoteOp, getSlashRestoreVoteOp } from './governance';
+import { getAdmitSeatVoteOp, getReserveVoteOp, getSlashRestoreVoteOp } from './governance';
 
 describe('getReserveVoteOp', () => {
 	it('builds the vsc.reserve_vote custom_json with the exact wire shape', () => {
@@ -61,6 +61,49 @@ describe('getSlashRestoreVoteOp', () => {
 				id: 'vsc.reserve_vote',
 				json: JSON.stringify({ id: 'reserve_payout:tx1' })
 			}
+		]);
+	});
+});
+
+describe('getAdmitSeatVoteOp', () => {
+	it('builds the vsc.admit_vote custom_json with the exact wire shape', () => {
+		const op = getAdmitSeatVoteOp('tibfox.vsc', 'jef-001.magi', 'ubo-jef-2026', 'vsc-mainnet');
+		expect(op).toEqual([
+			'custom_json',
+			{
+				required_auths: ['tibfox.vsc'],
+				required_posting_auths: [],
+				id: 'vsc.admit_vote',
+				json: JSON.stringify({
+					candidate: 'jef-001.magi',
+					ubo_id: 'ubo-jef-2026',
+					net_id: 'vsc-mainnet'
+				})
+			}
+		]);
+	});
+
+	it('signs with Active auth only, like the node expects', () => {
+		// handleAdmitVote reads RequiredAuths[0] as the voter: a posting-auth
+		// vote would be attributed to nobody and dropped.
+		expect(getAdmitSeatVoteOp('a.vsc', 'b.vsc', 'u', 'vsc-testnet')).toEqual([
+			'custom_json',
+			{
+				required_auths: ['a.vsc'],
+				required_posting_auths: [],
+				id: 'vsc.admit_vote',
+				json: JSON.stringify({ candidate: 'b.vsc', ubo_id: 'u', net_id: 'vsc-testnet' })
+			}
+		]);
+	});
+
+	it('is a distinct op from the reserve vote (different id and payload shape)', () => {
+		expect(getAdmitSeatVoteOp('a', 'b', 'u', 'vsc-mainnet')).not.toEqual(
+			getReserveVoteOp('a', 'reserve_payout:deadbeef')
+		);
+		expect(getAdmitSeatVoteOp('a', 'b', 'u', 'vsc-mainnet')).toEqual([
+			'custom_json',
+			expect.objectContaining({ id: 'vsc.admit_vote' })
 		]);
 	});
 });

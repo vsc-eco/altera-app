@@ -1344,6 +1344,134 @@ export function btcPayoutSwapRcLimit(
 	return { ok: true, rcLimit: cap };
 }
 
+/**
+ * The free RC an account still has: what `getAccountRC` reports above its
+ * Magi-ledger HBD. RC is that HBD plus a 10,000 allowance minus what is
+ * frozen, so the difference IS the unfrozen part of the allowance — and it
+ * goes negative once more than the whole allowance is frozen, hence the floor.
+ *
+ * Both arguments are in milli-HBD, the units the node reports.
+ */
+export function freeRcRemaining(available: number, hbdLedgerMilli: number): number {
+	return Math.max(0, available - hbdLedgerMilli);
+}
+
+/**
+ * The highest `rc_limit` a call may declare and still leave `hbdPulled`
+ * spendable for its HBD `transfer.allow` intent.
+ *
+ * Before such a pull the node reserves `rc_limit − freeRcRemaining` of the
+ * caller's HBD against RC (go-vsc-node execution-context.go, `PullBalance`),
+ * so the pull fits only while `balance − reserve >= hbdPulled`. Rearranged,
+ * that is the ceiling returned here. Over it the call fails `insufficient
+ * balance` however much HBD the account holds — the reservation starves the
+ * pull, and the node's message says nothing about RC.
+ *
+ * Verified against mainnet `simulateContractCalls` 2026-12-07 on hive:tibfox
+ * (17,931 milli-HBD, 0 free RC): the ceiling was exact to the unit at four
+ * pull sizes — 15,931/15,932 at rc_limit 2,000, 12,931/12,932 at 5,000, and
+ * from the other side rc_limit 500/501 at a 17,431 pull.
+ *
+ * `freeRcSpent` is RC an earlier call in the same transaction consumes out of
+ * the allowance before this one (an approve): the node deducts session
+ * consumption from the free tier, so that much less of it backs this limit.
+ */
+export function hbdPullRcCeiling(
+	available: number,
+	hbdLedgerMilli: number,
+	hbdPulled: number,
+	freeRcSpent = 0
+): number {
+	const freeRc = Math.max(0, freeRcRemaining(available, hbdLedgerMilli) - freeRcSpent);
+	return Math.floor(hbdLedgerMilli - Math.max(0, hbdPulled) + freeRc);
+}
+
+/**
+ * `rc_limit` of an `increaseAllowance` op. Measured on mainnet 2026-12-07:
+ * 157-269 RC across the EVM bridge, the BTC mapping and a custom token
+ * contract. A deposit sent behind one has to subtract it — the approve spends
+ * the free RC allowance first, so that much less of it backs the deposit.
+ */
+export const APPROVE_RC_LIMIT = 1000;
+
+/**
+ * What an add-liquidity deposit costs when both legs are native HIVE/HBD.
+ * Mainnet dry runs 2026-12-07, HBD/HIVE pool: 331 and 334 RC. Set near twice
+ * that: every milli of the floor is a milli of HBD the user cannot deposit
+ * (see `maxHbdForPoolDeposit`), so it buys headroom without costing much.
+ */
+export const ADD_LIQUIDITY_MIN_RC = 600;
+
+/**
+ * The same with a mapped or custom-token leg: the router pulls that side with
+ * `transferFrom` on the mapping or token contract, about 500 RC more. Mainnet
+ * dry runs 2026-12-07: BTC/HBD 852, ETH/HBD 861, 3SP/HBD 958 RC (the approve
+ * sent with them is a separate op, measured at 157-269 of its own 1,000).
+ */
+export const ADD_LIQUIDITY_TOKEN_MIN_RC = 1500;
+
+/**
+ * What a liquidity op declared before any of this sizing existed, kept as the
+ * cap: a deposit with RC headroom declares exactly what it always did, so the
+ * sizing can only ever lower a limit that was about to fail.
+ */
+export const ADD_LIQUIDITY_MAX_RC = 2000;
+
+/**
+ * The `rc_limit` for an add-liquidity deposit whose HBD leg pulls
+ * `hbdPulledFromMagi` milli-HBD under a `transfer.allow` intent.
+ *
+ * Capped at the ceiling that leaves the pull spendable, so a deposit sized to
+ * the balance stops failing `insufficient balance`; below `minRc` the call
+ * would run out of gas and be charged its whole limit, so it is refused here
+ * instead. `minRc` is `ADD_LIQUIDITY_TOKEN_MIN_RC` when either leg is a mapped
+ * or custom token.
+ */
+export function addLiquidityRcLimit(
+	available: number,
+	hbdLedgerMilli: number,
+	hbdPulledFromMagi: number,
+	minRc: number = ADD_LIQUIDITY_MIN_RC,
+	/** `rc_limit` of an approve op sent ahead of the deposit, else 0. */
+	approveRc = 0
+): RcSizing {
+	const ceiling = hbdPullRcCeiling(available, hbdLedgerMilli, hbdPulledFromMagi, approveRc);
+	const affordable = Math.floor(available - approveRc);
+	const limit = Math.min(ceiling, affordable, ADD_LIQUIDITY_MAX_RC, MAX_RC_LIMIT);
+	if (limit < minRc) {
+		return {
+			ok: false,
+			reason: 'insufficient-rc',
+			needed: minRc,
+			available: Math.max(0, limit)
+		};
+	}
+	return { ok: true, rcLimit: limit };
+}
+
+/**
+ * The most HBD a pool deposit can pull, in milli-HBD: the whole balance when
+ * the free RC allowance covers `minRc`, and otherwise short by the part of the
+ * limit the allowance cannot back.
+ *
+ * This is `hbdPullRcCeiling` solved for the pull at `rc_limit = minRc`, so it
+ * agrees with `addLiquidityRcLimit` by construction — a deposit of exactly
+ * this much sizes to a limit of exactly `minRc`.
+ *
+ * It is why "deposit all my HBD" is not always possible: with the allowance
+ * fully frozen the reservation comes entirely out of the balance, and no limit
+ * is small enough to leave all of it spendable.
+ */
+export function maxHbdForPoolDeposit(
+	available: number,
+	hbdLedgerMilli: number,
+	minRc: number = ADD_LIQUIDITY_MIN_RC,
+	approveRc = 0
+): number {
+	const freeRc = Math.max(0, freeRcRemaining(available, hbdLedgerMilli) - approveRc);
+	return Math.max(0, hbdLedgerMilli - Math.max(0, minRc - freeRc));
+}
+
 /** RC → the HBD deposit that would cover it, rounded up to the cent. */
 export function rcShortfallToHbd(needed: number, available: number): number {
 	return Math.ceil(Math.max(0, needed - available) / 10) / 100;

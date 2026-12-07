@@ -29,7 +29,15 @@ export {
 	WRITE_PRICE_CUT_CONSENSUS,
 	btcPayoutSwapMinRc,
 	sizeRcLimit,
-	btcPayoutSwapRcLimit
+	btcPayoutSwapRcLimit,
+	ADD_LIQUIDITY_MIN_RC,
+	ADD_LIQUIDITY_TOKEN_MIN_RC,
+	ADD_LIQUIDITY_MAX_RC,
+	APPROVE_RC_LIMIT,
+	freeRcRemaining,
+	hbdPullRcCeiling,
+	addLiquidityRcLimit,
+	maxHbdForPoolDeposit
 } from '$lib/calc';
 export type { ActiveConsensus, InsufficientRc, RcSizing } from '$lib/calc';
 
@@ -175,6 +183,46 @@ export async function fetchAccountRc(did: string): Promise<number | undefined> {
 	} catch {
 		return undefined;
 	}
+}
+
+/**
+ * The account's spendable RC and its Magi-ledger HBD, from the one query that
+ * already returns both. Sizing an HBD-intent call needs the pair: RC alone
+ * cannot say how much of the allowance is still free (`freeRcRemaining`).
+ */
+export async function fetchRcAndHbd(
+	did: string
+): Promise<{ available: number; hbdMilli: number } | undefined> {
+	try {
+		const res = await queryOnce(new GetAccountBalanceStore(), {
+			variables: { account: did },
+			policy: 'NetworkOnly'
+		});
+		const amount = res.data?.getAccountRC?.amount;
+		const hbd = res.data?.getAccountBalance?.hbd;
+		if (amount == null) return undefined;
+		return { available: Number(amount), hbdMilli: Number(hbd ?? 0) };
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * What to tell a user whose pool deposit asks for more HBD than the node will
+ * leave spendable. Not a funding problem and not a pool problem: the node
+ * reserves the call's `rc_limit` out of HBD, less whatever of the free RC
+ * allowance is unfrozen, so the top of the balance is unreachable while the
+ * allowance is spent. Quote the cap in HBD, since that is what the user typed.
+ */
+export function poolDepositHbdCapMessage(maxHbdMilli: number, minRc: number): string {
+	const max = (maxHbdMilli / 1000).toFixed(3);
+	const held = (minRc / 1000).toFixed(3);
+	return (
+		`Not enough HBD left to pay for this deposit: you can add at most ${max} HBD ` +
+		`right now. Magi holds back ${held} HBD of your balance to pay the deposit's ` +
+		`RC, because your free RC allowance is currently used up — it frees up again ` +
+		`as recent activity ages out, or right away if you deposit more HBD to Magi.`
+	);
 }
 
 /** The node's error code when a call runs out of its `rc_limit`. */

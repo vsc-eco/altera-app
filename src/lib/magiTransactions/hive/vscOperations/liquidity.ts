@@ -3,6 +3,7 @@ import { Coin } from '$lib/sendswap/utils/sendOptions';
 import { CoinAmount } from '$lib/currency/CoinAmount';
 import { vscNetworkId, DEX_ROUTER_CONTRACT_ID } from '../../../../client';
 import { toChainUnits } from '$lib/currency/chainAmount';
+import { ADD_LIQUIDITY_MAX_RC } from './rcSizing';
 
 /** Native (non-mapped) assets that need a `transfer.allow` intent so the
  *  router can `HiveDraw` them from the user. Mapped assets — BTC and every
@@ -58,7 +59,16 @@ function wrapVscCall(
 export function getAddLiquidityOp(
 	username: string,
 	amount0: CoinAmount<Coin>,
-	amount1: CoinAmount<Coin>
+	amount1: CoinAmount<Coin>,
+	/**
+	 * `addLiquidityRcLimit` of the caller's RC and the HBD this deposit pulls.
+	 * A fixed limit cannot work here: the node reserves `rc_limit` minus the
+	 * free RC allowance out of the caller's HBD before the intent pull, so on
+	 * an account whose allowance is spent a limit this deposit cannot afford
+	 * fails `insufficient balance` with the HBD plainly in the ledger.
+	 * Defaults to the cap, which is what this op always declared.
+	 */
+	rcLimit: number = ADD_LIQUIDITY_MAX_RC
 ): CustomJsonOperation {
 	const caller = `hive:${username}`;
 
@@ -89,7 +99,7 @@ export function getAddLiquidityOp(
 		contract_id: DEX_ROUTER_CONTRACT_ID,
 		action: 'execute',
 		payload: payloadStr,
-		rc_limit: 2000,
+		rc_limit: rcLimit,
 		intents: buildIntents([
 			{ coinValue: a0, rawAmount: amt0Raw },
 			{ coinValue: a1, rawAmount: amt1Raw }
@@ -138,7 +148,9 @@ export function getRemoveLiquidityOp(
 		contract_id: DEX_ROUTER_CONTRACT_ID,
 		action: 'execute',
 		payload: payloadStr,
-		rc_limit: 2000,
+		// No HBD intent on a withdrawal — the pool sends both assets OUT — so
+		// no HBD is reserved against RC here and the cap always applies.
+		rc_limit: ADD_LIQUIDITY_MAX_RC,
 		intents: [] as Array<{ type: string; args: Record<string, string> }>
 	};
 

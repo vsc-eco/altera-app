@@ -15,6 +15,12 @@
 		refreshCustomTokenBalances
 	} from '$lib/tokens/customTokenBalances';
 	import { getAuth } from '$lib/auth/store';
+	import {
+		ADD_LIQUIDITY_MIN_RC,
+		ADD_LIQUIDITY_TOKEN_MIN_RC,
+		APPROVE_RC_LIMIT,
+		maxHbdForPoolDeposit
+	} from '$lib/magiTransactions/hive/vscOperations/rcSizing';
 
 	let { editStage, pools = [] }: { editStage: (complete: boolean) => void; pools: PoolRow[] } =
 		$props();
@@ -116,9 +122,37 @@
 			[coin0.value, coin1.value].includes(Coin.hbd.value)
 	);
 
+	// --- How much HBD this deposit may actually pull ---
+	// Before an HBD `transfer.allow` intent the node reserves the call's
+	// `rc_limit`, less whatever of the free RC allowance is still unfrozen,
+	// out of the caller's HBD. So the top of an HBD balance is NOT depositable
+	// once that allowance is spent, and a Max button offering the whole
+	// balance builds a deposit that fails "insufficient balance" on chain —
+	// an error naming neither RC nor the limit. Cap Max at what fits instead.
+	const mappedLegs = $derived(
+		selectedPool
+			? [coin0, coin1].filter(
+					(c) => c.value !== Coin.hive.value && c.value !== Coin.hbd.value
+				).length
+			: 0
+	);
+	const depositMinRc = $derived(
+		mappedLegs > 0 ? ADD_LIQUIDITY_TOKEN_MIN_RC : ADD_LIQUIDITY_MIN_RC
+	);
+	const hbdDepositCap = $derived(
+		maxHbdForPoolDeposit(
+			$accountBalance.bal.resource_credits,
+			$accountBalance.bal.hbd,
+			depositMinRc,
+			mappedLegs * APPROVE_RC_LIMIT
+		)
+	);
+	/** True while the RC reservation puts part of the HBD balance out of reach. */
+	const hbdCapped = $derived(hbdDepositCap < $accountBalance.bal.hbd);
+
 	function getMaxForCoin(c: Coin): CoinAmount<Coin> | undefined {
 		if (c.value === Coin.btc.value) return new CoinAmount($accountBalance.bal.btc, Coin.btc, true);
-		if (c.value === Coin.hbd.value) return new CoinAmount($accountBalance.bal.hbd, Coin.hbd, true);
+		if (c.value === Coin.hbd.value) return new CoinAmount(hbdDepositCap, Coin.hbd, true);
 		// ETH/USDC on the EVM bridge are read with the other Magi balances.
 		if (c.value === Coin.eth.value) return new CoinAmount($accountBalance.bal.eth, Coin.eth, true);
 		if (c.value === Coin.usdc.value)
@@ -290,6 +324,12 @@
 				<!-- {#if exceed0}
 					<span class="error-text">Amount exceeds available balance</span>
 				{/if} -->
+				{#if hbdCapped && (isBtcHbdPool ? true : coin0.value === Coin.hbd.value)}
+					<span class="rc-cap-note">
+						Max {(hbdDepositCap / 1000).toFixed(3)} HBD — Magi holds back
+						{(depositMinRc / 1000).toFixed(3)} HBD of your balance to pay this deposit's RC.
+					</span>
+				{/if}
 			</div>
 
 			{#if isBtcHbdPool}
@@ -329,6 +369,12 @@
 					<!-- {#if exceed1}
 						<span class="error-text">Amount exceeds available balance</span>
 					{/if} -->
+					{#if hbdCapped && coin1.value === Coin.hbd.value}
+						<span class="rc-cap-note">
+							Max {(hbdDepositCap / 1000).toFixed(3)} HBD — Magi holds back
+							{(depositMinRc / 1000).toFixed(3)} HBD of your balance to pay this deposit's RC.
+						</span>
+					{/if}
 				</div>
 			{/if}
 
@@ -388,6 +434,14 @@
 	.error-text {
 		color: var(--dash-accent-red);
 		font-size: var(--text-xs);
+		font-family: 'Nunito Sans', sans-serif;
+	}
+	.rc-cap-note {
+		display: block;
+		margin-top: 0.25rem;
+		font-size: var(--text-xs);
+		line-height: 1.3;
+		color: var(--dash-text-muted);
 		font-family: 'Nunito Sans', sans-serif;
 	}
 	.balance-info {

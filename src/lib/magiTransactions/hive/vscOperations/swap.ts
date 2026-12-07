@@ -1,4 +1,5 @@
 import { fetchAccountRc } from './rcSizing';
+import { APPROVE_RC_LIMIT } from '$lib/calc';
 import { SimulateContractCallsStore } from '$houdini';
 import { queryOnce } from '$lib/queryOnce';
 import type { CustomJsonOperation } from '@hiveio/dhive';
@@ -177,7 +178,7 @@ export function getTokenApproveOp(
 			amount: String(rawAmount),
 			...(asset ? { asset } : {})
 		}),
-		rc_limit: 1000,
+		rc_limit: APPROVE_RC_LIMIT,
 		intents: [] as Array<{ type: string; args: Record<string, string> }>
 	};
 	return [

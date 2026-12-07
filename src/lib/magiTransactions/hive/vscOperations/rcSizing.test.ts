@@ -20,8 +20,18 @@ import {
 	MAX_RC_LIMIT,
 	RC_MARGIN,
 	rcShortfallMessage,
-	sizeRcLimit
+	sizeRcLimit,
+	ADD_LIQUIDITY_MIN_RC,
+	ADD_LIQUIDITY_TOKEN_MIN_RC,
+	ADD_LIQUIDITY_MAX_RC,
+	addLiquidityRcLimit,
+	freeRcRemaining,
+	hbdPullRcCeiling,
+	maxHbdForPoolDeposit,
+	poolDepositHbdCapMessage,
+	APPROVE_RC_LIMIT
 } from './rcSizing';
+import { FREE_RC_ALLOWANCE } from '$lib/calc';
 
 describe('sizeRcLimit', () => {
 	it('pads the measured cost by half when the account can afford it', () => {
@@ -285,5 +295,171 @@ describe('Hive-return payout floor', () => {
 	});
 	it('takes an account with the raised minimum', () => {
 		expect(btcPayoutSwapRcLimit(floor, 0, floor)).toEqual({ ok: true, rcLimit: floor });
+	});
+});
+
+// ───────────────────────────────────────────────────────────────────────────
+// Pool deposits: the HBD a deposit pulls and the rc_limit that leaves it
+// spendable. Every number below is from mainnet on 2026-12-07 — the account
+// is hive:tibfox at 17,931 milli-HBD on the Magi ledger with getAccountRC
+// reporting 16,750, i.e. 11,181 of the 10,000 free allowance frozen, so NONE
+// of the allowance is left to back an rc_limit.
+// ───────────────────────────────────────────────────────────────────────────
+
+const TIBFOX_HBD = 17_931;
+const TIBFOX_RC = 16_750;
+
+describe('freeRcRemaining', () => {
+	it('is zero once more than the whole allowance is frozen', () => {
+		// RC *below* the ledger HBD is the tell: the allowance is overdrawn.
+		expect(freeRcRemaining(TIBFOX_RC, TIBFOX_HBD)).toBe(0);
+	});
+
+	it('is the whole allowance for an account with nothing frozen', () => {
+		expect(freeRcRemaining(50_000 + FREE_RC_ALLOWANCE, 50_000)).toBe(FREE_RC_ALLOWANCE);
+	});
+
+	it('is the unfrozen part in between', () => {
+		// 4,000 frozen of the 10,000 allowance.
+		expect(freeRcRemaining(50_000 + 6_000, 50_000)).toBe(6_000);
+	});
+});
+
+describe('hbdPullRcCeiling', () => {
+	// Confirmed to the unit against mainnet simulateContractCalls: at each
+	// rc_limit below, a pull of the stated size succeeded and one milli more
+	// failed `ledger_error: insufficient balance`.
+	it.each([
+		[15_931, 2_000],
+		[12_931, 5_000],
+		[17_431, 500],
+		[17_331, 600]
+	])('a %i milli pull may declare at most rc_limit %i', (pull, limit) => {
+		expect(hbdPullRcCeiling(TIBFOX_RC, TIBFOX_HBD, pull)).toBe(limit);
+	});
+
+	it('adds back the free allowance an account still has', () => {
+		// Same balance, but nothing frozen: the allowance backs the limit, so a
+		// pull of the WHOLE balance still leaves room for 10,000 of rc_limit.
+		const available = TIBFOX_HBD + FREE_RC_ALLOWANCE;
+		expect(hbdPullRcCeiling(available, TIBFOX_HBD, TIBFOX_HBD)).toBe(FREE_RC_ALLOWANCE);
+	});
+
+	it('discounts the allowance an approve ahead of it spends', () => {
+		const available = TIBFOX_HBD + FREE_RC_ALLOWANCE;
+		expect(hbdPullRcCeiling(available, TIBFOX_HBD, TIBFOX_HBD, APPROVE_RC_LIMIT)).toBe(
+			FREE_RC_ALLOWANCE - APPROVE_RC_LIMIT
+		);
+	});
+});
+
+describe('addLiquidityRcLimit', () => {
+	it('refuses the deposit that failed on mainnet instead of sending it', () => {
+		// Tx e8f8b33b7ac2d2dd4d09cbf28728027a898c50a6: all 17.931 HBD into the
+		// HBD/HIVE pool at the old hardcoded rc_limit 2000. The node reserved
+		// the whole 2,000 and the pull was 2,000 short -> "insufficient balance".
+		const sizing = addLiquidityRcLimit(TIBFOX_RC, TIBFOX_HBD, TIBFOX_HBD);
+		expect(sizing.ok).toBe(false);
+		expect(sizing).toMatchObject({ reason: 'insufficient-rc', needed: ADD_LIQUIDITY_MIN_RC });
+	});
+
+	it('declares exactly the floor for a deposit sized to the cap', () => {
+		const max = maxHbdForPoolDeposit(TIBFOX_RC, TIBFOX_HBD);
+		expect(addLiquidityRcLimit(TIBFOX_RC, TIBFOX_HBD, max)).toEqual({
+			ok: true,
+			rcLimit: ADD_LIQUIDITY_MIN_RC
+		});
+	});
+
+	it('still declares the old fixed limit whenever the deposit has room', () => {
+		// The no-regression guard: a deposit that worked before this sizing
+		// existed must send the same rc_limit it always sent.
+		expect(addLiquidityRcLimit(TIBFOX_RC, TIBFOX_HBD, 1_000)).toEqual({
+			ok: true,
+			rcLimit: ADD_LIQUIDITY_MAX_RC
+		});
+	});
+
+	it('lets an account with its allowance intact deposit every last milli', () => {
+		const available = TIBFOX_HBD + FREE_RC_ALLOWANCE;
+		expect(addLiquidityRcLimit(available, TIBFOX_HBD, TIBFOX_HBD)).toEqual({
+			ok: true,
+			rcLimit: ADD_LIQUIDITY_MAX_RC
+		});
+	});
+
+	it('holds back more for a mapped or custom-token leg', () => {
+		// 3SP/HBD measured 958 RC against 334 for HBD/HIVE, so the floor is higher
+		// and the cap correspondingly lower.
+		const sizing = addLiquidityRcLimit(
+			TIBFOX_RC,
+			TIBFOX_HBD,
+			TIBFOX_HBD - ADD_LIQUIDITY_MIN_RC,
+			ADD_LIQUIDITY_TOKEN_MIN_RC,
+			APPROVE_RC_LIMIT
+		);
+		expect(sizing.ok).toBe(false);
+	});
+
+	it('refuses when the account cannot pay the floor at all', () => {
+		// 100 milli-HBD on the ledger and the allowance spent: nothing fits.
+		expect(addLiquidityRcLimit(100, 100, 50)).toMatchObject({
+			ok: false,
+			reason: 'insufficient-rc'
+		});
+	});
+});
+
+describe('maxHbdForPoolDeposit', () => {
+	it('is the balance less the floor when the allowance is spent', () => {
+		// Verified on mainnet: a 17,331 pull at rc_limit 600 simulated clean
+		// (rc_used 334), and the account holds 17,931.
+		expect(maxHbdForPoolDeposit(TIBFOX_RC, TIBFOX_HBD)).toBe(17_331);
+	});
+
+	it('holds back the token floor for a mapped leg', () => {
+		expect(maxHbdForPoolDeposit(TIBFOX_RC, TIBFOX_HBD, ADD_LIQUIDITY_TOKEN_MIN_RC)).toBe(
+			TIBFOX_HBD - ADD_LIQUIDITY_TOKEN_MIN_RC
+		);
+	});
+
+	it('is the whole balance while the free allowance covers the floor', () => {
+		// This is why "deposit everything" normally works and made the failure
+		// look like a bug: the same call succeeds with the allowance intact.
+		const available = TIBFOX_HBD + FREE_RC_ALLOWANCE;
+		expect(maxHbdForPoolDeposit(available, TIBFOX_HBD)).toBe(TIBFOX_HBD);
+	});
+
+	it('never goes negative on a dust balance', () => {
+		expect(maxHbdForPoolDeposit(5, 5)).toBe(0);
+	});
+
+	it('agrees with addLiquidityRcLimit at the cap, for every allowance state', () => {
+		// The docstring's "by construction" claim, checked across the regimes:
+		// allowance spent, partly spent, and intact.
+		for (const frozen of [0, 2_500, 9_999, 10_000, 11_181, 20_000]) {
+			for (const minRc of [ADD_LIQUIDITY_MIN_RC, ADD_LIQUIDITY_TOKEN_MIN_RC]) {
+				const available = Math.max(0, TIBFOX_HBD + FREE_RC_ALLOWANCE - frozen);
+				const max = maxHbdForPoolDeposit(available, TIBFOX_HBD, minRc);
+				const sizing = addLiquidityRcLimit(available, TIBFOX_HBD, max, minRc);
+				expect(sizing.ok, `frozen=${frozen} minRc=${minRc}`).toBe(true);
+				// One milli more than the cap must not fit.
+				const over = addLiquidityRcLimit(available, TIBFOX_HBD, max + 1, minRc);
+				if (max < TIBFOX_HBD) {
+					expect(over.ok, `frozen=${frozen} minRc=${minRc} over`).toBe(false);
+				}
+			}
+		}
+	});
+});
+
+describe('poolDepositHbdCapMessage', () => {
+	it('names the cap and why it is not the whole balance', () => {
+		expect(poolDepositHbdCapMessage(17_331, ADD_LIQUIDITY_MIN_RC)).toBe(
+			'Not enough HBD left to pay for this deposit: you can add at most 17.331 HBD ' +
+				"right now. Magi holds back 0.600 HBD of your balance to pay the deposit's " +
+				'RC, because your free RC allowance is currently used up — it frees up again ' +
+				'as recent activity ages out, or right away if you deposit more HBD to Magi.'
+		);
 	});
 });

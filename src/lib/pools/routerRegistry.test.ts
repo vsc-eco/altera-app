@@ -18,7 +18,8 @@ vi.mock('../../client', () => ({
 	DEX_ROUTER_CONTRACT_ID: 'vsc1Brvi4YZHLkocYNAFd7Gf1JpsPjzNnv4i45'
 }));
 
-const { fetchRouterRegistrations, registrationHint } = await import('./routerRegistry');
+const { fetchRouterRegistrations, registrationHint, registrationLabel } =
+	await import('./routerRegistry');
 
 const ROUTER = 'vsc1Brvi4YZHLkocYNAFd7Gf1JpsPjzNnv4i45';
 const HIVE_POOL = 'vsc1BoaniA5HW56GuQy6pVdoZfMcVaaDfnC8kp';
@@ -89,6 +90,45 @@ describe('fetchRouterRegistrations', () => {
 		expect(regs.get(LASSE_POOL)?.registered).toBe(false);
 	});
 
+	// The bug this pins: a node that cannot serve contract state answers the
+	// query without throwing, so the failure used to arrive as `{}` — every key
+	// merely absent — and pools that ARE registered on mainnet were reported as
+	// needing `register_token`. The UI then stated that as a fact about the
+	// chain and told the user to wait for the Magi team.
+	it('reports unreadable, NOT register_token, when the node answers with null', async () => {
+		queryOnceMock.mockResolvedValue({ data: { getStateByKeys: null } });
+		const regs = await fetchRouterRegistrations([HIVE_QUERY, LASSE_QUERY]);
+		for (const pool of [HIVE_POOL, LASSE_POOL]) {
+			expect(regs.get(pool)).toEqual({ registered: false, missing: 'unreadable' });
+		}
+	});
+
+	it('reports unreadable when the node returns GraphQL errors', async () => {
+		queryOnceMock.mockResolvedValue({
+			data: null,
+			errors: [{ message: 'invalid cid: cid too short' }]
+		});
+		const regs = await fetchRouterRegistrations([HIVE_QUERY]);
+		expect(regs.get(HIVE_POOL)?.missing).toBe('unreadable');
+	});
+
+	// The other half of the distinction: a node that DOES answer, with a null
+	// for a key it genuinely does not hold, is a real answer about the chain —
+	// that one really is `register_token`, and the test above must not have
+	// made every absence look like a connection problem.
+	it('still calls a per-key null what it is: a missing registration', async () => {
+		const regs = await fetchRouterRegistrations([LASSE_QUERY]);
+		expect(regs.get(LASSE_POOL)?.missing).toBe('register_token');
+	});
+
+	it('does not mistake an empty router for an unreadable one', async () => {
+		// A router with no registrations at all answers `{}` — legitimately, on
+		// a fresh chain. Only a null/absent TOP-LEVEL result is a failed read.
+		queryOnceMock.mockResolvedValue({ data: { getStateByKeys: {} } });
+		const regs = await fetchRouterRegistrations([HIVE_QUERY]);
+		expect(regs.get(HIVE_POOL)?.missing).toBe('register_token');
+	});
+
 	it('makes no call for an empty list', async () => {
 		expect((await fetchRouterRegistrations([])).size).toBe(0);
 		expect(queryOnceMock).not.toHaveBeenCalled();
@@ -102,7 +142,10 @@ describe('registrationHint', () => {
 	});
 
 	it('names the pair and the missing step', () => {
-		const hint = registrationHint({ registered: false, missing: 'register_token' }, 'HBD:LASSECASH');
+		const hint = registrationHint(
+			{ registered: false, missing: 'register_token' },
+			'HBD:LASSECASH'
+		);
 		expect(hint).toContain('HBD:LASSECASH');
 		expect(hint).toContain('register_token');
 	});
@@ -117,6 +160,28 @@ describe('registrationHint', () => {
 			expect(registrationHint({ registered: false, missing }, 'HBD:LASSECASH')).toMatch(
 				/The Magi team will take care for that\.$/
 			);
+		}
+	});
+
+	// Waiting for the Magi team is the one thing that cannot help when the
+	// problem is this device's connection to a node.
+	it('does not promise an operator fix for a read that failed locally', () => {
+		const hint = registrationHint({ registered: false, missing: 'unreadable' }, 'HBD:HIVE');
+		expect(hint).not.toContain('Magi team');
+		expect(hint).toContain('HBD:HIVE');
+		expect(hint).toContain('could not reach');
+		expect(hint).toMatch(/not\s+a problem with the pool/);
+	});
+});
+
+describe('registrationLabel', () => {
+	it('claims nothing about the chain when the router could not be read', () => {
+		expect(registrationLabel({ registered: false, missing: 'unreadable' })).toBe('unverified');
+	});
+
+	it('says "not on dex" only for what the router actually answered', () => {
+		for (const missing of ['register_token', 'register_pool', 'pool_mismatch'] as const) {
+			expect(registrationLabel({ registered: false, missing })).toBe('not on dex');
 		}
 	});
 });

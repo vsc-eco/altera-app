@@ -3,7 +3,7 @@ import { queryOnce } from '$lib/queryOnce';
 import { getCryptoPrices } from '$lib/sendswap/v4v/api-types/cryptoprices';
 import { fetchTokenDecimals } from '$lib/tokens/customTokens';
 import { isNativeAsset } from './assets';
-import { fetchRouterRegistrations } from './routerRegistry';
+import { fetchRouterRegistrations, type RouterRegistration } from './routerRegistry';
 import { vscNetworkId } from '../../client';
 
 export { isNativeAsset } from './assets';
@@ -77,8 +77,11 @@ export interface PoolRow {
 	 *  pool can hold funds — but everything Altera does goes through the
 	 *  router, so swaps and both liquidity directions would abort. */
 	routerRegistered: boolean;
-	/** Which registration step is missing, for the UI hint. */
-	registrationMissing?: 'register_token' | 'register_pool' | 'pool_mismatch';
+	/** Which registration step is missing, for the UI hint. Includes
+	 *  `'unreadable'`, which means the router could not be read at all — the
+	 *  action still has to fail closed, but the UI must not call it a chain
+	 *  fact. Taken from `RouterRegistration` so the two cannot drift. */
+	registrationMissing?: RouterRegistration['missing'];
 }
 
 /** Which pools tab a pair belongs to. */

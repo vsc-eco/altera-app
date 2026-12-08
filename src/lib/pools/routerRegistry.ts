@@ -24,8 +24,18 @@ export const routerPoolKey = (asset0: string, asset1: string) =>
 
 export type RouterRegistration = {
 	registered: boolean;
-	/** Which step is missing — surfaced so the operator fix is obvious. */
-	missing?: 'register_token' | 'register_pool' | 'pool_mismatch';
+	/**
+	 * Which step is missing — surfaced so the operator fix is obvious.
+	 *
+	 * `unreadable` is NOT one of those steps: it means the router could not be
+	 * READ, so nothing is known about this pool either way. It used to be folded
+	 * into `register_pool`, which made a local read failure indistinguishable
+	 * from a fact about the chain — the UI then told the user their pool was
+	 * unregistered and that the Magi team would fix it, about pools that were
+	 * registered all along. Anything that cannot tell the two apart will state
+	 * the wrong one with complete confidence.
+	 */
+	missing?: 'register_token' | 'register_pool' | 'pool_mismatch' | 'unreadable';
 };
 
 export type RegistrationQuery = {
@@ -34,7 +44,7 @@ export type RegistrationQuery = {
 	symbols: [string, string];
 };
 
-const UNREADABLE: RouterRegistration = { registered: false, missing: 'register_pool' };
+const UNREADABLE: RouterRegistration = { registered: false, missing: 'unreadable' };
 
 /**
  * Ask the router which of these pools it knows about, in one batched read.
@@ -43,8 +53,10 @@ const UNREADABLE: RouterRegistration = { registered: false, missing: 'register_p
  * router's pool entry names this exact contract — a stale entry pointing at a
  * superseded pool for the same pair is not a pool we can use.
  *
- * On a failed read every pool is reported unregistered: better to disable an
- * action than to offer one that aborts on chain.
+ * On a failed read every pool is reported NOT registered (`missing:
+ * 'unreadable'`): better to disable an action than to offer one that aborts on
+ * chain. Callers should keep failing closed on the action, but must not phrase
+ * that as a claim about the chain — see `registrationLabel`.
  */
 export async function fetchRouterRegistrations(
 	pools: RegistrationQuery[]
@@ -64,11 +76,24 @@ export async function fetchRouterRegistrations(
 
 	let state: Record<string, string | null | undefined>;
 	try {
-		const res = await queryOnce(new GetStateByKeysStore(), {
+		const res = (await queryOnce(new GetStateByKeysStore(), {
 			variables: { contractId: DEX_ROUTER_CONTRACT_ID, keys },
 			policy: 'NetworkOnly'
-		});
-		state = (res.data?.getStateByKeys ?? {}) as Record<string, string | null | undefined>;
+		})) as { data?: { getStateByKeys?: unknown } | null; errors?: unknown[] | null };
+		// A node that answers the query returns an OBJECT, with a null per key it
+		// does not hold — that is a real answer and the loop below reads it. A
+		// null/absent result, or GraphQL errors, mean the read itself did not
+		// happen. Houdini does not throw on GraphQL errors, so without this the
+		// failure arrived as `{}` and every key looked merely absent: a node that
+		// cannot serve contract state at all (`invalid cid: cid too short`) was
+		// reported as "these pools are not registered".
+		const answered = res?.data?.getStateByKeys;
+		if (res?.errors?.length || answered == null || typeof answered !== 'object') {
+			console.error('DEX router registration could not be read', res?.errors ?? answered);
+			for (const p of pools) out.set(p.contractId, UNREADABLE);
+			return out;
+		}
+		state = answered as Record<string, string | null | undefined>;
 	} catch (err) {
 		console.error('Failed to read DEX router registration', err);
 		for (const p of pools) out.set(p.contractId, UNREADABLE);
@@ -94,12 +119,34 @@ export async function fetchRouterRegistrations(
 }
 
 /** Closing reassurance: this is an operator step, not something the user can
- *  act on, so the hint says who resolves it. */
+ *  act on, so the hint says who resolves it. Only for the cases we actually
+ *  KNOW are operator steps — never for a read that failed on this device. */
 const HINT_SUFFIX = 'The Magi team will take care for that.';
+
+/**
+ * The short tag shown beside the pair. "not on dex" is a claim about the chain
+ * and is only made when the router actually answered; a failed read says so
+ * instead, because the two look identical from the outside and only one of them
+ * is the user's problem to wait on.
+ */
+export function registrationLabel(reg: RouterRegistration | undefined): string {
+	return reg?.missing === 'unreadable' ? 'unverified' : 'not on dex';
+}
 
 /** Human-readable reason a pool can't be used, for tooltips. */
 export function registrationHint(reg: RouterRegistration | undefined, pair: string): string {
 	if (!reg || reg.registered) return '';
+	if (reg.missing === 'unreadable') {
+		// Deliberately NOT "the Magi team will take care of that": nothing is
+		// known to be wrong on chain, and waiting for someone else to fix it is
+		// the one thing that cannot help here.
+		return (
+			`Altera could not reach the DEX router to check ${pair}, so adding liquidity ` +
+			`is held back until it can. This is a connection problem on this device, not ` +
+			`a problem with the pool — reload, and if it persists check the Magi node ` +
+			`in Preferences.`
+		);
+	}
 	if (reg.missing === 'pool_mismatch') {
 		return (
 			`${pair} is not the pool the DEX routes for this pair — liquidity here is ` +

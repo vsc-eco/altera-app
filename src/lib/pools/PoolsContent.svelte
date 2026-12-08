@@ -22,7 +22,7 @@
 	import { getAuth } from '$lib/auth/store';
 	import { openConnect } from '$lib/auth/connectModal';
 	import { isDeprecatedPool, isVscTestnet } from '../../client';
-	import { registrationHint } from './routerRegistry';
+	import { registrationHint, registrationLabel } from './routerRegistry';
 	import PairIcons from './PairIcons.svelte';
 	import { Hint } from '$lib/ui';
 	import { ETH_CHAIN_ID } from '$lib/constants';
@@ -326,14 +326,12 @@
 					{#each rows as pool (pool.id)}
 						{@const deprecated = isDeprecatedPool(pool.contractId)}
 						{@const unregistered = !pool.routerRegistered}
+						{@const registration = { registered: false, missing: pool.registrationMissing }}
 						{@const addBlocked = deprecated || unregistered}
 						{@const addHint = deprecated
 							? 'Deprecated pool — adding liquidity is disabled'
 							: unregistered
-								? registrationHint(
-										{ registered: false, missing: pool.registrationMissing },
-										pool.pair
-									)
+								? registrationHint(registration, pool.pair)
 								: undefined}
 						{@const network = poolNetworkLabel(pool.pairSymbols, ETH_CHAIN_ID, onTestnet)}
 						<tr class="clickable" onclick={() => (selectedPool = pool)}>
@@ -350,8 +348,13 @@
 										<span class="deprecated-tag">deprecated</span>
 									{:else if unregistered}
 										<!-- Visible as well as hoverable: touch devices have no
-									     hover, so a tooltip alone would hide this entirely. -->
-										<span class="deprecated-tag unregistered-tag" title={addHint}>not on dex</span>
+									     hover, so a tooltip alone would hide this entirely.
+									     The text comes from the registration, because "not on
+									     dex" and "we could not check" look the same from here
+									     and only one of them is true about the chain. -->
+										<span class="deprecated-tag unregistered-tag" title={addHint}
+											>{registrationLabel(registration)}</span
+										>
 									{/if}
 								</div>
 								<!-- Which ETH and USDC these are: the bridge maps them from one

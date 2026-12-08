@@ -210,7 +210,14 @@ async function markRouterRegistered(
 	);
 	return candidates.map((c) => {
 		const reg = regs.get(c.poolContractId);
-		if (!reg?.registered) {
+		if (reg?.missing === 'unreadable') {
+			// Not a statement about the token: the router read failed, so this
+			// token is withheld without knowing anything about its pool.
+			console.warn(
+				`Could not read the DEX router, so custom token ${c.binding.symbol.toUpperCase()} ` +
+					`is being withheld. Nothing is known to be wrong with its pool.`
+			);
+		} else if (!reg?.registered) {
 			console.warn(
 				`Custom token ${c.binding.symbol.toUpperCase()} is not routable on the DEX router ` +
 					`(${reg?.missing ?? 'unknown'}). Its pool exists, but swaps and liquidity ops ` +

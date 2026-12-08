@@ -630,17 +630,14 @@ export type SlipFeeRule = 'off' | 'both' | 'on';
 
 /**
  * The rule in force for this session. There is exactly ONE of these in the
- * app: `$lib/pools/swapCalc` derives it from the viewer's selected network
- * (`isVscTestnet()`) and installs it here with `setSlipFeeRule()` at module
- * load, which keeps this file import-free while every default below still
- * follows the network.
+ * app: `$lib/pools/swapCalc` decides it (SLIP_FEE_RULE) and installs it here
+ * with `setSlipFeeRule()` at module load, which keeps this file import-free.
  *
- * The seed is `'both'` — the mainnet value, and the safe one: it quotes the
- * higher of the two rules, so a `min_amount_out` computed before the rule is
- * installed still holds under either. Never read this through a captured
- * const; call `slipFeeRuleInForce()`.
+ * The seed is `'on'`, the rule both networks charge (SWAP-QUOTE-BOTH-RULES-1),
+ * so a quote made before the rule is installed is the same quote. Never read
+ * this through a captured const; call `slipFeeRuleInForce()`.
  */
-let slipFeeRule: SlipFeeRule = 'both';
+let slipFeeRule: SlipFeeRule = 'on';
 
 /** The slip-fee rule in force. */
 export function slipFeeRuleInForce(): SlipFeeRule {

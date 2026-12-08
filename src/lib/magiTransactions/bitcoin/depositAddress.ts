@@ -26,7 +26,7 @@ export type BtcDepositNetwork = keyof typeof BTC_DEPOSIT_NETWORK;
 export type VaultKeys = { generation: number; primary: Uint8Array; backup: Uint8Array };
 
 const VAULT_ENTRY_SIZE = 91; // types.go VaultEntrySize
-// isFundHoldingStatus (vault_lifecycle.go): Active, Retiring, Draining, Inactive.
+// VaultStatusActive (btcvault): the only status the bot derives new addresses from.
 const VAULT_ACTIVE = 1;
 
 /**

@@ -116,7 +116,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const { btcDepositAddressFor, creditedVaultKeys, verifiedBtcDepositAddress } =
+const { btcDepositAddressFor, activeVaultKeys, verifiedBtcDepositAddress } =
 	await import('./depositAddress');
 const { agreedReadTiming } = await import('$lib/nodeSelection/agreedRead');
 agreedReadTiming.gapMs = 1;
@@ -144,44 +144,74 @@ describe('btcDepositAddressFor', () => {
 	});
 });
 
-describe('creditedVaultKeys', () => {
-	it('every generation still holding funds, the active one first (live mainnet state)', () => {
-		const keys = creditedVaultKeys(MAINNET_STATE);
-		expect(keys.map((k) => k.generation)).toEqual([1, 0]);
-		expect(keys.map((k) => btcDepositAddressFor(MILO, k, 'mainnet'))).toEqual([
-			MILO_GEN1,
-			MILO_GEN0
-		]);
+describe('activeVaultKeys', () => {
+	it('the active generation only, as the bot derives (live mainnet state: gen 1)', () => {
+		const keys = activeVaultKeys(MAINNET_STATE);
+		expect(keys.generation).toBe(1);
+		expect(btcDepositAddressFor(MILO, keys, 'mainnet')).toBe(MILO_GEN1);
 	});
 
-	it('a pending or purged generation, or one with a zero key, is not credited', () => {
+	it('va naming a generation that is not Active, absent from the list, or without keys: refused', () => {
 		const p = MAINNET_STATE.pubkey;
 		const b = MAINNET_STATE.backupkey;
-		const v =
-			entry(0, 5, p, b) +
-			entry(1, 1, p.replace('02', '03'), b) +
-			entry(2, 0, '02' + '11'.repeat(32), b) +
-			entry(3, 2, '00'.repeat(33), b);
-		expect(creditedVaultKeys({ ...MAINNET_STATE, v }).map((k) => k.generation)).toEqual([1]);
+		for (const status of [0, 2, 3, 4, 5])
+			expect(() =>
+				activeVaultKeys({ ...MAINNET_STATE, v: entry(1, status, p, b), va: '00000001' })
+			).toThrow('not active');
+		expect(() => activeVaultKeys({ ...MAINNET_STATE, va: '00000002' })).toThrow(
+			'not in the vault list'
+		);
+		expect(() =>
+			activeVaultKeys({ ...MAINNET_STATE, v: entry(1, 1, '00'.repeat(33), b), va: '00000001' })
+		).toThrow('no keys');
 	});
 
-	it('no vault list yet: the registered pair, as the contract falls back to it', () => {
-		const keys = creditedVaultKeys({ ...MAINNET_STATE, v: null, va: null });
-		expect(keys).toHaveLength(1);
-		expect(btcDepositAddressFor(MILO, keys[0], 'mainnet')).toBe(MILO_GEN0);
+	it('a vault list with no readable va: refused', () => {
+		for (const va of [null, '', '01', '0000000001'])
+			expect(() => activeVaultKeys({ ...MAINNET_STATE, va })).toThrow('no active generation');
+	});
+
+	it('no vault list: the registered pair while gen 0 is active, refused once a later one is (C1)', () => {
+		for (const va of [null, '00000000'])
+			expect(
+				btcDepositAddressFor(MILO, activeVaultKeys({ ...MAINNET_STATE, v: null, va }), 'mainnet')
+			).toBe(MILO_GEN0);
+		expect(() => activeVaultKeys({ ...MAINNET_STATE, v: null })).toThrow(
+			'vault list missing while generation 1 is active'
+		);
+		expect(() => activeVaultKeys({ ...MAINNET_STATE, v: null, va: null, backupkey: null })).toThrow(
+			'no vault keys'
+		);
 	});
 
 	it('a vault list that is not whole entries is refused', () => {
-		expect(() => creditedVaultKeys({ ...MAINNET_STATE, v: MAINNET_V + '00' })).toThrow();
+		expect(() => activeVaultKeys({ ...MAINNET_STATE, v: MAINNET_V + '00' })).toThrow();
 	});
 });
 
 describe('verifiedBtcDepositAddress', () => {
-	it("the bot's address for the active generation, or a still-credited one: shown", async () => {
+	it("the bot's address for the active generation: shown", async () => {
 		replies.set(OKI, { block: HEAD, state: MAINNET_STATE });
 		replies.set(MILO_NODE, { block: HEAD, state: MAINNET_STATE });
 		expect(await verifiedBtcDepositAddress(MILO, MILO_GEN1, 'mainnet')).toBe(MILO_GEN1);
-		expect(await verifiedBtcDepositAddress(MILO, MILO_GEN0, 'mainnet')).toBe(MILO_GEN0);
+	});
+
+	it('R6-INACTIVE-GEN: an older generation still credited until its purge: refused', async () => {
+		// Mainnet 12-08: gen 0 Inactive since BTC 975,756, purgeable from 980,076.
+		replies.set(OKI, { block: HEAD, state: MAINNET_STATE });
+		replies.set(MILO_NODE, { block: HEAD, state: MAINNET_STATE });
+		await expect(verifiedBtcDepositAddress(MILO, MILO_GEN0, 'mainnet')).rejects.toThrow(
+			"not the Bitcoin contract's address"
+		);
+	});
+
+	it('agreed keys with no usable active generation: refused, nothing derived', async () => {
+		const broken = { ...MAINNET_STATE, v: null };
+		replies.set(OKI, { block: HEAD, state: broken });
+		replies.set(MILO_NODE, { block: HEAD, state: broken });
+		await expect(verifiedBtcDepositAddress(MILO, MILO_GEN0, 'mainnet')).rejects.toThrow(
+			'no usable active keys'
+		);
 	});
 
 	it("any other address, or another instruction's: refused", async () => {
@@ -205,7 +235,7 @@ describe('verifiedBtcDepositAddress', () => {
 		replies.set(OKI, { block: HEAD, state: MAINNET_STATE });
 		replies.set(MILO_NODE, { block: HEAD, state: MAINNET_STATE });
 		replies.set(TCX, { block: HEAD, state: liar });
-		const liarAddress = btcDepositAddressFor(MILO, creditedVaultKeys(liar)[0], 'mainnet');
+		const liarAddress = btcDepositAddressFor(MILO, activeVaultKeys(liar), 'mainnet');
 		await expect(verifiedBtcDepositAddress(MILO, liarAddress, 'mainnet')).rejects.toThrow(
 			'could not be confirmed by two Magi nodes'
 		);

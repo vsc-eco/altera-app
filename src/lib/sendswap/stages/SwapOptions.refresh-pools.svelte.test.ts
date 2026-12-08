@@ -51,6 +51,15 @@ const start = (): Record<string, Pool> => ({
 		asset1: 'hbd',
 		reserve0: 10_000_000n,
 		reserve1: 50_000_000n
+	},
+	// A second custom token, so a refresh can find one custom pool answering
+	// and the other not.
+	'TK2/HBD': {
+		contractId: 'pool-tk2-hbd',
+		asset0: 'tk2',
+		asset1: 'hbd',
+		reserve0: 20_000_000n,
+		reserve1: 40_000_000n
 	}
 });
 
@@ -60,6 +69,7 @@ const h = vi.hoisted(() => ({
 		value: { did: 'hive:alice', username: 'alice', provider: 'aioha' } as Record<string, unknown>
 	},
 	pools: {} as Record<string, unknown>,
+	down: [] as string[],
 	calls: [] as string[],
 	state: null as unknown
 }));
@@ -74,6 +84,14 @@ const token = {
 	poolContractId: 'pool-tkn-hbd',
 	routerRegistered: true
 };
+const token2 = {
+	...token,
+	symbol: 'tk2',
+	label: 'TK2',
+	name: 'Second token',
+	contractId: 'vsc1TestToken2',
+	poolContractId: 'pool-tk2-hbd'
+};
 
 vi.mock('$lib/auth/store', async (importOriginal) => ({
 	...(await importOriginal<typeof import('$lib/auth/store')>()),
@@ -85,7 +103,7 @@ vi.mock('$lib/currency/convert', async (importOriginal) => ({
 }));
 vi.mock('$lib/tokens/customTokens', async (importOriginal) => ({
 	...(await importOriginal<typeof import('$lib/tokens/customTokens')>()),
-	fetchCustomTokens: async () => [token]
+	fetchCustomTokens: async () => [token, token2]
 }));
 vi.mock('$lib/pools/swapCalc', async (importOriginal) => {
 	const real = await importOriginal<typeof import('$lib/pools/swapCalc')>();
@@ -93,7 +111,9 @@ vi.mock('$lib/pools/swapCalc', async (importOriginal) => {
 		...real,
 		fetchTypedPoolDepths: vi.fn(async (a: string, b: string) => {
 			h.calls.push(`${a}/${b}`);
-			const p = h.pools[`${a.toUpperCase()}/${b.toUpperCase()}`];
+			const key = `${a.toUpperCase()}/${b.toUpperCase()}`;
+			if (h.down.includes(key)) throw new Error('node unreachable');
+			const p = h.pools[key];
 			return p ? { ...(p as object) } : null;
 		})
 	};
@@ -157,8 +177,35 @@ afterEach(() => {
 	cleanup();
 	vi.useRealTimers();
 	h.pools = start();
+	h.down = [];
 	h.calls.length = 0;
 });
+
+/** A refresh the node does not answer for pool `key`: the open page keeps
+ *  that pool's last reserves, so it still quotes what it quoted. */
+async function keepsThePoolWhenItDoesNotAnswer(
+	from: C,
+	to: C,
+	amount: string,
+	key: string,
+	moved: Partial<Pool>
+) {
+	vi.useFakeTimers({ toFake: ['setInterval'] });
+	const open = await openSwap(from, to, amount);
+	const atOpen = open.minAmountOut!;
+	const outAtOpen = open.toAmount;
+
+	h.down = [key];
+	h.pools[key] = { ...(h.pools[key] as Pool), ...moved };
+	const fetches = h.calls.length;
+	vi.advanceTimersByTime(30_000);
+	await until(() => h.calls.length > fetches + 1);
+	await new Promise((r) => setTimeout(r, 300));
+	open.fromAmount = amount; // the quote is recomputed on the pools the page now holds
+	await new Promise((r) => setTimeout(r, 300));
+	expect(open.minAmountOut).toBe(atOpen);
+	expect(open.toAmount).toBe(outAtOpen);
+}
 
 describe('/swap re-reads every pool kind while it is open (SWAP-STALE-QUOTE-1)', () => {
 	it('BTC/HBD: after the pool moves, the open page quotes what a fresh page quotes', async () => {
@@ -178,6 +225,20 @@ describe('/swap re-reads every pool kind while it is open (SWAP-STALE-QUOTE-1)',
 
 	it('a custom token pool: after the pool moves, the open page quotes what a fresh page quotes', async () => {
 		await movesWithThePool(customTokenCoin(token), Coin.hbd, '10', 'TKN/HBD', {
+			reserve0: 9_500_000n,
+			reserve1: 55_000_000n
+		});
+	}, 90_000);
+
+	it('ETH/HBD (EVM pool): a refresh the node does not answer keeps the last reserves', async () => {
+		await keepsThePoolWhenItDoesNotAnswer(Coin.eth, Coin.hbd, '0.1', 'ETH/HBD', {
+			reserve0: 95n * 10n ** 18n,
+			reserve1: 330_000_000n
+		});
+	}, 90_000);
+
+	it('a custom token pool: a refresh the node does not answer keeps the last reserves', async () => {
+		await keepsThePoolWhenItDoesNotAnswer(customTokenCoin(token), Coin.hbd, '10', 'TKN/HBD', {
 			reserve0: 9_500_000n,
 			reserve1: 55_000_000n
 		});

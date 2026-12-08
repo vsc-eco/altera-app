@@ -228,8 +228,52 @@
 		evmPoolsSettled = true;
 	}
 
+	// SWAP-STALE-QUOTE-1: the reserves used to be read once, when the page
+	// opened, so the quote and the min_amount_out the review signs kept the price
+	// of that moment however long the page stayed open. They are now re-read
+	// every 30 s, as QuickSwap does (POOL_REFRESH_MS). The review popup keeps this
+	// stage mounted behind it, so a swap that sits in review also signs a
+	// current minimum. A pool that does not answer keeps its last reserves.
+	const POOL_REFRESH_MS = 30_000;
+	let poolsRefreshing = false;
+	async function refreshPools() {
+		if (poolsRefreshing || poolLoadingRetry || poolsLoading) return;
+		poolsRefreshing = true;
+		try {
+			const read = (a: string, b: string) => fetchTypedPoolDepths(a, b).catch(() => null);
+			const [hiveHbd, btcHbd, evm, custom] = await Promise.all([
+				read('HIVE', 'HBD'),
+				read('BTC', 'HBD'),
+				EVM_BRIDGE_ENABLED ? Promise.all([read('ETH', 'HBD'), read('HBD', 'USDC')]) : null,
+				Promise.all(customTokens.map((t) => read(t.symbol, DEX_BASE_ASSET)))
+			]);
+			if (hiveHbd) hiveHbdPool = hiveHbd;
+			if (btcHbd) btcHbdPool = btcHbd;
+			// Each pool takes its fresh reserves where it answered and keeps its
+			// last ones where it did not.
+			const merge = (old: TypedPoolDepths[], fresh: (TypedPoolDepths | null)[]) => {
+				const got = fresh.filter((d): d is TypedPoolDepths => d != null);
+				return old.map((p) => got.find((d) => d.contractId === p.contractId) ?? p);
+			};
+			if (evm) {
+				// An EVM pool that has since been funded joins, as at load; an
+				// empty one has no route and stays out.
+				const got = evm.filter((d): d is TypedPoolDepths => d != null);
+				const added = got.filter((d) => !evmPools.some((p) => p.contractId === d.contractId));
+				evmPools = [...merge(evmPools, got), ...added].filter(
+					(d) => d.reserve0 > 0n && d.reserve1 > 0n
+				);
+			}
+			if (custom.some((d) => d)) customPools = merge(customPools, custom);
+		} finally {
+			poolsRefreshing = false;
+		}
+	}
+
 	onMount(() => {
 		loadPoolsWithRetry();
+		const timer = setInterval(refreshPools, POOL_REFRESH_MS);
+		return () => clearInterval(timer);
 	});
 
 	let swapResult: SwapCalcResult | null = $state(null);

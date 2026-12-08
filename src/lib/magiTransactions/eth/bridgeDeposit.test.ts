@@ -115,16 +115,56 @@ describe('sendBridgeDepositFromWallet (Ethereum-wallet login)', () => {
 		expect(isCreditableAccount(MY_DID)).toBe(true);
 	});
 
-	it('a swap is ETH only, carried as its instruction; USDC is refused without a deposit-then-swap detour', async () => {
-		const instruction = 'swap_to=hive:alice&asset_out=hbd&min_amount_out=1&destination_chain=MAGI';
-		await sendBridgeDepositFromWallet(new CoinAmount('0.01', Coin.eth), VAULT, ME, { instruction });
-		expect(hexToString(sent()[0].data!)).toBe(instruction);
-		const err = await sendBridgeDepositFromWallet(new CoinAmount('5', Coin.usdc), VAULT, ME, {
-			instruction
-		}).catch((e: Error) => e);
-		expect(String(err)).toMatch(/ETH only/);
-		expect(String(err)).not.toMatch(/first/);
+	const SWAP = 'swap_to=hive:alice&asset_out=hbd&min_amount_out=1&destination_chain=MAGI';
+
+	it('a swap paid with ETH rides in the calldata, as raw UTF-8', async () => {
+		await sendBridgeDepositFromWallet(new CoinAmount('0.01', Coin.eth), VAULT, ME, {
+			instruction: SWAP
+		});
 		expect(sent()).toHaveLength(1);
+		expect(hexToString(sent()[0].data!)).toBe(SWAP);
+	});
+
+	// USDC was refused outright until account-mapping PR #35 (live on mainnet
+	// 2026-12-06) taught the bridge to read instructions from depositToken's
+	// `recipient`. The instruction goes exactly where the account would.
+	it('a swap paid with USDC goes through depositToken, instruction in place of the account', async () => {
+		await sendBridgeDepositFromWallet(new CoinAmount('5', Coin.usdc), VAULT, ME, {
+			instruction: SWAP,
+			depositContract: DC
+		});
+		const txs = sent();
+		expect(txs).toHaveLength(2);
+		const dep = decodeFunctionData({ abi: MAGI_DEPOSIT_ABI, data: txs[1].data! });
+		expect(dep.functionName).toBe('depositToken');
+		expect(dep.args.slice(1)).toEqual([5_000_000n, SWAP]);
+		// never a plain transfer to the vault: an ERC-20 Transfer carries no intent
+		for (const tx of txs) expect(tx.to.toLowerCase()).not.toBe(VAULT);
+	});
+
+	it('a USDC swap with no deposit contract signs nothing', async () => {
+		// There is no `creditTo` on a swap route to derive it from — the
+		// instruction occupies that argument — so the caller must supply it.
+		await expect(
+			sendBridgeDepositFromWallet(new CoinAmount('5', Coin.usdc), VAULT, ME, {
+				instruction: SWAP
+			})
+		).rejects.toThrow(/deposit contract could not be read/);
+		expect(core.sendTransaction).not.toHaveBeenCalled();
+	});
+
+	it('a USDC instruction over the 128-byte recipient bound signs nothing', async () => {
+		// parseDepositLog refuses a longer recipient outright, so the USDC would
+		// arrive unrouted rather than swapped.
+		const long = `swap_to=hive:alice&asset_out=hbd&destination_chain=MAGI&min_amount_out=${'9'.repeat(70)}`;
+		expect(long.length).toBeGreaterThan(128);
+		await expect(
+			sendBridgeDepositFromWallet(new CoinAmount('5', Coin.usdc), VAULT, ME, {
+				instruction: long,
+				depositContract: DC
+			})
+		).rejects.toThrow(/128/);
+		expect(core.sendTransaction).not.toHaveBeenCalled();
 	});
 
 	it('less USDC than the amount: nothing is signed', async () => {

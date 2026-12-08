@@ -32,6 +32,7 @@ import { toChainUnits } from '$lib/currency/chainAmount';
 import { Coin } from '$lib/sendswap/utils/sendOptions';
 import { ETH_CHAIN_ID, EVM_BRIDGE_CONTRACT_ID, USDC_TOKEN_ADDRESS } from '$lib/constants';
 import { DEPOSIT_TOKEN_GAS_BEFORE_APPROVE, depositTiming, magiDepositTxs } from './magiDeposit';
+import { MAX_DEPOSIT_RECIPIENT_BYTES } from './evmSwapDeposit';
 
 /**
  * The address deposits go to: the bridge's active vault generation, read with
@@ -127,7 +128,10 @@ export async function fetchDepositContractAddress(callerDid: string): Promise<st
  */
 export type WalletDepositRoute =
 	| { creditTo: string; depositContract?: string }
-	| { instruction: string };
+	/** A swap. ETH carries the instruction as calldata and needs nothing else;
+	 *  USDC carries it as MagiDeposit.depositToken's `recipient`, so it needs
+	 *  that contract's address — there is no `creditTo` to derive it from. */
+	| { instruction: string; depositContract?: string };
 
 /** A Magi account a deposit may name: a Hive account or an Ethereum did:pkh.
  *  Nothing else, so the calldata can never carry a second instruction. */
@@ -175,8 +179,17 @@ export async function sendBridgeDepositFromWallet(
 		throw new Error('The deposit does not name a Magi account to credit, so nothing was sent.');
 	if (instruction !== undefined && !instruction)
 		throw new Error('The swap has no instructions, so nothing was sent.');
-	if (instruction !== undefined && !isEth)
-		throw new Error(`A swap from Ethereum can be paid with ETH only, not ${amount.coin.label}.`);
+	// USDC used to be refused here: an ERC-20 Transfer carries no
+	// depositor-signed intent, so there was no channel for it. There is now —
+	// MagiDeposit.depositToken's `recipient`, which the depositor signs as part
+	// of their own call and which the bridge has read since account-mapping
+	// PR #35 went live on mainnet (2026-12-06). The USDC branch below passes
+	// the instruction where the account normally goes.
+	if (instruction !== undefined && instruction.length > MAX_DEPOSIT_RECIPIENT_BYTES && !isEth)
+		throw new Error(
+			`The swap instructions are ${instruction.length} bytes and a USDC deposit can carry ` +
+				`${MAX_DEPOSIT_RECIPIENT_BYTES}, so nothing was sent.`
+		);
 	if (account.chainId !== ETH_CHAIN_ID) await switchChain(config, { chainId: ETH_CHAIN_ID });
 	const vault = getAddress(vaultAddress);
 	const value = BigInt(toChainUnits(amount));
@@ -240,9 +253,14 @@ export async function sendBridgeDepositFromWallet(
 		return mined(await sendTransaction(config, { to: vault, value, data, chainId: ETH_CHAIN_ID }));
 	}
 
-	// USDC through the MagiDeposit contract, whose depositToken names the account.
+	// USDC through the MagiDeposit contract, whose depositToken names the account
+	// — or, for a swap, carries the instruction in that same argument.
 	const routeContract = 'depositContract' in route ? route.depositContract : undefined;
-	const found = routeContract ?? (await fetchDepositContractAddress(creditTo));
+	// A swap route has no `creditTo` to derive the contract from, so its caller
+	// has to supply it (ReviewSwap reads it alongside the vault).
+	const found =
+		routeContract ??
+		(instruction === undefined ? await fetchDepositContractAddress(creditTo) : null);
 	if (!found)
 		throw new Error(
 			'The bridge deposit contract could not be read just now. Try again in a moment.'
@@ -256,7 +274,12 @@ export async function sendBridgeDepositFromWallet(
 			args: [from, dc],
 			chainId: ETH_CHAIN_ID
 		});
-	const txs = magiDepositTxs(amount, dc, creditTo, await allowanceOf());
+	// The instruction goes exactly where the account would: `depositToken`'s
+	// `recipient`. The bridge reads a recipient that is not a bare identity as
+	// an instruction list (`contractDepositInstructions`), and one that IS an
+	// identity still means "credit this account" (RP-7), so the two uses of the
+	// field cannot be confused for one another.
+	const txs = magiDepositTxs(amount, dc, instruction ?? creditTo, await allowanceOf());
 	const approve = txs.length > 1 ? txs[0] : undefined;
 	const deposit = txs[txs.length - 1];
 	let gas = DEPOSIT_TOKEN_GAS_BEFORE_APPROVE;

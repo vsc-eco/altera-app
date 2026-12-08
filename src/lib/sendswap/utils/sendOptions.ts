@@ -368,12 +368,21 @@ export function isSelectableSource(
  *   that sent the BTC, proven by the bot. (`canPayFrom` agrees: Bitcoin is
  *   payable by every login for exactly this reason.)
  * - **Native ETH on Ethereum.** The swap rides in the calldata of a transfer
- *   to the bridge vault, which `ReviewSwap` signs itself. ETH only: an ERC-20
- *   Transfer event carries no depositor-signed intent, so USDC has no such
- *   route. `swapOptions.from` lists ETH on Magi alone because that table also
- *   drives the deposit, withdraw and transfer pages — the swap card adds
- *   Ethereum to its own copy (`fromOptions`), so this rule names it directly
- *   instead of consulting the catalog.
+ *   to the bridge vault, which `ReviewSwap` signs itself.
+ * - **USDC on Ethereum.** An ERC-20 `Transfer` event carries no
+ *   depositor-signed intent, so this one could not exist until the bridge read
+ *   instructions from `MagiDeposit.depositToken`'s `recipient` argument —
+ *   which the depositor signs as part of their own L1 call (EXPLICIT-1).
+ *   account-mapping PR #35 did that, and mainnet has run it since 2026-12-06
+ *   (live code CID `bafkreiheqoqz…`, byte-identical to that build), so the
+ *   route is real now. ⚠️ Its instruction has to fit `MaxDepositRecipientLen`
+ *   = 128 bytes, which is why an Ethereum payout names the BARE `0x` address
+ *   rather than a full `did:pkh:eip155:1:` DID — see `buildEvmSwapInstruction`.
+ *
+ *   `swapOptions.from` lists both on Magi alone because that table also drives
+ *   the deposit, withdraw and transfer pages — the swap card adds Ethereum to
+ *   its own copy (`fromOptions`), so this rule names them directly instead of
+ *   consulting the catalog.
  *
  * Whether the signed-in wallet can actually pay from the network is a separate
  * question, and `isSourceOffered` answers it.
@@ -384,7 +393,8 @@ export function isOfferableSwapSource(
 ): boolean {
 	if (!coinValue || !networkValue) return false;
 	if (networkValue === Network.btcMainnet.value) return coinValue === btc.value;
-	if (networkValue === Network.ethMainnet.value) return coinValue === eth.value;
+	if (networkValue === Network.ethMainnet.value)
+		return coinValue === eth.value || coinValue === usdc.value;
 	return isSelectableSource(coinValue, networkValue);
 }
 

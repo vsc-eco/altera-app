@@ -252,14 +252,17 @@
 	 *  a custom token isn't in the static catalog, so a bare
 	 *  `swapOptions.from.find(...)` returns undefined and the click does
 	 *  nothing at all. */
-	// ETH can also be PAID FROM Ethereum: the transfer to the bridge vault
-	// carries the swap in its calldata (eth/evmSwapDeposit.ts). ETH only for
-	// now; USDC follows through MagiDeposit (EXPLICIT-1), never as a deposit
-	// first and a swap on Magi. Kept local, like toOptions: the shared
-	// catalog drives the deposit, withdraw and transfer pages too.
+	// ETH and USDC can also be PAID FROM Ethereum. ETH rides in the calldata of
+	// a transfer to the bridge vault; USDC cannot (an ERC-20 Transfer carries no
+	// depositor-signed intent) and goes through MagiDeposit.depositToken with
+	// the instructions in its `recipient` argument, which the depositor signs as
+	// part of their own call (EXPLICIT-1), never "deposit first, swap on Magi".
+	// Live on mainnet since 2026-12-06 (account-mapping PR #35). Kept local,
+	// like toOptions: the shared catalog drives the deposit, withdraw and
+	// transfer pages too.
 	const fromOptions = $derived<AssetOption[]>([
 		...swapOptions.from.map((o) =>
-			o.coin.value === Coin.eth.value ? { ...o, networks: [Network.magi, Network.ethMainnet] } : o
+			isEvmBridgeCoin(o.coin) ? { ...o, networks: [Network.magi, Network.ethMainnet] } : o
 		),
 		...customAssetOptions
 	]);

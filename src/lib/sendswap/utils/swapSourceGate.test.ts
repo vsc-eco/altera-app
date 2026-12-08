@@ -316,9 +316,20 @@ describe('isOfferableSwapSource: what the swap card may show', () => {
 		expect(isSelectableSource(Coin.btc.value, Network.btcMainnet.value)).toBe(false);
 	});
 
-	it('offers native ETH on Ethereum but not USDC', () => {
+	// USDC was refused here until the bridge could read instructions from
+	// MagiDeposit.depositToken's `recipient` (account-mapping PR #35, live on
+	// mainnet 2026-12-06). Before that an ERC-20 Transfer carried no
+	// depositor-signed intent and there was no channel for it at all.
+	it('offers both ETH and USDC on Ethereum', () => {
 		expect(isOfferableSwapSource(Coin.eth.value, Network.ethMainnet.value)).toBe(true);
-		expect(isOfferableSwapSource(Coin.usdc.value, Network.ethMainnet.value)).toBe(false);
+		expect(isOfferableSwapSource(Coin.usdc.value, Network.ethMainnet.value)).toBe(true);
+	});
+
+	// Both are funded without `send()` ever running, so the narrower gate must
+	// stay shut for them — widening IT would reopen H1.
+	it('still refuses both at the send() gate', () => {
+		expect(isSelectableSource(Coin.eth.value, Network.ethMainnet.value)).toBe(false);
+		expect(isSelectableSource(Coin.usdc.value, Network.ethMainnet.value)).toBe(false);
 	});
 
 	it('offers nothing else on either mainnet', () => {

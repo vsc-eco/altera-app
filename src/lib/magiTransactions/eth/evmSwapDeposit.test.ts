@@ -182,3 +182,99 @@ describe('meetsEthDepositMinimum (the bridge never acts on less: DUST-1)', () =>
 			expect(meetsEthDepositMinimum(no)).toBe(false);
 	});
 });
+
+/**
+ * The USDC channel: MagiDeposit.depositToken's `recipient` argument, which the
+ * bridge has read as instructions since account-mapping PR #35 (live on
+ * mainnet 2026-12-06). Same grammar as the calldata channel, one bound and one
+ * spelling of its own.
+ */
+describe('buildEvmSwapInstruction: the USDC deposit-recipient channel', () => {
+	const usdcToHive = {
+		...toHive,
+		fromCoin: Coin.usdc.value,
+		channel: 'deposit_recipient' as const
+	};
+
+	it('builds the same instruction USDC pays with', () => {
+		const r = buildEvmSwapInstruction(usdcToHive);
+		expect(r.ok).toBe(true);
+		if (!r.ok) return;
+		expect(pairs(r.instruction)).toEqual({
+			swap_to: 'hive:alice',
+			asset_out: Coin.hbd.value,
+			min_amount_out: '8000',
+			destination_chain: 'HIVE'
+		});
+	});
+
+	it('fits the 128-byte recipient bound, and says so when it does not', () => {
+		const ok = buildEvmSwapInstruction(usdcToHive);
+		expect(ok.ok && new TextEncoder().encode(ok.instruction).length).toBeLessThanOrEqual(128);
+		// A 70-digit floor is inside uint256 but pushes the string over the bound.
+		const over = buildEvmSwapInstruction({ ...usdcToHive, minAmountOut: '9'.repeat(70) });
+		expect(over.ok).toBe(false);
+		expect(!over.ok && over.error).toMatch(/128/);
+	});
+
+	// The calldata channel is unbounded and keeps the explicit DID; the deposit
+	// one cannot afford it (135 bytes against 118), and the contract's
+	// `namedIdentity` re-derives the checksummed DID from the bare address.
+	it('ETH settlement: calldata names the full DID, which is why it will not fit here', () => {
+		const toEth = {
+			recipient: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+			toCoin: Coin.eth.value,
+			toNetwork: Network.ethMainnet.value,
+			minAmountOut: '1000000000000000'
+		};
+		const viaCalldata = buildEvmSwapInstruction({ ...toEth, fromCoin: Coin.usdc.value });
+		expect(viaCalldata.ok).toBe(true);
+		if (viaCalldata.ok) {
+			expect(pairs(viaCalldata.instruction).swap_to).toBe(
+				'did:pkh:eip155:1:0x742d35cc6634c0532925a3b844bc454e4438f44e'
+			);
+			expect(new TextEncoder().encode(viaCalldata.instruction).length).toBeGreaterThan(128);
+		}
+	});
+
+	// Refused rather than sent: the only Ethereum payout a USDC input can ask
+	// for is ETH, and an ETH payout wants payout_gas_limit — 23 bytes the
+	// 128-byte budget has no room for. Without it a payout to an address that
+	// has never been seen can mine status 0.
+	it('refuses to settle back on Ethereum, with the reason', () => {
+		const r = buildEvmSwapInstruction({
+			...usdcToHive,
+			recipient: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+			toCoin: Coin.eth.value,
+			toNetwork: Network.ethMainnet.value
+		});
+		expect(r.ok).toBe(false);
+		expect(!r.ok && r.error).toMatch(/Magi or Hive, not back on Ethereum/);
+	});
+
+	// The same-asset guard used to be hardcoded to ETH, so it would have let a
+	// USDC-into-USDC swap through while refusing USDC into ETH.
+	it('the same asset on the same chain is refused per INPUT coin', () => {
+		const sameAsset = buildEvmSwapInstruction({
+			...usdcToHive,
+			recipient: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+			toCoin: Coin.usdc.value,
+			toNetwork: Network.ethMainnet.value
+		});
+		expect(sameAsset.ok).toBe(false);
+		expect(!sameAsset.ok && sameAsset.error).toMatch(/other than USDC/);
+		// and ETH input keeps its own wording
+		const eth = buildEvmSwapInstruction({
+			recipient: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+			toCoin: Coin.eth.value,
+			toNetwork: Network.ethMainnet.value,
+			minAmountOut: '1'
+		});
+		expect(!eth.ok && eth.error).toMatch(/other than ETH/);
+	});
+
+	it('still demands a positive floor: a zero one is not protection (RP-8)', () => {
+		for (const min of ['0', '', '-1', 'abc'])
+			expect(buildEvmSwapInstruction({ ...usdcToHive, minAmountOut: min }).ok).toBe(false);
+	});
+});

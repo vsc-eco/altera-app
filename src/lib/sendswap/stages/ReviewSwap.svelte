@@ -33,12 +33,16 @@
 	import {
 		buildEvmSwapInstruction,
 		ETH_DEPOSIT_MINIMUM_TEXT,
-		meetsEthDepositMinimum
+		meetsEthDepositMinimum,
+		meetsUsdcDepositMinimum,
+		usdcDepositMinimumText
 	} from '$lib/magiTransactions/eth/evmSwapDeposit';
 	import {
 		fetchActiveVaultAddress,
+		fetchDepositContractAddress,
 		sendBridgeDepositFromWallet
 	} from '$lib/magiTransactions/eth/bridgeDeposit';
+	import { evmMinDeposit } from '$lib/stores/currentBalance';
 	import {
 		ALTERA_FEE_BPS,
 		alteraFeePct,
@@ -171,33 +175,53 @@
 	 * an L1 transfer to the bridge vault — so send() has no route for it and
 	 * confirming does that transfer here instead.
 	 *
-	 * Native ETH only: an ERC-20 Transfer event carries no depositor-signed
-	 * intent, so the bridge reads none for USDC.
+	 * ETH rides in that transfer's calldata. USDC cannot — an ERC-20 Transfer
+	 * event carries no depositor-signed intent — so it goes through
+	 * MagiDeposit.depositToken with the instruction in its `recipient`
+	 * argument, which the depositor signs as part of their own call
+	 * (EXPLICIT-1). The bridge has read that since account-mapping PR #35, live
+	 * on mainnet 2026-12-06. Both land in `sendBridgeDepositFromWallet`, which
+	 * picks the channel from the coin.
 	 */
 	const payWithEthWallet = $derived(
 		txState.kind === 'swap' &&
 			auth.value?.provider === 'reown' &&
 			!!auth.value.did?.startsWith('did:pkh:eip155:') &&
 			txState.from?.network.value === Network.ethMainnet.value &&
-			fromCoin.value === Coin.eth.value
+			(fromCoin.value === Coin.eth.value || fromCoin.value === Coin.usdc.value)
 	);
+	/** USDC takes the deposit-recipient channel, which is bounded at 128 bytes
+	 *  and cannot settle back on Ethereum; ETH takes the unbounded calldata. */
+	const payWithUsdcWallet = $derived(payWithEthWallet && fromCoin.value === Coin.usdc.value);
 
 	/** The instruction this swap would send, or why it cannot be built. */
 	const ethSwapInstruction = $derived(
 		payWithEthWallet && txState.to
 			? buildEvmSwapInstruction({
 					recipient: txState.toUsername,
+					fromCoin: fromCoin.value,
+					channel: payWithUsdcWallet ? 'deposit_recipient' : 'calldata',
 					toCoin: txState.to.coin.value,
 					toNetwork: txState.to.network.value,
 					minAmountOut: asSwap?.minAmountOut
 				})
 			: null
 	);
+	const belowBridgeMinimum = $derived.by(() => {
+		if (!payWithEthWallet) return undefined;
+		const amount = txState.fromAmount || '0';
+		if (payWithUsdcWallet) {
+			const min = $evmMinDeposit.usdc;
+			if (meetsUsdcDepositMinimum(amount, min)) return undefined;
+			return usdcDepositMinimumText(min);
+		}
+		return meetsEthDepositMinimum(amount) ? undefined : ETH_DEPOSIT_MINIMUM_TEXT;
+	});
 	const ethSwapBlocked = $derived(
 		ethSwapInstruction && !ethSwapInstruction.ok
 			? ethSwapInstruction.error
-			: payWithEthWallet && !meetsEthDepositMinimum(txState.fromAmount || '0')
-				? `A swap paid from Ethereum needs at least ${ETH_DEPOSIT_MINIMUM_TEXT}: the bridge does not act on less, so it would be neither swapped nor sent back.`
+			: belowBridgeMinimum
+				? `A swap paid from Ethereum needs at least ${belowBridgeMinimum}: the bridge does not act on less, so it would be neither swapped nor sent back.`
 				: undefined
 	);
 
@@ -215,11 +239,25 @@
 			const vault = await fetchActiveVaultAddress(did);
 			if (!vault)
 				throw new Error('The bridge vault could not be read just now. Try again in a moment.');
+			// USDC is paid through MagiDeposit, so it needs that contract's
+			// address. There is no account in this route to derive it from — the
+			// instruction occupies the argument an account would — so it is read
+			// here, from the login's own DID, as the deposit page does.
+			const depositContract = payWithUsdcWallet
+				? await fetchDepositContractAddress(did)
+				: undefined;
+			if (payWithUsdcWallet && !depositContract)
+				throw new Error(
+					'The bridge deposit contract could not be read just now. Try again in a moment.'
+				);
 			ethSentHash = await sendBridgeDepositFromWallet(
 				new CoinAmount(txState.fromAmount || '0', fromCoin),
 				vault,
 				auth.value?.address ?? '',
-				{ instruction: ethSwapInstruction.instruction }
+				{
+					instruction: ethSwapInstruction.instruction,
+					...(depositContract ? { depositContract } : {})
+				}
 			);
 		} catch (err) {
 			ethSendError = err instanceof Error ? err.message : String(err);

@@ -26,10 +26,25 @@
  *    depositor-signed and final, so the contract will not refuse the map and
  *    strand the ETH on L1. It therefore has to be right before signing.
  *
- * USDC cannot take this route: an ERC-20 Transfer carries no depositor-signed
- * intent. A USDC swap from Ethereum goes through MagiDeposit.depositToken with
- * the instructions in its recipient, once the bridge reads them there
- * (EXPLICIT-1); never "deposit first, then swap on Magi" (owner 12-02).
+ * USDC cannot take the CALLDATA route: an ERC-20 Transfer carries no
+ * depositor-signed intent. It takes the other channel instead —
+ * `MagiDeposit.depositToken(token, amount, recipient)` with the instructions in
+ * that `recipient` argument, which the depositor signs as part of their own
+ * call (EXPLICIT-1); never "deposit first, then swap on Magi" (owner 12-02).
+ * account-mapping PR #35 taught the bridge to read it, and mainnet has run that
+ * build since 2026-12-06.
+ *
+ * The two channels take the SAME grammar and differ in exactly one way, which
+ * is why they share this builder rather than growing a second copy:
+ *
+ *  - calldata is unbounded, so an Ethereum payout can name a full
+ *    `did:pkh:eip155:1:` DID.
+ *  - the deposit recipient is capped at `MaxDepositRecipientLen` = 128 bytes,
+ *    which mirrors MagiDeposit's own Solidity bound. A payout spelled as a full
+ *    DID needs 135 bytes and CANNOT BE SENT; the bare `0x` address needs 118
+ *    and fits, and the contract's `namedIdentity` re-derives the checksummed
+ *    DID from it. So that channel names the bare address, and the cap is
+ *    enforced here rather than discovered by a reverting deposit.
  */
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 import { hasPositiveMinAmountOut } from '$lib/sendswap/utils/minAmountOut';
@@ -58,6 +73,33 @@ export function meetsEthDepositMinimum(amountEth: string): boolean {
 /** The minimum as text, e.g. "0.001 ETH". */
 export const ETH_DEPOSIT_MINIMUM_TEXT = `${EVM_MIN_ETH_DEPOSIT_WEI / 1e18} ETH`;
 
+/**
+ * Whether `amountUsdc` (USDC, as typed) reaches the bridge's minimum. Below it
+ * a deposit is not credited and stays in the vault (DUST-1) — neither swapped
+ * nor sent back — so it must not be signed at all.
+ *
+ * Unlike ETH's, this minimum is read from the bridge rather than being a
+ * constant, so the caller passes it in (`evmMinDeposit.usdc`). `null` means it
+ * has not been read yet: that is not a reason to block, and the deposit path
+ * checks the amount again against fresh numbers before anything is signed.
+ */
+export function meetsUsdcDepositMinimum(amountUsdc: string, minChainUnits: number | null): boolean {
+	if (minChainUnits == null) return true;
+	try {
+		return (
+			BigInt(toChainUnits(new CoinAmount(amountUsdc || '0', Coin.usdc))) >= BigInt(minChainUnits)
+		);
+	} catch {
+		return false;
+	}
+}
+
+/** That minimum as text, e.g. "1 USDC". */
+export function usdcDepositMinimumText(minChainUnits: number | null): string {
+	if (minChainUnits == null) return '';
+	return `${minChainUnits / 10 ** Coin.usdc.decimalPlaces} ${Coin.usdc.label}`;
+}
+
 /** The contract's cap on the instruction list; over it, parsing is skipped
  *  entirely and the depositor is credited (MaxDepositInstructions = 16). */
 export const MAX_DEPOSIT_INSTRUCTIONS = 16;
@@ -66,9 +108,25 @@ export const MAX_DEPOSIT_INSTRUCTIONS = 16;
  *  both ends, but it has to be anchored to reject a trailing "!" here. */
 const HIVE_NAME = new RegExp(`${hiveRegex}$`);
 
+/** Which of the bridge's two instruction channels the string will travel in.
+ *  `calldata` = a native-ETH transfer's `data`; `deposit_recipient` =
+ *  MagiDeposit.depositToken's `recipient` argument, used by USDC. */
+export type EvmInstructionChannel = 'calldata' | 'deposit_recipient';
+
+/** MagiDeposit's own bound on the recipient string, mirrored from the
+ *  contract (`constants.MaxDepositRecipientLen`). A longer one is refused by
+ *  `parseDepositLog` and the deposit is never routed. */
+export const MAX_DEPOSIT_RECIPIENT_BYTES = 128;
+
 export type EvmSwapInstructionInput = {
 	/** The receiver, as typed: a Hive name, a Magi DID, or a 0x address. */
 	recipient?: string;
+	/** The INPUT coin's value. A swap into the same asset on the same chain is
+	 *  not a swap; which asset that is depends on what is being paid with. */
+	fromCoin?: string;
+	/** Which channel carries the string. Decides the Ethereum-payout spelling
+	 *  and whether the 128-byte bound applies. */
+	channel?: EvmInstructionChannel;
 	/** The output coin's value, which becomes `asset_out`. */
 	toCoin: string;
 	/** The network the output settles on, which becomes `destination_chain`. */
@@ -92,14 +150,37 @@ export type EvmSwapInstruction =
  * cannot be built. The string is UTF-8, to be sent as the transaction's `data`.
  */
 export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwapInstruction {
-	if (input.toCoin === Coin.eth.value && input.toNetwork === Network.ethMainnet.value) {
-		return { ok: false, error: 'Pick something other than ETH on Ethereum to swap into.' };
+	const fromCoin = input.fromCoin ?? Coin.eth.value;
+	const channel: EvmInstructionChannel = input.channel ?? 'calldata';
+	const payLabel = fromCoin === Coin.usdc.value ? Coin.usdc.label : Coin.eth.label;
+	// The same asset on the same chain is not a swap. Which asset that is
+	// depends on what is being paid with: USDC into ETH on Ethereum is a real
+	// pair and must stay allowed, so this cannot stay hardcoded to ETH.
+	if (input.toCoin === fromCoin && input.toNetwork === Network.ethMainnet.value) {
+		return {
+			ok: false,
+			error: `Pick something other than ${payLabel} on Ethereum to swap into.`
+		};
 	}
 
 	let destinationChain: string;
 	if (input.toNetwork === Network.hiveMainnet.value) {
 		destinationChain = 'HIVE';
 	} else if (input.toNetwork === Network.ethMainnet.value) {
+		// ⚠️ Not on the deposit channel. The only Ethereum payout a USDC input
+		// can ask for is ETH (USDC into USDC is the same-asset case above), and
+		// an ETH payout wants `payout_gas_limit` — the BTC route sets one, and a
+		// payout to an address that has never been seen mines status 0 without
+		// it. The budget cannot carry both: the bare-address instruction is
+		// already 118 of the 128 bytes and `&payout_gas_limit=25200` needs 23
+		// more. Refused here with the reason rather than sent as a swap whose
+		// payout can silently fail on L1.
+		if (channel === 'deposit_recipient') {
+			return {
+				ok: false,
+				error: `A swap paid with ${payLabel} from Ethereum can settle on Magi or Hive, not back on Ethereum.`
+			};
+		}
 		destinationChain = 'ETH';
 	} else if (input.toNetwork === Network.magi.value) {
 		// Settling on Magi names MAGI rather than leaving the key out. The
@@ -115,9 +196,15 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 	} else if (input.toNetwork === Network.btcMainnet.value) {
 		// The router pays out on Bitcoin only with a Bitcoin return address for
 		// the sender, and an Ethereum sender has none the BTC contract can name.
-		return { ok: false, error: 'A swap paid with ETH can settle on Magi, Hive or Ethereum.' };
+		return {
+			ok: false,
+			error: `A swap paid with ${payLabel} can settle on Magi, Hive or Ethereum.`
+		};
 	} else {
-		return { ok: false, error: 'A swap paid with ETH can settle on Magi, Hive or Ethereum.' };
+		return {
+			ok: false,
+			error: `A swap paid with ${payLabel} can settle on Magi, Hive or Ethereum.`
+		};
 	}
 
 	const raw = (input.recipient ?? '').trim().replace(/^@/, '');
@@ -129,7 +216,14 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 		if (!/^0x[0-9a-fA-F]{40}$/.test(addr) || /^0x0{40}$/.test(addr)) {
 			return { ok: false, error: 'Enter an Ethereum address to receive on Ethereum.' };
 		}
-		recipient = `did:pkh:eip155:1:${addr.toLowerCase()}`;
+		// 118 bytes as a bare address against 135 as a full DID: only the bare
+		// form fits the 128-byte deposit recipient, and the contract's
+		// `namedIdentity` turns it back into the checksummed DID that reaches
+		// the router. Calldata has no such bound, so it keeps the explicit DID.
+		recipient =
+			channel === 'deposit_recipient'
+				? addr.toLowerCase()
+				: `did:pkh:eip155:1:${addr.toLowerCase()}`;
 	} else {
 		const did = getDidFromUsername(raw);
 		if (!did || !(did.startsWith('hive:') || did.startsWith('did:pkh:'))) {
@@ -170,5 +264,20 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 		// check belongs here rather than in a comment.
 		return { ok: false, error: 'Too many swap instructions for the bridge to read.' };
 	}
-	return { ok: true, instruction: parts.join('&'), recipient };
+	const instruction = parts.join('&');
+	// The deposit channel's hard bound. Over it the Deposit log is refused
+	// outright (`parseDepositLog`), so the USDC would arrive unrouted rather
+	// than swapped — refuse before signing instead.
+	if (channel === 'deposit_recipient') {
+		const bytes = new TextEncoder().encode(instruction).length;
+		if (bytes > MAX_DEPOSIT_RECIPIENT_BYTES) {
+			return {
+				ok: false,
+				error:
+					`This swap's instructions are ${bytes} bytes and a ${payLabel} deposit can carry ` +
+					`${MAX_DEPOSIT_RECIPIENT_BYTES}. A shorter receiver name would fit.`
+			};
+		}
+	}
+	return { ok: true, instruction, recipient };
 }

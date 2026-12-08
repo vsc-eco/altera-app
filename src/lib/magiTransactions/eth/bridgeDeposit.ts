@@ -31,46 +31,59 @@ import { CoinAmount } from '$lib/currency/CoinAmount';
 import { toChainUnits } from '$lib/currency/chainAmount';
 import { Coin } from '$lib/sendswap/utils/sendOptions';
 import { ETH_CHAIN_ID, EVM_BRIDGE_CONTRACT_ID, USDC_TOKEN_ADDRESS } from '$lib/constants';
-import { DEPOSIT_TOKEN_GAS_BEFORE_APPROVE, depositTiming, magiDepositTxs } from './magiDeposit';
+import { readAgreed } from '$lib/nodeSelection/agreedRead';
+import {
+	DEPOSIT_TOKEN_GAS_BEFORE_APPROVE,
+	depositTiming,
+	magiDepositAddressFor,
+	magiDepositTxs
+} from './magiDeposit';
 import { MAX_DEPOSIT_RECIPIENT_BYTES } from './evmSwapDeposit';
 
 /**
- * The address deposits go to: the bridge's active vault generation, read with
- * a vaultInfo dry run (null if the node cannot say or no generation is active).
+ * The address deposits go to: the bridge's active vault generation, as nodes of
+ * two operators name it (readAgreed; null otherwise).
+ *
+ * ALTERA-SINGLE-NODE-DEPOSIT-DEST-1: it used to come from one node's vaultInfo
+ * dry run, so one lying or hijacked node could name its own "vault" (and, by
+ * CREATE2, its own MagiDeposit) and every ETH/USDC deposit and ETH-paid swap
+ * went there.
  */
 export async function fetchActiveVaultAddress(callerDid: string): Promise<string | null> {
-	try {
-		const res = await queryOnce(new SimulateContractCallsStore(), {
-			variables: {
-				account: callerDid,
-				input: {
-					tx_id: `altera-vault-${Date.now()}`,
-					required_auths: [callerDid],
-					calls: [
-						{
-							contract_id: EVM_BRIDGE_CONTRACT_ID,
-							action: 'vaultInfo',
-							payload: '{}',
-							rc_limit: 5000
-						}
-					]
-				}
-			},
-			policy: 'NetworkOnly'
-		});
-		const sim = res.data?.simulateContractCalls?.[0];
-		if (!sim?.success || !sim.ret) return null;
-		const info = JSON.parse(sim.ret) as {
-			active?: number;
-			generations?: { generation: number; address?: string; status?: string }[];
-		};
-		const gen = info.generations?.find((g) => g.generation === info.active);
-		return gen?.address ? getAddress(gen.address) : null;
-	} catch (err) {
-		console.error('vaultInfo dry run failed', err);
-		return null;
-	}
+	return readAgreed<{ simulateContractCalls?: { success?: boolean; ret?: string | null }[] }>(
+		'vault',
+		VAULT_QUERY,
+		{
+			input: {
+				tx_id: `altera-vault-${Date.now()}`,
+				required_auths: [callerDid],
+				calls: [
+					{
+						contract_id: EVM_BRIDGE_CONTRACT_ID,
+						action: 'vaultInfo',
+						payload: '{}',
+						rc_limit: 5000
+					}
+				]
+			}
+		},
+		(data) => {
+			const sim = data.simulateContractCalls?.[0];
+			if (!sim?.success || !sim.ret) throw new Error('no vaultInfo');
+			const info = JSON.parse(sim.ret) as {
+				active?: number;
+				generations?: { generation: number; address?: string }[];
+			};
+			const gen = info.generations?.find((g) => g.generation === info.active);
+			return gen?.address && isAddress(gen.address) ? getAddress(gen.address) : null;
+		}
+	);
 }
+
+const VAULT_QUERY = `query VaultCheck($input: SimulateContractCallsInput!) {
+	localNodeInfo { last_processed_block }
+	simulateContractCalls(input: $input) { success ret }
+}`;
 
 /** The calldata a plain ETH deposit carries to credit `recipient` (e.g. "hive:alice"). */
 export function depositToCalldata(recipient: string): Hex {
@@ -266,6 +279,12 @@ export async function sendBridgeDepositFromWallet(
 			'The bridge deposit contract could not be read just now. Try again in a moment.'
 		);
 	const dc = getAddress(found);
+	// Only ever the MagiDeposit the bridge derives for its own vault (CREATE2), as
+	// on the any-login path (sendMagiDepositFromBrowserWallet).
+	if (magiDepositAddressFor(vault) !== dc)
+		throw new Error(
+			`The deposit contract ${dc} is not the bridge's MagiDeposit for its vault ${vault}, so nothing was sent.`
+		);
 	const allowanceOf = () =>
 		readContract(config, {
 			address: usdc,

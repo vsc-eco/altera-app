@@ -62,7 +62,7 @@
 		fetchActiveVaultAddress(did).then((a) => {
 			if (auth.value?.did !== did) return;
 			vaultAddress = a;
-			if (!a) vaultError = 'The bridge has no active vault right now. Try again later.';
+			if (!a) vaultError = 'The bridge vault could not be confirmed just now. Try again later.';
 		});
 		fetchDepositContractAddress(did).then((a) => {
 			if (auth.value?.did !== did) return;

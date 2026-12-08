@@ -451,3 +451,76 @@ export async function sendMagiDepositFromBrowserWallet(
 	}
 	return last;
 }
+
+/**
+ * A swap paid with native ETH, signed by a wallet installed in this browser.
+ *
+ * The same transaction `sendBridgeDepositFromWallet` sends through Reown — a
+ * plain transfer to the bridge vault whose `data` is the UTF-8 of the swap
+ * instruction (`buildEvmSwapInstruction`, channel `calldata`) — but asked of an
+ * EIP-1193 provider directly, so a Hive login can pay from Ethereum without the
+ * wallet becoming the login. The caller wraps it in `withSideWallet`.
+ *
+ * It is NOT a `MagiDeposit.deposit(recipient)` call: that calldata is
+ * ABI-encoded and the bridge would read it as one meaningless instruction, so
+ * the ETH would be credited unrouted instead of swapped (evmSwapDeposit.ts).
+ * USDC is the other way round — it has no calldata channel at all and goes
+ * through `sendMagiDepositFromBrowserWallet` with the instruction in
+ * depositToken's `recipient`.
+ *
+ * Everything a signature could be wasted on is checked first, as the deposit
+ * path does: the wallet is on Ethereum, the chosen account holds the ETH and
+ * its gas, and the transfer simulates.
+ */
+export async function sendVaultSwapFromBrowserWallet(
+	amount: CoinAmount<Coin>,
+	vault: string,
+	instruction: string,
+	wallet: Eip1193
+): Promise<Hex> {
+	if (amount.coin.value !== Coin.eth.value)
+		throw new Error(`${amount.coin.label} cannot carry a swap in an Ethereum transfer`);
+	const swap = instruction.trim();
+	if (!swap) throw new Error('The swap has no instructions, so nothing was sent.');
+	const to = getAddress(vault);
+	const from = await chooseAccount(wallet);
+	const chainHex = toHex(ETH_CHAIN_ID);
+	const onChain = async () =>
+		((await wallet.request({ method: 'eth_chainId' })) as string).toLowerCase() === chainHex;
+	if (!(await onChain())) {
+		await wallet.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: chainHex }] });
+		if (!(await onChain()))
+			throw new Error(
+				`The wallet is not on ${ETH_CHAIN_ID === 1 ? 'Ethereum' : 'Sepolia'}; switch it there and try again.`
+			);
+	}
+	const want = BigInt(toChainUnits(amount));
+	const tx: WalletTx = { to, value: toHex(want), data: toHex(swap) };
+	const eth = hexInt(await wallet.request({ method: 'eth_getBalance', params: [from, 'latest'] }));
+	// Before the signature, not after: a transfer the account cannot cover
+	// fails in the wallet, and one that leaves nothing for the gas cannot be
+	// sent at all. The amount is the user's whole position in this swap, so a
+	// wrong account here is worse than a refused send.
+	if (eth < want)
+		throw new Error(
+			`The wallet account ${from} holds ${formatEther(eth)} ETH, less than the ${formatEther(want)} ETH to swap, so nothing was sent. Pick an account that holds it.`
+		);
+	const gas = await estimate(wallet, from, tx);
+	const gasPrice = hexInt(await wallet.request({ method: 'eth_gasPrice' }));
+	const needEth = (gas * gasPrice * 12n) / 10n + want;
+	if (eth < needEth)
+		throw new Error(
+			`The wallet account ${from} holds ${formatEther(eth)} ETH; the swap plus its gas needs about ${formatEther(needEth)} ETH, so nothing was sent.`
+		);
+	const hash = (await wallet.request({
+		method: 'eth_sendTransaction',
+		params: [{ from, ...tx }]
+	})) as Hex;
+	const r = await waitForReceipt(wallet, from, hash);
+	if (r === '0x0') throw new Error(`The swap transaction reverted (${hash}).`);
+	if (r === 'replaced')
+		throw new Error(
+			`The wallet replaced the swap transaction ${hash} (sped up or cancelled in the wallet). If the replacement went through the swap runs as usual; check the wallet's activity.`
+		);
+	return hash;
+}

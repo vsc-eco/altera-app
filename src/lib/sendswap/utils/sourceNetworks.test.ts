@@ -5,6 +5,7 @@ import {
 	canPayFrom,
 	isSourceOffered,
 	mustMoveSourceToMagi,
+	needsEvmWallet,
 	needsHiveConnection
 } from './sourceNetworks';
 import { Network } from './sendOptions';
@@ -44,26 +45,62 @@ describe('canPayFrom: the sources each login can pay a swap from', () => {
 	it('Bitcoin: every login, because the sender need not be the login', () => {
 		for (const a of [btc, hive, evm]) expect(canPayFrom(Network.btcMainnet.value, a)).toBe(true);
 	});
-	it('Ethereum: only an EVM login, whose signature carries the instruction', () => {
+	/**
+	 * Ethereum needs an EVM SIGNATURE — the instruction rides in the calldata of
+	 * a transfer the depositor signs, so unlike BTC there is no address someone
+	 * on another chain could pay instead — but not an EVM LOGIN. A wallet
+	 * installed in this browser signs beside a Hive login without becoming it
+	 * (sideWallet.ts), which is what the Ethereum deposit page already does.
+	 * Refusing the source cost a Hive user holding ETH on Ethereum every route
+	 * to it: the card hid Ethereum and offered Magi, where that balance is not.
+	 */
+	it('Ethereum: a Hive login too, which has a browser wallet sign beside it', () => {
 		expect(canPayFrom(Network.ethMainnet.value, evm)).toBe(true);
-		expect(canPayFrom(Network.ethMainnet.value, hive)).toBe(false);
+		expect(canPayFrom(Network.ethMainnet.value, hive)).toBe(true);
+	});
+	/**
+	 * The one login that cannot: a browser Ethereum wallet asked to sign while
+	 * Reown holds the login is adopted by Reown's own connectors and can replace
+	 * it, so paying for a swap would log a Bitcoin user out of their account.
+	 * The deposit page refuses the same combination for the same reason.
+	 */
+	it('Ethereum: not a Reown Bitcoin login, whose login the wallet could replace', () => {
 		expect(canPayFrom(Network.ethMainnet.value, btc)).toBe(false);
 	});
-	it('nothing without a login, and no unknown network', () => {
-		expect(canPayFrom(Network.ethMainnet.value, undefined)).toBe(false);
+	it('no unknown network, whatever the login', () => {
 		expect(canPayFrom('somewhere', hive)).toBe(false);
+		expect(canPayFrom('somewhere', undefined)).toBe(false);
+	});
+	/**
+	 * With no login there is nothing to refuse, exactly as for the other three
+	 * sources — `isSourceOffered` is what holds the logged-out and still-
+	 * resolving cases, and it hides nothing. Ethereum used to be the exception
+	 * here only because it demanded a matching login.
+	 */
+	it('refuses no mainnet when there is no login to judge', () => {
+		for (const net of [
+			Network.hiveMainnet.value,
+			Network.btcMainnet.value,
+			Network.ethMainnet.value
+		]) {
+			expect(canPayFrom(net, undefined)).toBe(true);
+		}
 	});
 });
 
 describe('mustMoveSourceToMagi: only replaces a source for a login we know', () => {
 	const authed = (value: object) => ({ status: 'authenticated', value });
 
-	// Ethereum is the one source that genuinely cannot be funded from another
-	// login: the swap rides in the calldata of a transfer the depositor signs,
-	// so there is no address somebody on another chain could pay instead.
+	// A Reown Bitcoin login is now the only one an Ethereum source is taken
+	// away from, and not over the signature: a browser Ethereum wallet asked to
+	// sign beside that login can replace it (sideWallet.ts). A Hive login keeps
+	// the source — it has that wallet sign beside it, which is the whole point.
 	it('replaces a source the signed-in wallet cannot pay from', () => {
-		expect(mustMoveSourceToMagi(Network.ethMainnet.value, authed(hive))).toBe(true);
 		expect(mustMoveSourceToMagi(Network.ethMainnet.value, authed(btc))).toBe(true);
+	});
+
+	it('leaves an Ethereum source alone on a Hive login — a browser wallet signs it', () => {
+		expect(mustMoveSourceToMagi(Network.ethMainnet.value, authed(hive))).toBe(false);
 	});
 
 	it('leaves a Bitcoin source alone on any login — it is funded externally', () => {
@@ -180,7 +217,8 @@ describe('isSourceOffered: what the source step shows before a login resolves', 
 		// Offered to a wallet login too: it brings a Hive account along to sign.
 		expect(isSourceOffered(Network.hiveMainnet.value, evm)).toBe(true);
 		expect(isSourceOffered(Network.ethMainnet.value, evm)).toBe(true);
-		expect(isSourceOffered(Network.ethMainnet.value, hive)).toBe(false);
+		// Offered to a Hive login too: a wallet in this browser signs beside it.
+		expect(isSourceOffered(Network.ethMainnet.value, hive)).toBe(true);
 		expect(isSourceOffered(Network.magi.value, evm)).toBe(true);
 	});
 
@@ -250,6 +288,111 @@ describe('needsHiveConnection: when the Hive signature is still missing', () => 
 			if (needsHiveConnection(Network.hiveMainnet.value, authed(a))) {
 				expect(isSourceOffered(Network.hiveMainnet.value, authed(a))).toBe(true);
 			}
+		}
+	});
+});
+
+/**
+ * The other half of making Ethereum fundable from a Hive login — and NOT the
+ * twin of `needsHiveConnection`, which is the trap here.
+ *
+ * Hive needs its signature before the swap can be built, so that rule holds
+ * Review back and the card carries a Connect button. Ethereum's signature is
+ * taken AT Review, from a wallet this browser announces, so this rule blocks
+ * nothing: it says which of the two signing routes Review will take, and lets
+ * the card explain why no balance is shown for an address nobody has named.
+ */
+describe('needsEvmWallet: when a browser wallet signs beside the login', () => {
+	const authed = (value: object) => ({ status: 'authenticated' as const, value });
+
+	it('is true for a Hive login paying from Ethereum', () => {
+		expect(needsEvmWallet(Network.ethMainnet.value, authed(hive))).toBe(true);
+	});
+
+	it('is false for an EVM login, which signs there itself through Reown', () => {
+		expect(needsEvmWallet(Network.ethMainnet.value, authed(evm))).toBe(false);
+	});
+
+	/**
+	 * A Reown Bitcoin login is refused the source outright, so it must not be
+	 * offered a wallet step either — that would be a prompt for a source the
+	 * card does not show.
+	 */
+	it('is false for a Reown Bitcoin login, which is not offered the source at all', () => {
+		expect(needsEvmWallet(Network.ethMainnet.value, authed(btc))).toBe(false);
+	});
+
+	it('is false for every other source network', () => {
+		for (const net of [Network.magi.value, Network.hiveMainnet.value, Network.btcMainnet.value]) {
+			expect(needsEvmWallet(net, authed(hive))).toBe(false);
+		}
+	});
+
+	/** `{ status: 'pending' }` is the first frame of every page load and reads
+	 *  exactly like a non-EVM login, so acting on it would flash the wallet
+	 *  step at the EVM user whose login is about to land. */
+	it('claims nothing about a login that has not resolved', () => {
+		for (const auth of [
+			undefined,
+			{ status: 'none' as const },
+			{ status: 'pending' as const },
+			{ status: 'authenticated' as const }
+		]) {
+			expect(needsEvmWallet(Network.ethMainnet.value, auth)).toBe(false);
+		}
+	});
+
+	// Same invariant the Hive pair keeps: never ask about a source that is not
+	// offered.
+	it('only ever asks about a source that is actually offered', () => {
+		for (const a of [hive, evm, btc]) {
+			if (needsEvmWallet(Network.ethMainnet.value, authed(a))) {
+				expect(isSourceOffered(Network.ethMainnet.value, authed(a))).toBe(true);
+			}
+		}
+	});
+
+	// The two signing routes are exclusive and together cover every login the
+	// source is offered to: exactly one of them signs.
+	it('is the complement of an EVM login among the logins offered the source', () => {
+		for (const a of [hive, evm, btc]) {
+			const offered = canPayFrom(Network.ethMainnet.value, a);
+			const signsItself = !!a.did?.startsWith('did:pkh:eip155:');
+			expect(needsEvmWallet(Network.ethMainnet.value, authed(a))).toBe(offered && !signsItself);
+		}
+	});
+});
+
+/**
+ * Drift guard for the card's half, in the style of the one above: the rule is
+ * only worth anything while SwapOptions actually routes through it, and the
+ * difference from the Hive case is the part that will be "tidied up" by
+ * someone making the two symmetrical.
+ *
+ * `hiveSourceNeedsConnect` belongs in the Review blockers — the swap cannot be
+ * built without that signature. `needsEvmWallet` must NOT: the Ethereum
+ * signature is taken at Review from a browser wallet, so blocking on it here
+ * would refuse a swap the wallet can plainly make, which is the dead end this
+ * whole change exists to remove.
+ */
+describe('SwapOptions asks for the Ethereum wallet without blocking on it', () => {
+	const rel = 'src/lib/sendswap/stages/SwapOptions.svelte';
+	const src = readFileSync(resolve(process.cwd(), rel), 'utf-8');
+
+	it('reads the rule and renders the notice', () => {
+		expect(src).toMatch(/\bneedsEvmWallet\(/);
+		expect(src).toMatch(/<EvmSourceWalletNotice/);
+	});
+
+	it('never lists the EVM wallet step among the gates that hold Review back', () => {
+		// Every condition list that mentions the Hive prompt is a Review gate.
+		const gates = [...src.matchAll(/hiveSourceNeedsConnect\s*\)/g)];
+		expect(gates.length, 'the Hive gate is still there to compare against').toBeGreaterThan(0);
+		for (const m of gates) {
+			const list = src.slice(Math.max(0, m.index - 300), m.index);
+			expect(list, 'the EVM wallet step must not gate Review').not.toMatch(
+				/evmSourceUsesBrowserWallet|needsEvmWallet/
+			);
 		}
 	});
 });

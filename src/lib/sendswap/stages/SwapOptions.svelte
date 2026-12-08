@@ -38,9 +38,11 @@
 	} from '$lib/stores/currentBalance';
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
 	import HiveSourceConnectNotice from '$lib/sendswap/components/HiveSourceConnectNotice.svelte';
+	import EvmSourceWalletNotice from '$lib/sendswap/components/EvmSourceWalletNotice.svelte';
 	import {
 		isSourceOffered,
 		mustMoveSourceToMagi,
+		needsEvmWallet,
 		needsHiveConnection
 	} from '$lib/sendswap/utils/sourceNetworks';
 	import { checkReceiverFormat } from '$lib/sendswap/utils/receiverFormat';
@@ -530,6 +532,21 @@
 	 */
 	const hiveSourceNeedsConnect = $derived(
 		!!txState.from && needsHiveConnection(txState.from.network.value, auth)
+	);
+
+	/**
+	 * Paying from Ethereum with a login that cannot sign there — a Hive one.
+	 *
+	 * NOT the Hive case's twin in what it does. There the signature has to be
+	 * obtained before the swap can be built, so the card asks for it and holds
+	 * Review. Here it is obtained AT Review, from a wallet installed in this
+	 * browser (the Ethereum deposit page's own route, `withSideWallet`), so
+	 * nothing is held back: this only names the step and explains why no
+	 * balance is shown. Gating Review on it would refuse a swap the wallet can
+	 * plainly make.
+	 */
+	const evmSourceUsesBrowserWallet = $derived(
+		!!txState.from && needsEvmWallet(txState.from.network.value, auth)
 	);
 
 	// Custom-token balances live outside the native balance poller, so refresh
@@ -2183,6 +2200,13 @@
 					assetLabel={coinDisplayLabel(txState.from.coin)}
 					networkLabel={txState.from.network.label}
 				/>
+			{/if}
+
+			<!-- Paying from Ethereum without an EVM login: the browser's own
+			     wallet signs that transfer at Review. Review is NOT held back —
+			     unlike Hive there is nothing to connect first. -->
+			{#if evmSourceUsesBrowserWallet && txState.from}
+				<EvmSourceWalletNotice assetLabel={coinDisplayLabel(txState.from.coin)} />
 			{/if}
 
 			<!-- Swap Arrow -->

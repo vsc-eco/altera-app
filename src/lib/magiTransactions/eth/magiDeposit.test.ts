@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { decodeFunctionData, erc20Abi, getAddress } from 'viem';
+import { decodeFunctionData, erc20Abi, getAddress, hexToBytes, toHex } from 'viem';
 import { CoinAmount } from '$lib/currency/CoinAmount';
 import { Coin } from '$lib/sendswap/utils/sendOptions';
 import { ETH_CHAIN_ID, USDC_TOKEN_ADDRESS } from '$lib/constants';
@@ -10,6 +10,7 @@ import {
 	magiDepositAddressFor,
 	magiDepositTxs,
 	sendMagiDepositFromBrowserWallet,
+	sendVaultSwapFromBrowserWallet,
 	watchBrowserWallets,
 	type Eip1193
 } from './magiDeposit';
@@ -118,6 +119,13 @@ function fakeWallet(o: {
 					allowance = o.cap ?? (d.args[1] as bigint);
 				}
 			};
+		}
+		// A plain transfer to the bridge vault: the swap channel, whose `data` is
+		// the UTF-8 of the instruction rather than an ABI-encoded call. The
+		// chain neither reads nor validates it, so only the value matters here.
+		if (to === VAULT.toLowerCase()) {
+			if ((eth[from] ?? 0n) < BigInt(tx.value)) throw new Error('insufficient funds');
+			return () => (eth[from] -= BigInt(tx.value));
 		}
 		if (to === DC.toLowerCase()) {
 			const d = decodeFunctionData({ abi: MAGI_DEPOSIT_ABI, data: tx.data });
@@ -498,5 +506,97 @@ describe('discoverBrowserWallets (EIP-6963)', () => {
 		expect((await discoverBrowserWallets(10)).map((w) => w.id)).toEqual(['window.ethereum']);
 		g.ethereum = undefined;
 		expect(await discoverBrowserWallets(10)).toEqual([]);
+	});
+});
+
+/**
+ * The swap channel, signed by a browser wallet: a Hive login paying a swap with
+ * the ETH it holds on Ethereum. Same transaction `sendBridgeDepositFromWallet`
+ * sends through Reown — a plain transfer to the vault whose `data` carries the
+ * instruction as UTF-8 — asked of the wallet directly, so it never becomes the
+ * login (the caller wraps it in `withSideWallet`).
+ *
+ * The thing that must not drift: this is NOT a MagiDeposit call. The bridge
+ * reads a native-ETH deposit's intent from the raw calldata
+ * (`parseCalldataInstructions`), so an ABI-encoded `deposit(recipient)` would
+ * parse as one meaningless instruction and the ETH would be credited unrouted
+ * instead of swapped.
+ */
+describe('sendVaultSwapFromBrowserWallet', () => {
+	const SWAP = 'swap_to=hive:alice&asset_out=hive&min_amount_out=1234&destination_chain=HIVE';
+	const swap = (amt: string, w: Eip1193, coin = Coin.eth, instruction = SWAP, vault = VAULT) =>
+		sendVaultSwapFromBrowserWallet(new CoinAmount(amt, coin), vault, instruction, w);
+
+	beforeEach(() => Object.assign(depositTiming, { receiptPollMs: 1 }));
+
+	it('one plain transfer to the vault, the instruction as its UTF-8 calldata', async () => {
+		const f = fakeWallet({ chainId: '0xaa36a7' });
+		const hash = await swap('0.005', f.wallet);
+		expect(hash).toBe('0x' + '1'.padStart(64, 'a'));
+		expect(f.calls.map((c) => c.method).slice(0, 8)).toEqual([
+			'wallet_requestPermissions',
+			'eth_requestAccounts',
+			'eth_chainId',
+			'wallet_switchEthereumChain',
+			'eth_chainId',
+			'eth_getBalance',
+			'eth_estimateGas',
+			'eth_gasPrice'
+		]);
+		expect(f.sends()).toHaveLength(1);
+		const [tx] = f.sends();
+		expect(getAddress(tx.from)).toBe(getAddress(FROM));
+		// The VAULT, not the MagiDeposit contract.
+		expect(tx.to).toBe(getAddress(VAULT));
+		expect(BigInt(tx.value)).toBe(5_000_000_000_000_000n);
+		expect(tx.data).toBe(toHex(SWAP));
+		expect(new TextDecoder().decode(hexToBytes(tx.data))).toBe(SWAP);
+	});
+
+	// The regression that would turn the swap into a plain deposit, silently.
+	it('does not ABI-encode the instruction', async () => {
+		const f = fakeWallet({});
+		await swap('0.005', f.wallet);
+		const [tx] = f.sends();
+		expect(() => decodeFunctionData({ abi: MAGI_DEPOSIT_ABI, data: tx.data })).toThrow();
+	});
+
+	it('refuses USDC, which has no calldata channel at all', async () => {
+		const f = fakeWallet({});
+		await expect(swap('5', f.wallet, Coin.usdc)).rejects.toThrow(/cannot carry a swap/i);
+		expect(f.sends()).toHaveLength(0);
+	});
+
+	it('refuses an empty instruction rather than sending a bare transfer', async () => {
+		const f = fakeWallet({});
+		await expect(swap('0.005', f.wallet, Coin.eth, '   ')).rejects.toThrow(/no instructions/i);
+		expect(f.sends()).toHaveLength(0);
+	});
+
+	// Checked before the signature, as the deposit path does: the amount is the
+	// user's whole position in this swap.
+	it('refuses an account that does not hold the amount, naming it', async () => {
+		const f = fakeWallet({ eth: { [FROM]: 1_000_000_000_000_000n } });
+		await expect(swap('0.005', f.wallet)).rejects.toThrow(/holds 0.001 ETH, less than the 0.005/);
+		expect(f.sends()).toHaveLength(0);
+	});
+
+	it('refuses an account that cannot cover the gas on top of the amount', async () => {
+		// Holds exactly the amount: the 60k gas at 1 gwei has nothing left to
+		// come from, so the wallet would ask and then fail.
+		const f = fakeWallet({ eth: { [FROM]: 5_000_000_000_000_000n } });
+		await expect(swap('0.005', f.wallet)).rejects.toThrow(/plus its gas needs about/);
+		expect(f.sends()).toHaveLength(0);
+	});
+
+	it('refuses a wallet that will not move to Ethereum', async () => {
+		const f = fakeWallet({ chainId: '0xaa36a7', switchChain: 'ignore' });
+		await expect(swap('0.005', f.wallet)).rejects.toThrow(/not on (Ethereum|Sepolia)/);
+		expect(f.sends()).toHaveLength(0);
+	});
+
+	it('reports a transfer the wallet replaced instead of calling it sent', async () => {
+		const f = fakeWallet({ speedUp: 0 });
+		await expect(swap('0.005', f.wallet)).rejects.toThrow(/replaced the swap transaction/);
 	});
 });

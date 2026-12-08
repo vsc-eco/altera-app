@@ -42,6 +42,14 @@
 		fetchDepositContractAddress,
 		sendBridgeDepositFromWallet
 	} from '$lib/magiTransactions/eth/bridgeDeposit';
+	import {
+		sendMagiDepositFromBrowserWallet,
+		sendVaultSwapFromBrowserWallet,
+		watchBrowserWallets,
+		type BrowserWallet
+	} from '$lib/magiTransactions/eth/magiDeposit';
+	import { withSideWallet } from '$lib/auth/sideWallet';
+	import { canPayFrom, needsEvmWallet } from '$lib/sendswap/utils/sourceNetworks';
 	import { evmMinDeposit } from '$lib/stores/currentBalance';
 	import {
 		ALTERA_FEE_BPS,
@@ -185,10 +193,42 @@
 	 */
 	const payWithEthWallet = $derived(
 		txState.kind === 'swap' &&
-			auth.value?.provider === 'reown' &&
-			!!auth.value.did?.startsWith('did:pkh:eip155:') &&
 			txState.from?.network.value === Network.ethMainnet.value &&
-			(fromCoin.value === Coin.eth.value || fromCoin.value === Coin.usdc.value)
+			(fromCoin.value === Coin.eth.value || fromCoin.value === Coin.usdc.value) &&
+			// The login's own half of the question, shared with the source card
+			// rather than spelled a second time here: an EVM login signs through
+			// Reown, any other login has a browser wallet sign beside it, and a
+			// Reown Bitcoin login cannot do either (sourceNetworks.ts).
+			canPayFrom(Network.ethMainnet.value, auth.value)
+	);
+	/**
+	 * Who signs the L1 transfer: the login itself (an EVM login, through Reown)
+	 * or a wallet installed in this browser, standing beside a login that cannot
+	 * sign on Ethereum — a Hive one.
+	 *
+	 * The source is offered to both because an EVM signature is required but the
+	 * EVM wallet need not be the login, exactly as the Ethereum deposit page
+	 * already does it. `withSideWallet` keeps the signing wallet from becoming
+	 * the login (sideWallet.ts); without it Reown's connectors adopt the wallet
+	 * the moment it answers, and a Hive user would be logged out of their own
+	 * account by paying for a swap.
+	 */
+	const ethNeedsBrowserWallet = $derived(
+		payWithEthWallet && needsEvmWallet(Network.ethMainnet.value, auth)
+	);
+	let browserWallets = $state<BrowserWallet[] | null>(null);
+	let chosenWalletId = $state<string | undefined>(undefined);
+	// Watched only while a browser wallet is what will sign: the probe asks
+	// every wallet in the page to announce itself, which is not a thing to do
+	// for a swap they will not sign. It keeps listening rather than looking
+	// once, so a wallet whose extension starts late still appears (a cold
+	// browser announces after the first frame).
+	$effect(() => {
+		if (!ethNeedsBrowserWallet) return;
+		return watchBrowserWallets((w) => (browserWallets = w));
+	});
+	const chosenWallet = $derived(
+		browserWallets?.find((w) => w.id === chosenWalletId) ?? browserWallets?.[0]
 	);
 	/** USDC takes the deposit-recipient channel, which is bounded at 128 bytes
 	 *  and cannot settle back on Ethereum; ETH takes the unbounded calldata. */
@@ -222,7 +262,12 @@
 			? ethSwapInstruction.error
 			: belowBridgeMinimum
 				? `A swap paid from Ethereum needs at least ${belowBridgeMinimum}: the bridge does not act on less, so it would be neither swapped nor sent back.`
-				: undefined
+				: // Nothing in the browser can sign it. Said here rather than left to
+					// the wallet step, so Confirm is not a button that cannot work.
+					// `browserWallets === null` is "still looking", not "none".
+					ethNeedsBrowserWallet && browserWallets?.length === 0
+					? 'No Ethereum wallet was found in this browser. A swap paid from Ethereum is signed by your own Ethereum wallet, so install or unlock one (MetaMask, Rabby) and reload — or pick a source on Magi or Hive instead.'
+					: undefined
 	);
 
 	let ethSending = $state(false);
@@ -235,7 +280,7 @@
 		ethSendError = null;
 		try {
 			const did = auth.value?.did;
-			if (!did) throw new Error('Connect your Ethereum wallet first.');
+			if (!did) throw new Error('Sign in first.');
 			const vault = await fetchActiveVaultAddress(did);
 			if (!vault)
 				throw new Error('The bridge vault could not be read just now. Try again in a moment.');
@@ -250,15 +295,47 @@
 				throw new Error(
 					'The bridge deposit contract could not be read just now. Try again in a moment.'
 				);
-			ethSentHash = await sendBridgeDepositFromWallet(
-				new CoinAmount(txState.fromAmount || '0', fromCoin),
-				vault,
-				auth.value?.address ?? '',
-				{
-					instruction: ethSwapInstruction.instruction,
-					...(depositContract ? { depositContract } : {})
-				}
-			);
+			const amount = new CoinAmount(txState.fromAmount || '0', fromCoin);
+			if (ethNeedsBrowserWallet) {
+				// A wallet in this browser signs beside the login, inside
+				// `withSideWallet` so it never becomes the login (sideWallet.ts).
+				const wallet = chosenWallet;
+				if (!wallet)
+					throw new Error(
+						'No Ethereum wallet was found in this browser. Install or unlock one, then reload.'
+					);
+				ethSentHash = await withSideWallet(wallet.id, () =>
+					payWithUsdcWallet
+						? // USDC has no calldata channel: the instruction travels as
+							// MagiDeposit.depositToken's `recipient`, which is where the
+							// account normally goes (EXPLICIT-1).
+							sendMagiDepositFromBrowserWallet(
+								amount,
+								depositContract!,
+								vault,
+								ethSwapInstruction.instruction,
+								wallet.provider
+							)
+						: // ETH rides in the transfer's own calldata, so this is a plain
+							// transfer to the vault and NOT a MagiDeposit call.
+							sendVaultSwapFromBrowserWallet(
+								amount,
+								vault,
+								ethSwapInstruction.instruction,
+								wallet.provider
+							)
+				);
+			} else {
+				ethSentHash = await sendBridgeDepositFromWallet(
+					amount,
+					vault,
+					auth.value?.address ?? '',
+					{
+						instruction: ethSwapInstruction.instruction,
+						...(depositContract ? { depositContract } : {})
+					}
+				);
+			}
 		} catch (err) {
 			ethSendError = err instanceof Error ? err.message : String(err);
 		} finally {
@@ -901,9 +978,43 @@
 
 	{#if payWithEthWallet && !ethSwapBlocked}
 		<p class="dest-hint sm-caption">
-			If the price moves past your minimum before the swap runs, the ETH is sent back to your
-			wallet on Ethereum, less network fees.
+			If the price moves past your minimum before the swap runs, the {fromCoin.label} is sent back
+			to your wallet on Ethereum, less network fees.
 		</p>
+	{/if}
+
+	<!-- A login that cannot sign on Ethereum (a Hive one) pays with a wallet
+	     installed in this browser. It signs this one transfer and nothing else:
+	     the swap still settles to the account signed in here, and the wallet
+	     does not become the login. -->
+	{#if ethNeedsBrowserWallet && !ethSwapBlocked}
+		<p class="dest-hint sm-caption">
+			{#if browserWallets === null}
+				Looking for the Ethereum wallets in this browser…
+			{:else if chosenWallet}
+				<b>{chosenWallet.name}</b> signs the transfer on Ethereum, and the swap pays out to
+				<b>{txState.toUsername || 'your account'}</b>. It signs this transfer only — you stay signed
+				in as you are. Ethereum charges its own gas in ETH.
+				{#if payWithUsdcWallet}
+					The first time, the wallet asks twice: allow the deposit contract to take this USDC, then
+					the swap.
+				{/if}
+			{/if}
+		</p>
+		{#if browserWallets && browserWallets.length > 1}
+			<div class="eth-wallet-choice">
+				{#each browserWallets as wallet (wallet.id)}
+					<PillButton
+						onclick={() => (chosenWalletId = wallet.id)}
+						theme="secondary"
+						styleType={chosenWallet?.id === wallet.id ? 'invert' : 'outline'}
+						disabled={ethSending || !!ethSentHash}
+					>
+						{wallet.name}
+					</PillButton>
+				{/each}
+			</div>
+		{/if}
 	{/if}
 
 	{#if ethSwapBlocked}
@@ -1008,6 +1119,18 @@
 	/* Only the placement; the box itself is `ui/Notice`. */
 	.fee-guard-warning {
 		margin: 0.75rem 0 0;
+	}
+	/* The wallet buttons are a choice, not the card's primary action: a row of
+	   small pills rather than the full-width default each one has alone. */
+	.eth-wallet-choice {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin: 0.5rem 0 0;
+		:global(button) {
+			margin: 0;
+			width: auto;
+		}
 	}
 	.stacked-cards {
 		display: flex;

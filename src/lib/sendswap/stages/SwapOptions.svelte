@@ -1099,7 +1099,10 @@
 		// Magi balance, so a wallet with no ETH on Magi read 0 and could never
 		// swap). The deposit itself checks the wallet's balance and gas before
 		// anything is signed (sendBridgeDepositFromWallet), as for BTC above.
-		if (from.coin.value === Coin.eth.value && from.network.value === Network.ethMainnet.value)
+		if (
+			from.network.value === Network.ethMainnet.value &&
+			(from.coin.value === Coin.eth.value || from.coin.value === Coin.usdc.value)
+		)
 			return false;
 		// HIVE/HBD on Hive L1 before a Hive account is connected: the balance
 		// that pays is that account's, and nobody has named it yet. `connectedBal`
@@ -1316,9 +1319,17 @@
 		// BTC on Bitcoin is the wallet's on-chain balance (connectedBal), as for
 		// Hive L1; reading the Magi-mapped balance here showed one balance and
 		// checked another (insufficientBalance reads the wallet).
+		//
+		// Ethereum Mainnet is the same case and was missing from this list, so
+		// ETH (and now USDC) paid FROM Ethereum fell through to `bal` -- the
+		// MAGI-held balance -- and the card read "Balance: 0 ETH" over a picker
+		// that had just shown the wallet's real 0.00874... on the same screen.
+		// `getBalanceSmallestUnits` (currentBalance.ts) already had eth_mainnet;
+		// this is a second copy of that rule and only the first one was fixed.
 		if (
 			from.network.value === Network.hiveMainnet.value ||
-			from.network.value === Network.btcMainnet.value
+			from.network.value === Network.btcMainnet.value ||
+			from.network.value === Network.ethMainnet.value
 		) {
 			const connected = $accountBalance.connectedBal;
 			if (!connected) return undefined;

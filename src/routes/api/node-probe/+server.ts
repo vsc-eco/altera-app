@@ -2,6 +2,7 @@ import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { nodesFor, type Category, type Network } from '$lib/nodeSelection/env';
 import { probeIndexer, probeVscApi, probeHiveRpc } from '$lib/nodeSelection/probes';
+import { DEX_ROUTER_BY_NETWORK } from '$lib/dexRouterIds';
 
 // The root layout sets `prerender = true`; opt out so this dynamic probe runs
 // as a serverless function instead of being prerendered.
@@ -29,10 +30,14 @@ export const prerender = false;
  * never a target.
  */
 
-const PROBE: Record<string, (n: string[]) => Promise<string>> = {
-	indexer: probeIndexer,
-	vsc: probeVscApi,
-	hive: probeHiveRpc
+const PROBE: Record<string, (n: string[], network: Network) => Promise<string>> = {
+	indexer: (n) => probeIndexer(n),
+	// The VSC probe also asks whether the node can serve contract state, which
+	// needs a contract to ask about: the DEX router for the network being
+	// probed. A node that is in sync but cannot answer a state read is demoted,
+	// because almost everything the app does with a VSC node is a state read.
+	vsc: (n, network) => probeVscApi(n, DEX_ROUTER_BY_NETWORK[network]),
+	hive: (n) => probeHiveRpc(n)
 };
 
 export const GET: RequestHandler = async ({ url }) => {
@@ -49,6 +54,6 @@ export const GET: RequestHandler = async ({ url }) => {
 
 	// probe* never rejects (Promise.allSettled inside); it falls back to
 	// nodes[0] when nothing responds, so this can't throw under normal use.
-	const best = await probe(nodes);
+	const best = await probe(nodes, network);
 	return json({ url: best });
 };

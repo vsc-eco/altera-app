@@ -22,7 +22,12 @@ export interface ProbeResult {
 	freshness: number;
 	/** Round-trip time of the probe request, the ranking key. */
 	latencyMs: number;
-	/** Hive only: whether the node serves /health. Undefined elsewhere. */
+	/**
+	 * A second, advisory check on the same node: Hive's `/health`, and for VSC
+	 * whether the node can actually serve contract state. Never a reason to
+	 * accept a stale node, and never fatal — `pickBest` ignores it when no
+	 * candidate passes, so a transient failure can't leave us with no node.
+	 */
 	healthy?: boolean;
 }
 
@@ -100,19 +105,62 @@ export async function probeIndexer(nodes: string[]): Promise<string> {
 	return pickBest(nodes, results, FRESHNESS_TOLERANCE.indexer);
 }
 
-export async function probeVscApi(nodes: string[]): Promise<string> {
+/**
+ * Can this node answer a contract-state read at all?
+ *
+ * Being in sync is not the same as being able to serve state. A node can
+ * report a current `last_processed_block` and still fail every
+ * `getStateByKeys` — and the app reads contract state for the things that
+ * matter most: DEX router registration, pool reserves, swap quotes. Ranking on
+ * block height alone let such a node win auto-selection, after which the pools
+ * page could only report that nothing was registered.
+ *
+ * Advisory, exactly like Hive's `/health`: it demotes, never disqualifies.
+ * A `null` for the key is a fine answer — the question is whether the node
+ * answers the SHAPE of the query, not what the router happens to hold.
+ */
+async function servesContractState(
+	base: string,
+	routerId: string,
+	signal: AbortSignal
+): Promise<boolean> {
+	try {
+		const json = (await postJson(
+			base,
+			{
+				query: 'query($c:String!,$k:[String!]!){getStateByKeys(contractId:$c,keys:$k)}',
+				variables: { c: routerId, k: ['asset-hbd'] }
+			},
+			signal
+		)) as { data?: { getStateByKeys?: unknown } | null; errors?: unknown[] | null };
+		if (json?.errors?.length) return false;
+		const state = json?.data?.getStateByKeys;
+		return state != null && typeof state === 'object';
+	} catch {
+		return false;
+	}
+}
+
+export async function probeVscApi(nodes: string[], routerId?: string): Promise<string> {
 	const query = 'query{localNodeInfo{last_processed_block}}';
 	const results = await Promise.allSettled(
 		nodes.map((origin) =>
 			probeNode(origin, async (signal): Promise<Measurement> => {
-				const json = (await postJson(
-					origin.replace(/\/+$/, '') + '/api/v1/graphql',
-					{ query },
-					signal
-				)) as { data?: { localNodeInfo?: { last_processed_block?: number } } };
+				const base = origin.replace(/\/+$/, '') + '/api/v1/graphql';
+				// Concurrent, not sequential: `probeNode` times the whole callback,
+				// so running them in series would double every node's measured
+				// latency and halve the budget before the shared 3s abort fires.
+				// Side by side, the measurement stays one round trip wide and both
+				// requests are ones the app really makes.
+				const [json, healthy] = await Promise.all([
+					postJson(base, { query }, signal) as Promise<{
+						data?: { localNodeInfo?: { last_processed_block?: number } };
+					}>,
+					routerId ? servesContractState(base, routerId, signal) : Promise.resolve(undefined)
+				]);
 				const blk = json?.data?.localNodeInfo?.last_processed_block;
 				if (blk == null) throw new Error('no localNodeInfo');
-				return { freshness: Number(blk) };
+				return { freshness: Number(blk), healthy };
 			})
 		)
 	);

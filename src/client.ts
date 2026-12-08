@@ -2,6 +2,7 @@ import { browser } from '$app/environment';
 import { HoudiniClient } from '$houdini';
 import { resolveNodeUrl } from '$lib/nodeSelection/select';
 import { nodesFor } from '$lib/nodeSelection/env';
+import { DEX_ROUTER_BY_NETWORK } from '$lib/dexRouterIds';
 // const DEFAULT_GQL_URL="http://localhost:8080" // for running backend locally
 // The value the preferences "Reset" button writes: the configured primary
 // VSC node, so resetting lands on whatever env.ts declares rather than a
@@ -39,9 +40,7 @@ export const DEFAULT_MAGI_INDEXER_URL = nodesFor('indexer', 'vsc-mainnet')[0];
  *  Network-switched between mainnet and testnet. */
 export const DEX_ROUTER_CONTRACT_ID = (() => {
 	const isTestnet = (browser && lsGet(keyVscNetworkId)) === 'vsc-testnet';
-	return isTestnet
-		? 'vsc1Bens5nrhnbbHEUftCWaLPYegDx9LGLXEUP'
-		: 'vsc1Brvi4YZHLkocYNAFd7Gf1JpsPjzNnv4i45';
+	return DEX_ROUTER_BY_NETWORK[isTestnet ? 'vsc-testnet' : 'vsc-mainnet'];
 })();
 
 /** Pools bound to superseded testnet routers. The indexer still lists them, so

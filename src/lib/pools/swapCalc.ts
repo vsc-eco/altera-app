@@ -20,6 +20,7 @@ import { GetStateByKeysStore } from '$houdini';
 import { isVscTestnet } from '../../client';
 import { queryOnce } from '$lib/queryOnce';
 import { fetchPoolRegistry, fetchPoolLiquiditySnapshot } from './poolsData';
+import { routerPoolFor } from './routerRegistry';
 import {
 	buildSwapRoute,
 	type SwapHop,
@@ -150,11 +151,13 @@ export async function fetchPoolDepths(poolContractId: string): Promise<PoolDepth
 }
 
 /**
- * Look up a pool contract in the indexer registry by its asset pair
- * (order-independent). Returns the first match. Use when a caller knows the
- * assets but not the contract ID.
+ * The pool contract for an asset pair (order-independent): the one the DEX
+ * router swaps it through. Only when the router cannot be read, the indexer
+ * registry's row for the pair (INDEXER-REGISTRY-FIRSTMATCH-1).
  */
 export async function findPoolByPair(assetA: string, assetB: string): Promise<string | null> {
+	const routed = await routerPoolFor(assetA, assetB);
+	if (routed !== undefined) return routed;
 	const a = assetA.toUpperCase();
 	const b = assetB.toUpperCase();
 	try {
@@ -183,13 +186,19 @@ export async function fetchTypedPoolDepths(
 	assetA: string,
 	assetB: string
 ): Promise<TypedPoolDepths | null> {
-	const registry = await fetchPoolRegistry().catch(() => []);
 	const a = assetA.toLowerCase();
 	const b = assetB.toLowerCase();
+	// Price on the pool the router swaps through (INDEXER-REGISTRY-FIRSTMATCH-1).
+	// The registry row supplies its asset order; the indexer's own pick for the
+	// pair is used only when the router cannot be read.
+	const routed = await routerPoolFor(a, b);
+	if (routed === null) return null; // the router has no pool for this pair
+	const registry = await fetchPoolRegistry().catch(() => []);
 	const entry = registry.find((p) => {
 		const s0 = p.symbols[0].toLowerCase();
 		const s1 = p.symbols[1].toLowerCase();
-		return (s0 === a && s1 === b) || (s0 === b && s1 === a);
+		const pair = (s0 === a && s1 === b) || (s0 === b && s1 === a);
+		return pair && (routed === undefined || p.contractId === routed);
 	});
 	if (!entry) return null;
 

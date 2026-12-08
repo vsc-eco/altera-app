@@ -1,4 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
+
+const verify = vi.hoisted(() =>
+	vi.fn(async (_instruction: string, address: string, _network: string) => address)
+);
+vi.mock('./depositAddress', () => ({ verifiedBtcDepositAddress: verify }));
 import {
 	buildBtcSwapInstruction,
 	checkBtcRefundAddress,
@@ -154,11 +159,21 @@ describe('requestBtcSwapDepositAddress', () => {
 		const fetchImpl = vi.fn().mockResolvedValue(okResponse({ address: 'bc1qdeposit', raw: 'x' }));
 		const address = await requestBtcSwapDepositAddress('swap_to=hive%3Aa', 'mainnet', fetchImpl);
 		expect(address).toBe('bc1qdeposit');
+		expect(verify).toHaveBeenCalledWith('swap_to=hive%3Aa', 'bc1qdeposit', 'mainnet');
 		expect(fetchImpl).toHaveBeenCalledWith('/api/mapping-bot', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ instruction: 'swap_to=hive%3Aa', network: 'mainnet' })
 		});
+	});
+
+	it("an address that is not the BTC contract's own for the instruction is never returned", async () => {
+		const fetchImpl = vi.fn().mockResolvedValue(okResponse({ address: 'bc1qattacker', raw: 'x' }));
+		verify.mockRejectedValueOnce(new Error("not the Bitcoin contract's address"));
+		await expect(
+			requestBtcSwapDepositAddress('deposit_to=hive:alice', 'mainnet', fetchImpl)
+		).rejects.toThrow("not the Bitcoin contract's address");
+		expect(verify).toHaveBeenLastCalledWith('deposit_to=hive:alice', 'bc1qattacker', 'mainnet');
 	});
 
 	it('throws the proxy status and text on an error', async () => {

@@ -19,6 +19,7 @@
 		type BtcBrowserWallet,
 		type BtcBrowserWalletId
 	} from '$lib/magiTransactions/bitcoin/btcBrowserWallet';
+	import { requestBtcSwapDepositAddress } from '$lib/magiTransactions/bitcoin/swapDeposit';
 	import {
 		belowMinimumMessage,
 		bridgeMinimum,
@@ -126,28 +127,14 @@
 		addressLoading = true;
 		addressError = null;
 		try {
-			// Route through our own /api/mapping-bot proxy — the bot
-			// has no CORS headers so a direct browser fetch can read
-			// the status but not the response body. The proxy also
-			// selects the testnet or mainnet upstream based on the
-			// `network` field so a testnet Leather wallet gets a
-			// `tb1q…` deposit address (matching the wallet network)
-			// instead of a mainnet `bc1q…` one that Leather would
-			// reject with "Address is for incorrect network".
-			const response = await fetch('/api/mapping-bot', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					instruction: `deposit_to=${did}`,
-					network: isVscTestnet() ? 'testnet' : 'mainnet'
-				})
-			});
-			if (!response.ok) {
-				const text = await response.text();
-				throw new Error(`Mapping bot error (${response.status}): ${text}`);
-			}
-			const { address } = (await response.json()) as { address: string };
-			if (!address) throw new Error('Mapping bot returned no address');
+			// Through our own /api/mapping-bot proxy (the bot has no CORS
+			// headers), for the network's upstream so a testnet wallet gets a
+			// tb1q address; only the BTC contract's own address for this account
+			// is shown (requestBtcSwapDepositAddress checks it).
+			const address = await requestBtcSwapDepositAddress(
+				`deposit_to=${did}`,
+				isVscTestnet() ? 'testnet' : 'mainnet'
+			);
 			// The account changed while this was in flight: not its address.
 			if (auth.value?.did !== did) return;
 			btcAddress = address;

@@ -199,7 +199,15 @@ function watchRelay(
 		onFailure(err?.message ?? 'the relay closed the connection');
 	relayer.on('relayer_error', handler);
 	return () => {
-		(relayer.off ?? relayer.removeListener)?.('relayer_error', handler);
+		// Called AS A METHOD, both of them. `Relayer.off` is
+		// `off(t,s){this.events.off(t,s)}` — pulled off the object first, as
+		// `(relayer.off ?? relayer.removeListener)?.(…)` does, `this` is
+		// undefined and it throws "can't access property events". That throw
+		// landed in this cleanup, which runs the moment the pairing settles, so
+		// a session the phone had just approved died on the spot and the error
+		// the user saw named none of it.
+		if (relayer.off) relayer.off('relayer_error', handler);
+		else relayer.removeListener?.('relayer_error', handler);
 	};
 }
 

@@ -58,8 +58,16 @@ function makeProvider(session?: { namespaces?: Record<string, { accounts?: strin
 		client: {
 			core: {
 				relayer: {
-					on: (_e: string, fn: RelayHandler) => void relay.push(fn),
-					off: (_e: string, fn: RelayHandler) => {
+					// Deliberately `function`, and deliberately reading `this`:
+					// WalletConnect's own is `off(t,s){this.events.off(t,s)}`, so a
+					// call that pulls it off the object first throws. That is the
+					// bug this shape exists to catch.
+					on: function (this: unknown, _e: string, fn: RelayHandler) {
+						if (!this) throw new Error('relayer.on called detached');
+						relay.push(fn);
+					},
+					off: function (this: unknown, _e: string, fn: RelayHandler) {
+						if (!this) throw new Error('relayer.off called detached');
 						const i = relay.indexOf(fn);
 						if (i >= 0) relay.splice(i, 1);
 					}
@@ -215,6 +223,23 @@ describe('connectPhoneWallet', () => {
 		await expect(connectPhoneWallet(() => {})).rejects.toThrow('user rejected');
 		expect(provider.uriListenerCount()).toBe(0);
 		expect(provider.relayListenerCount()).toBe(0);
+	});
+
+	/**
+	 * Reported from a real browser, 2026-12-09: "can't access property
+	 * 'events', this is undefined", seconds into the swap page. The relay
+	 * unsubscribe was written `(relayer.off ?? relayer.removeListener)?.(…)`,
+	 * which calls it DETACHED — and WalletConnect's is
+	 * `off(t,s){this.events.off(t,s)}`. It threw from the cleanup that runs the
+	 * instant the pairing settles, so a session the phone had just approved
+	 * died there and the error named none of it.
+	 */
+	it('unsubscribes from the relay as a method, not detached', async () => {
+		provider!.onConnect = () => {
+			provider!.session = EVM_SESSION;
+		};
+		await expect(connectPhoneWallet(() => {})).resolves.toBe(provider);
+		expect(provider!.relayListenerCount()).toBe(0);
 	});
 
 	it('other values are not mistaken for a code', async () => {

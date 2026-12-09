@@ -38,8 +38,14 @@ export async function fetchEvmOnChainBalances(
 ): Promise<EvmOnChainBalances> {
 	// initModal() ensures wagmiConfig exists (it is created lazily, and a reload
 	// may not have re-created it yet). Safe to call repeatedly.
-	const { initModal, wagmiConfig } = await import('$lib/auth/reown');
-	initModal();
+	//
+	// The config is read OFF THE NAMESPACE, after the call. Destructuring it
+	// out of the import — which is what this did — copies the value as it
+	// stands, so on the first call of a visit the copy is the null that
+	// `initModal()` is here to replace, and every balance read as zero.
+	const reown = await import('$lib/auth/reown');
+	reown.initModal();
+	const wagmiConfig = reown.wagmiConfig;
 	if (!wagmiConfig) return {};
 	const [{ getBalance, readContract }, { erc20Abi, getAddress }] = await Promise.all([
 		import('@wagmi/core'),

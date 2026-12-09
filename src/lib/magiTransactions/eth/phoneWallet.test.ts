@@ -1,16 +1,20 @@
 /**
- * The phone-wallet signer: finding AppKit's WalletConnect connector, surfacing
- * its pairing URI, and handing back a provider the ordinary send path can use.
+ * The phone-wallet signer: starting the wallet layer, finding AppKit's
+ * WalletConnect connector, surfacing its pairing URI, and handing back a
+ * provider the ordinary send path can use.
  *
  * The relay, the QR and the phone are all out of reach here. What these pin is
- * the wiring that goes wrong silently: listening on the right event for the
- * URI, taking the provider from the connector rather than assuming one, and
- * failing with a sentence a user can act on when WalletConnect is not there at
- * all — because the alternative is a Swap button that spins forever.
+ * the wiring that goes wrong silently: starting AppKit on a login that never
+ * opened it, waiting for a connector that is registered asynchronously,
+ * listening on the right event for the URI, taking the provider from the
+ * connector rather than assuming one, and failing with a sentence a user can
+ * act on — because the alternative is a Swap button that spins forever, or the
+ * one that shipped: a dead end on the only login that needs this route.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 type Handler = (payload: { type: string; data?: unknown }) => void;
+type Watcher = () => void;
 
 const provider = { request: async () => null };
 let connectors: unknown[] = [];
@@ -19,11 +23,24 @@ let wagmiConfig: unknown = { connectors: [] };
 let onConnect: () => void = () => {};
 const connectSpy = vi.fn();
 const disconnectSpy = vi.fn();
+const initModalSpy = vi.fn();
+const universalProviderSpy = vi.fn();
 let connections: unknown[] = [];
+let watchers: Watcher[] = [];
+/** Let every pending microtask (both dynamic imports included) run. */
+const settle = () => new Promise((r) => setTimeout(r, 0));
+/** Fired by `watchConnectors`' subscribers, as wagmi does on a connector add. */
+function announceConnectors() {
+	for (const w of [...watchers]) w();
+}
 
 vi.mock('$lib/auth/reown', () => ({
+	initModal: () => void initModalSpy(),
 	get wagmiConfig() {
 		return wagmiConfig;
+	},
+	get modal() {
+		return { getUniversalProvider: async () => void universalProviderSpy() };
 	}
 }));
 vi.mock('@wagmi/core', () => ({
@@ -32,7 +49,13 @@ vi.mock('@wagmi/core', () => ({
 		onConnect();
 	},
 	getConnections: () => connections,
-	disconnect: async (...a: unknown[]) => void disconnectSpy(...a)
+	disconnect: async (...a: unknown[]) => void disconnectSpy(...a),
+	watchConnectors: (_cfg: unknown, { onChange }: { onChange: Watcher }) => {
+		watchers.push(onChange);
+		return () => {
+			watchers = watchers.filter((w) => w !== onChange);
+		};
+	}
 }));
 
 const { connectPhoneWallet, cancelPhoneWallet, PHONE_WALLET_ID } = await import('./phoneWallet');
@@ -58,9 +81,12 @@ function wcConnector(opts: { provider?: unknown } = {}) {
 beforeEach(() => {
 	connectSpy.mockReset();
 	disconnectSpy.mockReset();
+	initModalSpy.mockReset();
+	universalProviderSpy.mockReset();
 	connections = [];
 	onConnect = () => {};
 	connectors = [];
+	watchers = [];
 	wagmiConfig = { connectors };
 });
 
@@ -76,6 +102,36 @@ describe('connectPhoneWallet', () => {
 		expect(got).toBe(provider);
 		expect(seen).toEqual(['wc:deadbeef@2?relay-protocol=irn']);
 		expect(connectSpy).toHaveBeenCalledTimes(1);
+	});
+
+	/**
+	 * The bug this route shipped with. `wagmiConfig` is built by `initModal()`
+	 * on demand, and a Hive login — the one login that cannot sign on Ethereum
+	 * itself, so the only login that needs a phone — never opens the Reown
+	 * modal. Reading the config without starting it reported "not ready yet"
+	 * and no QR was ever drawn.
+	 */
+	it('starts the wallet layer, which a Hive login has never opened', async () => {
+		connectors.push(wcConnector());
+		await connectPhoneWallet(() => {});
+		expect(initModalSpy).toHaveBeenCalled();
+	});
+
+	/**
+	 * AppKit adds the connector from `setUniversalProvider`, after its relay
+	 * init resolves — so it is absent on the first read and arrives later.
+	 * Reading once called that "not available in this build".
+	 */
+	it('waits for the connector AppKit registers asynchronously', async () => {
+		const pending = connectPhoneWallet(() => {});
+		await settle();
+		expect(connectSpy).not.toHaveBeenCalled();
+		expect(universalProviderSpy).toHaveBeenCalled();
+
+		connectors.push(wcConnector());
+		announceConnectors();
+
+		await expect(pending).resolves.toBe(provider);
 	});
 
 	/** A live session needs no scan: the connector returns without emitting,
@@ -106,6 +162,17 @@ describe('connectPhoneWallet', () => {
 		expect(bad.listenerCount()).toBe(0);
 	});
 
+	/** The connector watch is a subscription: left running it fires on every
+	 *  later connector change for the life of the page. */
+	it('stops watching once it has the connector', async () => {
+		const pending = connectPhoneWallet(() => {});
+		await settle();
+		connectors.push(wcConnector());
+		announceConnectors();
+		await pending;
+		expect(watchers).toEqual([]);
+	});
+
 	it('other event types are not mistaken for the URI', async () => {
 		const c = wcConnector();
 		connectors.push(c);
@@ -118,13 +185,16 @@ describe('connectPhoneWallet', () => {
 		expect(seen).toEqual([]);
 	});
 
-	it('says so when WalletConnect is not in this build', async () => {
-		await expect(connectPhoneWallet(() => {})).rejects.toThrow(/WalletConnect is not available/);
+	it('gives up with a way forward when the connector never arrives', async () => {
+		await expect(connectPhoneWallet(() => {}, { timeoutMs: 5 })).rejects.toThrow(
+			/WalletConnect did not start up/
+		);
+		expect(watchers).toEqual([]);
 	});
 
-	it('says so before the wallet layer has started', async () => {
+	it('says so when the wallet layer cannot be started at all', async () => {
 		wagmiConfig = null;
-		await expect(connectPhoneWallet(() => {})).rejects.toThrow(/not ready yet/);
+		await expect(connectPhoneWallet(() => {})).rejects.toThrow(/could not be started/);
 	});
 
 	/** Connecting but handing back nothing to sign with is the failure that

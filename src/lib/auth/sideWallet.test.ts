@@ -57,6 +57,48 @@ describe('withSideWallet', () => {
 		expect(store.get('wagmi.io.metamask.disconnected')).toBe('true');
 	});
 
+	/**
+	 * The phone-wallet bug, 2026-12-09. For an injected wallet the send holds
+	 * the wallet's own provider and wagmi's copy is surplus, so sweeping it
+	 * mid-send is harmless. For a WalletConnect wallet that connection IS the
+	 * session: disconnecting it calls through to `provider.disconnect()`, so
+	 * the sweep hung up on the phone in the gap between the user approving the
+	 * pairing and the transfer being put in front of them. Nothing errored —
+	 * the dapp had simply dropped the line.
+	 */
+	it('leaves the wallet it is signing with connected until the send is done', async () => {
+		h.cfg = { storage: { setItem: vi.fn(async () => {}) } };
+		let duringSend: Conn[] = [];
+		await withSideWallet('walletConnect', async () => {
+			// The pairing settles: wagmi reports the connection, and the watch
+			// fires on it while the transfer still has to be signed.
+			h.conns.push({ connector: { uid: 'wc1', id: 'walletConnect' } });
+			h.onChange?.();
+			await vi.advanceTimersByTimeAsync(10);
+			duringSend = [...h.conns];
+			return 'hash';
+		});
+
+		expect(duringSend.map((c) => c.connector.uid)).toEqual(['wc1']);
+		// And once the send is over it goes, like any other.
+		expect(h.conns).toEqual([]);
+	});
+
+	/** Only the wallet named in the call is spared: anything ELSE that connects
+	 *  mid-send is still a login waiting to happen. */
+	it('still sweeps a different wallet that connects mid-send', async () => {
+		h.cfg = { storage: { setItem: vi.fn(async () => {}) } };
+		let duringSend: Conn[] = [];
+		await withSideWallet('walletConnect', async () => {
+			h.conns.push({ connector: { uid: 'other', id: 'io.metamask' } });
+			h.onChange?.();
+			await vi.advanceTimersByTimeAsync(10);
+			duringSend = [...h.conns];
+			return 'hash';
+		});
+		expect(duringSend).toEqual([]);
+	});
+
 	it('Reown running: disconnects a connection the send created, also one arriving late', async () => {
 		const setItem = vi.fn(async () => {});
 		h.cfg = { storage: { setItem } };

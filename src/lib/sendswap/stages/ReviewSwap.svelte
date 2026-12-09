@@ -312,7 +312,7 @@
 	 * from outside and need completely different things from the user —
 	 * nothing, a scan, or their phone's approval — so each one says so.
 	 */
-	let phoneStage = $state<'starting' | 'scan' | 'resuming' | null>(null);
+	let phoneStage = $state<'starting' | 'scan' | 'resuming' | 'approve' | null>(null);
 	/** The pairing URI, while the phone has yet to scan it. */
 	let phoneUri = $state<string | null>(null);
 	/** Its QR. Null with a URI set means the code could not be DRAWN. */
@@ -390,11 +390,15 @@
 								phoneStage = progress.stage;
 								if (progress.stage === 'scan') void showPhoneQr(progress.uri);
 							});
-						} finally {
-							// The code has done its job once the session is up (or has
-							// failed); leaving it on screen through the signing step
-							// reads as "scan again".
+							// The code has done its job once the session is up; leaving
+							// it on screen through the signing step reads as "scan
+							// again". The PANEL stays, because the phone is still
+							// where the next thing has to happen.
+							phoneUri = null;
+							phoneQrDataUrl = null;
+						} catch (err) {
 							clearPhoneWallet();
+							throw err;
 						}
 					}
 					return payWithUsdcWallet
@@ -436,6 +440,10 @@
 			ethSendError = err instanceof Error ? err.message : String(err);
 		} finally {
 			ethSending = false;
+			// The phone panel stays up through the signing step — the phone is
+			// where the work is — so it comes down here, when the send is over
+			// either way, and not when the pairing finished.
+			clearPhoneWallet();
 		}
 	}
 
@@ -1179,6 +1187,11 @@
 					<BasicCopy value={phoneUri}>
 						<span class="phone-uri">Copy connection link</span>
 					</BasicCopy>
+				{:else if phoneStage === 'approve'}
+					<p class="dest-hint sm-caption">
+						Connected to your phone wallet. Approve the transfer there — it will show the amount and
+						the fee in ETH. Keep this tab open.
+					</p>
 				{:else if phoneStage === 'resuming'}
 					<p class="dest-hint sm-caption">
 						Your phone already approved a connection in this visit, so there is no new code to scan —

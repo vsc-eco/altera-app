@@ -23,6 +23,19 @@
  * sends this way for a Hive login, where no Reown connection can be the login,
  * and one left behind (Reown reconnects any wallet the site was ever allowed)
  * would become the login after a Hive logout.
+ *
+ * ## The wallet being USED is not swept until the send is done
+ *
+ * The watch is armed before `fn` runs, and it disconnects every connection it
+ * has not seen before — which, for an injected wallet, is right: the send
+ * holds that wallet's own EIP-1193 provider and never needs wagmi's copy.
+ *
+ * A PHONE wallet is the opposite. Its wagmi connection IS the WalletConnect
+ * session, and disconnecting it calls through to `provider.disconnect()` — so
+ * the sweep tore down the pairing the moment the phone approved it, in the
+ * window between approval and signing. Nothing reported an error: the dapp had
+ * simply hung up. So while `fn` is in flight the connector named in the call
+ * is left alone, and only the final sweep takes it, once the send is over.
  */
 let active = 0;
 
@@ -56,17 +69,25 @@ export async function withSideWallet<T>(
 			: false;
 
 	let unwatch: (() => void) | undefined;
-	const sweep = async () => {
+	/** True until `fn` has finished — the window the signing wallet survives. */
+	let sending = true;
+	/**
+	 * @param final after `fn` has finished, when the wallet it signed with may
+	 *   go too. Before that, taking it would cut the send off mid-signature.
+	 */
+	const sweep = async (final = false) => {
 		const cfg = reown.wagmiConfig;
 		if (!cfg) return;
 		for (const c of core.getConnections(cfg)) {
 			if (before.has(c.connector.uid)) continue;
+			if (!final && c.connector.id === connectorId) continue;
 			await core.disconnect(cfg, { connector: c.connector }).catch(() => {});
 		}
 	};
 	const watch = () => {
 		const cfg = reown.wagmiConfig;
-		if (cfg && !unwatch) unwatch = core.watchConnections(cfg, { onChange: () => void sweep() });
+		if (cfg && !unwatch)
+			unwatch = core.watchConnections(cfg, { onChange: () => void sweep(!sending) });
 	};
 	const markDisconnected = async () => {
 		if (userAlreadyConnected) return;
@@ -84,16 +105,20 @@ export async function withSideWallet<T>(
 	try {
 		return await fn();
 	} finally {
+		// From here the send is over, so the wallet it used is swept like any
+		// other — including by the watch, which goes on firing for SETTLE_MS
+		// because wagmi's connect event can land after the send returned.
+		sending = false;
 		try {
 			watch();
-			await sweep();
+			await sweep(true);
 			await markDisconnected();
 		} catch {
 			/* a failed cleanup must not hide the send's own result */
 		}
 		setTimeout(async () => {
 			try {
-				await sweep();
+				await sweep(true);
 				await markDisconnected();
 			} catch {
 				/* as above */

@@ -104,7 +104,9 @@ export type PhoneWalletProgress =
 	/** A pairing code is live: show it. */
 	| { stage: 'scan'; uri: string }
 	/** A session approved earlier is being reused — NO code is coming. */
-	| { stage: 'resuming' };
+	| { stage: 'resuming' }
+	/** Paired. The phone now has to approve the transfer itself. */
+	| { stage: 'approve' };
 
 type RelayFailure = { message?: string };
 type RelayEvents = {
@@ -317,6 +319,16 @@ export async function connectPhoneWallet(
 	if (typeof provider.request !== 'function') {
 		throw new Error('The phone wallet connected but returned no provider to sign with.');
 	}
+	// Chains and namespaces only — never the account. Enough to tell a session
+	// that settled from one that did not, which is the question every failure
+	// on this route has turned on.
+	console.info(
+		'WalletConnect session ready:',
+		Object.entries(provider.session?.namespaces ?? {})
+			.map(([ns, v]) => `${ns}(${v.accounts?.length ?? 0})`)
+			.join(' ') || 'no namespaces'
+	);
+	onProgress({ stage: 'approve' });
 	return provider as Eip1193;
 }
 

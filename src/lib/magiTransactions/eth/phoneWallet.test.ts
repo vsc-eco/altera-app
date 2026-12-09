@@ -153,7 +153,8 @@ describe('connectPhoneWallet', () => {
 		const got = await connectPhoneWallet(r.track);
 
 		expect(got).toBe(provider);
-		expect(r.stages()).toEqual(['starting', 'scan']);
+		// 'approve' last: paired, and the phone still has to sign.
+		expect(r.stages()).toEqual(['starting', 'scan', 'approve']);
 		expect(r.uris()).toEqual(['wc:deadbeef@2?relay-protocol=irn']);
 	});
 
@@ -187,7 +188,7 @@ describe('connectPhoneWallet', () => {
 		const got = await connectPhoneWallet(r.track);
 
 		expect(got).toBe(provider);
-		expect(r.stages()).toEqual(['starting', 'resuming']);
+		expect(r.stages()).toEqual(['starting', 'resuming', 'approve']);
 		expect(provider.connectCalls).toBe(0);
 	});
 

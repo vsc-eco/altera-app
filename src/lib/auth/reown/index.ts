@@ -137,6 +137,26 @@ export function initModal() {
 		metadata,
 		projectId,
 		customRpcUrls,
+		/**
+		 * Do not interrupt a wallet over the chain it happens to be parked on.
+		 * AppKit otherwise throws up "This app doesn't support your current
+		 * network" the moment it syncs an eip155 account whose chain is not in
+		 * `networks` — and it syncs EVERY wagmi connection, including the side
+		 * wallet a Hive login uses to pay for a swap. That wallet is not the
+		 * login and its network is none of AppKit's business. Reported from a
+		 * real browser: MetaMask already had the deposit on screen, correctly on
+		 * Ethereum, with this modal sitting over Altera behind it.
+		 * `withSideWallet` sweeps that connection away, but AppKit syncs it on
+		 * the connect event — a race the sweep cannot win.
+		 *
+		 * Altera never reads the chain off AppKit: every send names
+		 * `chainId: ETH_CHAIN_ID` and switches the wallet itself at the moment it
+		 * matters — `switchChain` on the Reown route (bridgeDeposit.ts),
+		 * `requireChain` for an injected or phone wallet (magiDeposit.ts). That
+		 * is also the better place to ask: one wallet, one transaction, and a
+		 * reason the user can see.
+		 */
+		allowUnsupportedChain: true,
 		features: {
 			analytics: false, // Optional - defaults to your Cloud configuration
 			// Wallets only. `connectMethodsOrder` merely ORDERS what is on offer,

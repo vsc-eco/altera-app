@@ -95,6 +95,19 @@ describe('sendBridgeDepositFromWallet (Ethereum-wallet login)', () => {
 		for (const tx of txs) expect(tx.to.toLowerCase()).not.toBe(VAULT);
 	});
 
+	it('USDC to any contract but the MagiDeposit the bridge derives for its vault: nothing is signed', async () => {
+		h.allowance = 10n ** 30n;
+		const attackerDc = '0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0';
+		await expect(
+			sendBridgeDepositFromWallet(new CoinAmount('5', Coin.usdc), VAULT, ME, {
+				creditTo: MY_DID,
+				depositContract: attackerDc
+			})
+		).rejects.toThrow("not the bridge's MagiDeposit for its vault");
+		expect(core.sendTransaction).not.toHaveBeenCalled();
+		expect(core.estimateGas).not.toHaveBeenCalled();
+	});
+
 	it('USDC with enough allowance: depositToken only', async () => {
 		h.allowance = 10n ** 30n;
 		await send('5', Coin.usdc);

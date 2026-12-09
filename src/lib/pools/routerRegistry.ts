@@ -158,3 +158,34 @@ export function registrationHint(reg: RouterRegistration | undefined, pair: stri
 		`register_token and register_pool on the router. ${HINT_SUFFIX}`
 	);
 }
+
+/**
+ * The pool the router swaps this pair through (INDEXER-REGISTRY-FIRSTMATCH-1):
+ * its id, `null` when the router has no pool for the pair (it cannot swap it),
+ * or `undefined` when the router could not be read. Pricing must use this pool,
+ * never just the first indexer row for the pair: any contract that logs
+ * pool_init gets a row there, and the min-out would be priced on its reserves
+ * while the router executes on the real pool.
+ */
+export async function routerPoolFor(
+	assetA: string,
+	assetB: string
+): Promise<string | null | undefined> {
+	const [a, b] = [assetA.toLowerCase(), assetB.toLowerCase()].sort();
+	const key = routerPoolKey(a, b);
+	try {
+		const res = await queryOnce(new GetStateByKeysStore(), {
+			variables: { contractId: DEX_ROUTER_CONTRACT_ID, keys: [key] },
+			policy: 'NetworkOnly'
+		});
+		const state = res.data?.getStateByKeys as
+			| Record<string, string | null | undefined>
+			| null
+			| undefined;
+		if (!state) return undefined;
+		return state[key]?.trim() || null;
+	} catch (err) {
+		console.warn('Failed to read the DEX router pool for', key, err);
+		return undefined;
+	}
+}

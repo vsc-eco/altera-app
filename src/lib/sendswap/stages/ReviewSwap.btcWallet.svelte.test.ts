@@ -34,6 +34,11 @@ const LEATHER_TAPROOT = {
 };
 let auth: unknown = LEATHER;
 vi.mock('$lib/auth/store', () => ({ getAuth: () => () => auth }));
+// The bot's address is checked against the BTC contract's vault keys
+// (depositAddress.test.ts); this file is about the review flow around it.
+vi.mock('$lib/magiTransactions/bitcoin/depositAddress', () => ({
+	verifiedBtcDepositAddress: async (_instruction: string, address: string) => address
+}));
 
 const sendBtc = vi.fn();
 vi.mock('$lib/magiTransactions/bitcoin/walletSend', () => ({

@@ -1,4 +1,5 @@
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
+import { verifiedBtcDepositAddress } from './depositAddress';
 import { hasPositiveMinAmountOut } from '$lib/sendswap/utils/minAmountOut';
 import { getDidFromUsername } from '$lib/getAccountName';
 import {
@@ -372,7 +373,9 @@ function finishBtcSwapInstruction(
 
 /**
  * Ask the mapping bot (through Altera's same-origin proxy) for the deposit
- * address bound to `instruction`. Throws a readable Error on any failure.
+ * address bound to `instruction` (a swap, or deposit_to=<account>). It is
+ * returned only when it is the BTC contract's own address for that instruction
+ * (verifiedBtcDepositAddress). Throws a readable Error on any failure.
  */
 export async function requestBtcSwapDepositAddress(
 	instruction: string,
@@ -390,7 +393,7 @@ export async function requestBtcSwapDepositAddress(
 	}
 	const { address } = (await res.json()) as { address?: string };
 	if (!address) throw new Error('Mapping bot returned no address');
-	return address;
+	return verifiedBtcDepositAddress(instruction, address, network);
 }
 
 /**

@@ -17,9 +17,9 @@
  */
 
 import { GetStateByKeysStore } from '$houdini';
-import { isVscTestnet } from '../../client';
 import { queryOnce } from '$lib/queryOnce';
 import { fetchPoolRegistry, fetchPoolLiquiditySnapshot } from './poolsData';
+import { routerPoolFor } from './routerRegistry';
 import {
 	buildSwapRoute,
 	type SwapHop,
@@ -74,30 +74,20 @@ export type {
 } from '$lib/calc';
 
 /**
- * Which swap-fee rule the node charges, derived from the selected network in
- * the manner of DEPOSIT_SWAP_REFUNDS_ACTIVE in $lib/constants: a rule is 'on'
- * only once that network has passed its own PendulumSlipParityHeight.
- *
- * TESTNET is 'on': go-vsc-node #327 sets the height there, and nothing else
- * does. Quoting the final rule outright is the point of a testnet -- 'both'
- * would hide a wrong number behind a max() of the two rules.
- *
- * MAINNET is 'both': no mainnet height is scheduled, so the node still charges
- * the old rule, and 'both' quotes the higher of the two. That keeps
- * min_amount_out good on either side of a crossing, so this build is safe to
- * ship before the height and stays correct across it. Flip to 'on' once the
- * mainnet height has passed, and delete the 'off' branch a release later.
- *
- * isVscTestnet() reads the viewer's own network choice out of localStorage, so
- * ONE deployment serves both: a visitor on testnet gets 'on', everyone else
- * 'both'. It is captured at module load, like vscNetworkId itself -- switching
- * network in the UI reloads the app, which is what re-evaluates it.
+ * The rule the chain charges now, on every network: 'on'. Mainnet passed its
+ * PendulumSlipParityHeight (112,096,000, pinned in go-vsc-node 0.19) on
+ * 2026-11-29 and testnet passed 8,582,000 before it. Three mainnet swaps after
+ * the height reproduce under 'on' to one base unit, and 'off' misses the two
+ * 10 HBD ones by over 600 (swapCalc.test.ts). Quoting 'both' set min_amount_out
+ * below what a swap gets wherever the old rule's fee was the higher one
+ * (SWAP-QUOTE-BOTH-RULES-1). 'off' and 'both' stay callable by
+ * name for tests and devnets that run the old rule.
  *
  * The swap arithmetic lives in `$lib/calc`, which imports nothing, so the rule
  * is INSTALLED there rather than imported from there. This is the only place
  * that decides it; `calc.slipFeeRuleInForce()` is the only place that reads it.
  */
-export const SLIP_FEE_RULE: SlipFeeRule = isVscTestnet() ? 'on' : 'both';
+export const SLIP_FEE_RULE: SlipFeeRule = 'on';
 setSlipFeeRule(SLIP_FEE_RULE);
 
 /**
@@ -150,11 +140,13 @@ export async function fetchPoolDepths(poolContractId: string): Promise<PoolDepth
 }
 
 /**
- * Look up a pool contract in the indexer registry by its asset pair
- * (order-independent). Returns the first match. Use when a caller knows the
- * assets but not the contract ID.
+ * The pool contract for an asset pair (order-independent): the one the DEX
+ * router swaps it through. Only when the router cannot be read, the indexer
+ * registry's row for the pair (INDEXER-REGISTRY-FIRSTMATCH-1).
  */
 export async function findPoolByPair(assetA: string, assetB: string): Promise<string | null> {
+	const routed = await routerPoolFor(assetA, assetB);
+	if (routed !== undefined) return routed;
 	const a = assetA.toUpperCase();
 	const b = assetB.toUpperCase();
 	try {
@@ -183,13 +175,19 @@ export async function fetchTypedPoolDepths(
 	assetA: string,
 	assetB: string
 ): Promise<TypedPoolDepths | null> {
-	const registry = await fetchPoolRegistry().catch(() => []);
 	const a = assetA.toLowerCase();
 	const b = assetB.toLowerCase();
+	// Price on the pool the router swaps through (INDEXER-REGISTRY-FIRSTMATCH-1).
+	// The registry row supplies its asset order; the indexer's own pick for the
+	// pair is used only when the router cannot be read.
+	const routed = await routerPoolFor(a, b);
+	if (routed === null) return null; // the router has no pool for this pair
+	const registry = await fetchPoolRegistry().catch(() => []);
 	const entry = registry.find((p) => {
 		const s0 = p.symbols[0].toLowerCase();
 		const s1 = p.symbols[1].toLowerCase();
-		return (s0 === a && s1 === b) || (s0 === b && s1 === a);
+		const pair = (s0 === a && s1 === b) || (s0 === b && s1 === a);
+		return pair && (routed === undefined || p.contractId === routed);
 	});
 	if (!entry) return null;
 

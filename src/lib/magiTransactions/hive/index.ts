@@ -39,6 +39,7 @@ import {
 } from '$lib/witness/admitSeat';
 import { vscNetworkId } from '../../../client';
 import type { PoolRow } from '$lib/pools/poolsData';
+import { fetchPoolLpState } from '$lib/pools/lpQuote';
 
 export const consensusTx = async (
 	amount: string,
@@ -138,12 +139,22 @@ export const addLiquidityTx = async (
 	amount1: CoinAmount<Coin>,
 	username: string,
 	aioha: Aioha,
-	_selectedPool: PoolRow
+	selectedPool: PoolRow
 ): Promise<OperationResult> => {
 	if (amount0.amount === 0 || amount1.amount === 0)
 		return {
 			success: false,
 			error: 'Error: cannot add 0 liquidity.',
+			errorCode: 0
+		};
+
+	// LP-SLIP-1: the deposit signs a minimum LP, quoted from the pool's chain
+	// state now. Without a read there is no minimum to sign, so no deposit.
+	const poolState = await fetchPoolLpState(selectedPool.contractId);
+	if (!poolState)
+		return {
+			success: false,
+			error: 'Error: could not read the pool from the chain. Please try again.',
 			errorCode: 0
 		};
 
@@ -233,7 +244,10 @@ export const addLiquidityTx = async (
 		}
 	}
 
-	const ops: Operation[] = [...approveOps, getAddLiquidityOp(username, amount0, amount1, rcLimit)];
+	const ops: Operation[] = [
+		...approveOps,
+		getAddLiquidityOp(username, amount0, amount1, poolState, rcLimit)
+	];
 
 	const res = await executeTx(aioha, ops);
 	return res;

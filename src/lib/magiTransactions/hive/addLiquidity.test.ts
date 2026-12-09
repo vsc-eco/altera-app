@@ -18,6 +18,12 @@ const fetchPoolTokensMock = vi.fn();
 vi.mock('$lib/tokens/customTokens', () => ({
 	fetchPoolTokens: (...args: unknown[]) => fetchPoolTokensMock(...args)
 }));
+// The pool's chain state, read for the deposit's min_lp_out (LP-SLIP-1).
+const fetchPoolLpStateMock = vi.fn();
+vi.mock('$lib/pools/lpQuote', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$lib/pools/lpQuote')>()),
+	fetchPoolLpState: (...args: unknown[]) => fetchPoolLpStateMock(...args)
+}));
 
 const { addLiquidityTx } = await import('./index');
 
@@ -40,7 +46,8 @@ const TOKEN = {
 	routerRegistered: true
 };
 
-const POOL = { pairSymbols: ['HBD', 'LASSECASH'] } as never;
+const POOL_ID = 'vsc1BrBFAwZ3Mr8L4ijRqT9RPEPvhK9FWDaYSr';
+const POOL = { contractId: POOL_ID, pairSymbols: ['HBD', 'LASSECASH'] } as never;
 
 let broadcast: ReturnType<typeof vi.fn>;
 const fakeAioha = () => ({ signAndBroadcastTx: broadcast }) as never;
@@ -54,9 +61,11 @@ function sentOps() {
 beforeEach(() => {
 	broadcast = vi.fn().mockResolvedValue({ success: true, result: 'tx1' });
 	fetchPoolTokensMock.mockResolvedValue([TOKEN]);
+	fetchPoolLpStateMock.mockResolvedValue({ r0: 100_000n, r1: 400_000n, tlp: 200_000n });
 });
 afterEach(() => {
 	fetchPoolTokensMock.mockReset();
+	fetchPoolLpStateMock.mockReset();
 });
 
 describe('addLiquidityTx — custom token side', () => {
@@ -163,6 +172,48 @@ describe('addLiquidityTx — native and BTC sides are unchanged', () => {
 		const res = await addLiquidityTx(
 			new CoinAmount(0, Coin.hbd),
 			new CoinAmount(1, LASSECASH),
+			'tibfox',
+			fakeAioha(),
+			POOL
+		);
+		expect(res.success).toBe(false);
+		expect(broadcast).not.toHaveBeenCalled();
+	});
+});
+
+describe('addLiquidityTx: min_lp_out (LP-SLIP-1)', () => {
+	const deposit = () => JSON.parse(sentOps().at(-1).payload);
+
+	it("signs the LP the deposit mints at the pool's chain state, less 1%", async () => {
+		// HBD/HIVE at 100,000 : 400,000 with 200,000 LP. 10 HBD + 50 HIVE: the
+		// router takes 10 HBD + 40 HIVE and the pool mints 20,000 LP.
+		await addLiquidityTx(
+			new CoinAmount(10, Coin.hbd),
+			new CoinAmount(50, Coin.hive),
+			'tibfox',
+			fakeAioha(),
+			POOL
+		);
+		expect(fetchPoolLpStateMock).toHaveBeenCalledWith(POOL_ID);
+		expect(deposit()).toMatchObject({ amount0: '10000', amount1: '50000', min_lp_out: '19800' });
+	});
+
+	it('quotes in pool order when the amounts come in the other order', async () => {
+		await addLiquidityTx(
+			new CoinAmount(50, Coin.hive),
+			new CoinAmount(10, Coin.hbd),
+			'tibfox',
+			fakeAioha(),
+			POOL
+		);
+		expect(deposit()).toMatchObject({ asset0: 'hbd', amount0: '10000', min_lp_out: '19800' });
+	});
+
+	it('refuses, broadcasting nothing, when the pool cannot be read', async () => {
+		fetchPoolLpStateMock.mockResolvedValue(null);
+		const res = await addLiquidityTx(
+			new CoinAmount(10, Coin.hbd),
+			new CoinAmount(40, Coin.hive),
 			'tibfox',
 			fakeAioha(),
 			POOL

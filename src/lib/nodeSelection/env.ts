@@ -32,8 +32,19 @@ export const FALLBACK_INDEXER_NODES_TESTNET = [
 // entry it was the cold-start default — a browser with no auto-select cache
 // bound the whole session to a dead node before the probe could run.
 // api.okinoko.io is first-party and serves the same VSC API at /api/v1/graphql.
-export const FALLBACK_VSC_API_NODES = ['https://api.okinoko.io', 'https://vsc.techcoderx.com'];
-export const FALLBACK_VSC_API_NODES_TESTNET = ['https://magi-test.techcoderx.com'];
+// The ETH deposit's vault must be named alike by nodes of two operators
+// (bridgeDeposit.ts fetchActiveVaultAddress), which also asks these lists: so
+// each network lists three operators.
+export const FALLBACK_VSC_API_NODES = [
+	'https://api.okinoko.io',
+	'https://vsc.techcoderx.com',
+	'https://magi.milohpr.com'
+];
+export const FALLBACK_VSC_API_NODES_TESTNET = [
+	'https://magi-test.techcoderx.com',
+	'https://api-testnet.okinoko.io',
+	'https://testnet.magi.milohpr.com'
+];
 
 // Probes run server-side, where CORS does not apply, so nodes that refuse a
 // browser preflight are still usable here.

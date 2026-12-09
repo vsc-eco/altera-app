@@ -146,18 +146,17 @@ const EVM_CHAIN = `eip155:${ETH_CHAIN_ID}`;
  * `rpcMap` matters more than it looks. The signing path makes a dozen READS —
  * balance, code, gas price, receipts — and the provider sends to the wallet
  * only what the session declares; everything else it fetches over HTTP from
- * this map. Without it those reads have nowhere to go. It points at the same
- * endpoint AppKit would have used.
+ * this map. Without it those reads have nowhere to go. `ethReadUrl()` is the
+ * same endpoint AppKit reads through — ours when one is configured, Reown's
+ * Blockchain API otherwise.
  */
-function evmOnlyNamespace(projectId: string): Record<string, WcNamespace> {
+function evmOnlyNamespace(rpcUrl: string): Record<string, WcNamespace> {
 	return {
 		eip155: {
 			chains: [EVM_CHAIN],
 			methods: EVM_METHODS,
 			events: ['accountsChanged', 'chainChanged'],
-			rpcMap: {
-				[ETH_CHAIN_ID]: `https://rpc.walletconnect.org/v1?chainId=${EVM_CHAIN}&projectId=${projectId}`
-			}
+			rpcMap: { [ETH_CHAIN_ID]: rpcUrl }
 		}
 	};
 }
@@ -308,7 +307,7 @@ export async function connectPhoneWallet(
 			if (provider.session) await provider.disconnect?.().catch(() => {});
 			await withPairingDeadline(
 				Promise.race([
-					provider.connect({ optionalNamespaces: evmOnlyNamespace(reown.projectId) }),
+					provider.connect({ optionalNamespaces: evmOnlyNamespace(reown.ethReadUrl()) }),
 					refused
 				]),
 				() => code !== null,

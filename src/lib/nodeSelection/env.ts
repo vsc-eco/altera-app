@@ -99,6 +99,31 @@ export const hiveRpcNodesTestnet = parseNodeList(
 export const FALLBACK_DEPLOYER_URL = 'https://deploy.okinoko.io';
 export const FALLBACK_DEPLOYER_URL_TESTNET = 'https://deploy-testnet.okinoko.io';
 
+/**
+ * The Ethereum JSON-RPC endpoints to read through, per network: one URL, or
+ * several comma separated in the order to try them.
+ *
+ * UNSET is the normal case, and then nothing here changes: AppKit reads
+ * Ethereum through Reown's Blockchain API (rpc.walletconnect.org), keyed by
+ * the Reown project id. That API is METERED — the free tier allows 2.5M calls
+ * a month and cuts off at the limit — and Ethereum reads are not rare: a
+ * phone-signed swap alone makes a dozen (balance, code, gas price, nonce,
+ * receipts), and every connected-wallet balance refresh makes more.
+ *
+ * Point this at a node you control and those reads stop counting against the
+ * project. Reown stays configured behind it as a FALLBACK (AppKit wraps the
+ * two in viem's `fallback()`, custom first), so a flaky endpoint degrades
+ * instead of breaking the app.
+ */
+export function ethRpcUrlsFor(network: Network): string[] {
+	const raw = network === 'vsc-testnet' ? env.PUBLIC_ETH_RPC_URL_TESTNET : env.PUBLIC_ETH_RPC_URL;
+	// Normalised like every other node list here — trim, https:// for a bare
+	// host, no trailing slash — and an EMPTY list is "nothing configured",
+	// which is what the caller checks. More than one is allowed: AppKit tries
+	// them in order, Reown's endpoint last.
+	return parseNodeList(raw, []);
+}
+
 export function deployerUrlFor(network: Network): string {
 	return network === 'vsc-testnet'
 		? env.PUBLIC_DEPLOYER_URL_TESTNET || FALLBACK_DEPLOYER_URL_TESTNET

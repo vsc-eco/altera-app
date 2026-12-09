@@ -87,6 +87,7 @@ let provider: ReturnType<typeof makeProvider> | undefined;
 vi.mock('$lib/auth/reown', () => ({
 	initModal: () => void initModalSpy(),
 	projectId: 'test-project',
+	ethReadUrl: () => 'https://rpc.test/eth',
 	get wagmiConfig() {
 		return { connectors: [] };
 	},
@@ -147,10 +148,11 @@ describe('connectPhoneWallet', () => {
 	});
 
 	/** The signing path makes a dozen reads the wallet never sees; without a
-	 *  map they have no endpoint to go to. */
+	 *  map they have no endpoint to go to. It must be the endpoint the rest of
+	 *  the app reads through, so configuring one covers this session too. */
 	it('gives the EVM namespace an RPC endpoint for its reads', async () => {
 		await connectPhoneWallet(() => {});
-		expect(provider!.proposed!['eip155'].rpcMap).toBeTruthy();
+		expect(provider!.proposed!['eip155'].rpcMap).toEqual({ 1: 'https://rpc.test/eth' });
 		expect(provider!.proposed!['eip155'].methods).toContain('eth_sendTransaction');
 	});
 

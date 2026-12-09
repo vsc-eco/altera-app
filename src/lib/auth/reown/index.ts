@@ -14,6 +14,8 @@ import { openConnect } from '../connectModal';
 
 import { env as publicEnv } from '$env/dynamic/public';
 import { getAddress } from 'viem';
+import { ETH_CHAIN_ID } from '$lib/constants';
+import { ethRpcUrlsFor } from '$lib/nodeSelection/env';
 
 // 1. Get a project ID at https://cloud.reown.com
 // APP-16: read from PUBLIC_REOWN_PROJECT_ID when set; fall back to a literal
@@ -30,6 +32,34 @@ import { getAddress } from 'viem';
 // alterawallet.com, dev.alterawallet.com, localhost — on the NEW project
 // before switching, and keep the project on an account the team shares.
 export const projectId = publicEnv.PUBLIC_REOWN_PROJECT_ID || '1ce211a471be4f55974e64d25e573141';
+
+/**
+ * Where Ethereum reads go: a node of our own when one is configured
+ * (PUBLIC_ETH_RPC_URL / _TESTNET — nodeSelection/env.ts says why), and
+ * otherwise Reown's Blockchain API, exactly as AppKit would have used it. So
+ * leaving the variable unset keeps today's behaviour.
+ *
+ * `customRpcUrls` goes to BOTH the wagmi adapter and AppKit itself, because
+ * each builds its own transports. AppKit puts ours first in a viem
+ * `fallback()` and keeps Reown's endpoint behind it.
+ *
+ * `ethReadUrl()` is for the one reader AppKit does not serve: the phone
+ * wallet proposes its own WalletConnect session, and that session's `rpcMap`
+ * is where its reads go (phoneWallet.ts).
+ */
+const ethRpcOverrides = ethRpcUrlsFor(isVscTestnet() ? 'vsc-testnet' : 'vsc-mainnet');
+
+const customRpcUrls: Record<`eip155:${string}`, { url: string }[]> | undefined =
+	ethRpcOverrides.length > 0
+		? { [`eip155:${ETH_CHAIN_ID}`]: ethRpcOverrides.map((url) => ({ url })) }
+		: undefined;
+
+export function ethReadUrl(): string {
+	return (
+		ethRpcOverrides[0] ??
+		`https://rpc.walletconnect.org/v1?chainId=eip155:${ETH_CHAIN_ID}&projectId=${projectId}`
+	);
+}
 
 // ONE Bitcoin network, the one Altera is set to. Everything that reads a
 // Bitcoin address picks its chain with `isVscTestnet()` — the mapping
@@ -85,7 +115,8 @@ export function initModal() {
 	// 2. Set up Wagmi adapter
 	const wagmiAdapter = new WagmiAdapter({
 		projectId,
-		networks
+		networks,
+		customRpcUrls
 	});
 
 	wagmiConfig = wagmiAdapter.wagmiConfig;
@@ -105,8 +136,18 @@ export function initModal() {
 		networks: networks as [(typeof networks)[number], ...(typeof networks)[number][]],
 		metadata,
 		projectId,
+		customRpcUrls,
 		features: {
 			analytics: false, // Optional - defaults to your Cloud configuration
+			// Wallets only. `connectMethodsOrder` merely ORDERS what is on offer,
+			// so email and social were still reachable — and they are not a login
+			// Altera can use: each mints a Reown EMBEDDED wallet, whose key the
+			// user does not hold, and every one of those counts a monthly active
+			// user against the Reown plan (self-custodial wallet connects do
+			// not). Every Altera login is a wallet signature — Hive through
+			// aioha, EVM/BTC through a wallet — so both are off.
+			email: false,
+			socials: false,
 			connectMethodsOrder: ['wallet']
 		}
 	});

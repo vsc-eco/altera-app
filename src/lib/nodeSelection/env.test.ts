@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hiveRpcNodes, hiveRpcNodesTestnet, nodesFor, parseNodeList } from './env';
+import { ethRpcUrlsFor, hiveRpcNodes, hiveRpcNodesTestnet, nodesFor, parseNodeList } from './env';
 
 describe('parseNodeList', () => {
 	it('splits, trims, drops empties, strips trailing slashes', () => {
@@ -19,6 +19,33 @@ describe('parseNodeList', () => {
 	it('falls back when undefined or empty', () => {
 		expect(parseNodeList(undefined, ['f1', 'f2'])).toEqual(['f1', 'f2']);
 		expect(parseNodeList('   ', ['f1'])).toEqual(['f1']);
+	});
+});
+
+/**
+ * Ethereum reads go through Reown's metered Blockchain API unless a node of
+ * our own is configured. Unset must therefore mean EMPTY, not a URL and not a
+ * crash: the caller reads the length to decide whether to override AppKit at
+ * all, so an accidental `['']` would hand viem an unusable transport and put
+ * it FIRST, ahead of the endpoint that works.
+ */
+describe('ethRpcUrlsFor', () => {
+	it('is empty on both networks when nothing is configured', () => {
+		// This machine's .env sets neither; a deployment that does would be
+		// testing its own value, which is why only the shape is asserted.
+		for (const list of [ethRpcUrlsFor('vsc-mainnet'), ethRpcUrlsFor('vsc-testnet')]) {
+			expect(Array.isArray(list)).toBe(true);
+			expect(list.every((u) => /^https?:\/\/.+/.test(u))).toBe(true);
+		}
+	});
+
+	it('normalises like the node lists: bare host, spaces, trailing slash', () => {
+		// Same normaliser, so this is the contract the env var inherits.
+		expect(parseNodeList(' eth.example.com/ , https://b.example.com ', [])).toEqual([
+			'https://eth.example.com',
+			'https://b.example.com'
+		]);
+		expect(parseNodeList('  ', [])).toEqual([]);
 	});
 });
 

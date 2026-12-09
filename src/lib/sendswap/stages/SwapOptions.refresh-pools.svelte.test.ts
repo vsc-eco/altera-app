@@ -243,4 +243,30 @@ describe('/swap re-reads every pool kind while it is open (SWAP-STALE-QUOTE-1)',
 			reserve1: 55_000_000n
 		});
 	}, 90_000);
+
+	it('one pool that does not answer does not stop the other pools from refreshing', async () => {
+		vi.useFakeTimers({ toFake: ['setInterval'] });
+		const open = await openSwap(Coin.hive, Coin.hbd, '1000');
+		const atOpen = open.minAmountOut!;
+
+		// A custom pool stops answering while HIVE gets ~10% dearer in HBD.
+		h.down = ['TKN/HBD'];
+		h.pools['HIVE/HBD'] = {
+			...(h.pools['HIVE/HBD'] as Pool),
+			reserve0: 950_000_000n,
+			reserve1: 275_000_000n
+		};
+		const fetches = h.calls.length;
+		vi.advanceTimersByTime(30_000);
+		await until(() => h.calls.length > fetches + 1);
+		await until(() => open.minAmountOut !== atOpen, 5_000).catch(() => {});
+		const refreshed = open.minAmountOut;
+
+		cleanup();
+		vi.useRealTimers();
+		h.down = []; // the reference page opens with every pool up
+		const fresh = await openSwap(Coin.hive, Coin.hbd, '1000');
+		expect(fresh.minAmountOut).not.toBe(atOpen);
+		expect(refreshed).toBe(fresh.minAmountOut);
+	}, 90_000);
 });

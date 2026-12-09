@@ -16,9 +16,20 @@ import { env as publicEnv } from '$env/dynamic/public';
 import { getAddress } from 'viem';
 
 // 1. Get a project ID at https://cloud.reown.com
-// APP-16: read from PUBLIC_REOWN_PROJECT_ID when set; fall back to the
-// previous literal so the app still works without the env var configured.
-export const projectId = publicEnv.PUBLIC_REOWN_PROJECT_ID || '55a54e098e74ddb214919fe0da4ac384';
+// APP-16: read from PUBLIC_REOWN_PROJECT_ID when set; fall back to a literal
+// so the app still works without the env var configured.
+//
+// 🚨 The fallback must be a project that is CURRENT. The one before this
+// (55a54e09…) outlived its owner's account, so nobody could reach its
+// settings, and the ONE thing that breaks when a project goes stale is the
+// hardest to notice: the relay refuses the websocket with code 3000
+// ("Unauthorized: origin not allowed") for any domain not on its allowlist,
+// and phone/QR signing then waits for a pairing code that never comes. Plain
+// RPC reads are NOT origin-checked, so balances keep working and nothing else
+// looks wrong. If this ever needs replacing again, add every domain —
+// alterawallet.com, dev.alterawallet.com, localhost — on the NEW project
+// before switching, and keep the project on an account the team shares.
+export const projectId = publicEnv.PUBLIC_REOWN_PROJECT_ID || '1ce211a471be4f55974e64d25e573141';
 
 // ONE Bitcoin network, the one Altera is set to. Everything that reads a
 // Bitcoin address picks its chain with `isVscTestnet()` — the mapping

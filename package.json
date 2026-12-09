@@ -57,8 +57,8 @@
 	},
 	"pnpm": {
 		"overrides": {
-			"@vsc.eco/token-core": "https://token-sdk.okinoko.io/pkg/v/token-core-0.0.2-local.db1966e7e8.tgz",
-			"@vsc.eco/token-sdk": "https://token-sdk.okinoko.io/pkg/v/token-sdk-0.0.2-local.db1966e7e8.tgz",
+			"@vsc.eco/token-core": "https://token-sdk.okinoko.io/pkg/v/token-core-0.0.3-local.03c6d20572.tgz",
+			"@vsc.eco/token-sdk": "https://token-sdk.okinoko.io/pkg/v/token-sdk-0.0.3-local.03c6d20572.tgz",
 			"elliptic": ">=6.6.1",
 			"ws": ">=8.17.1",
 			"bs58": ">=5.0.0",
@@ -103,8 +103,8 @@
 		"@sveltejs/kit": "2.21.0",
 		"@types/qrcode": "^1.5.6",
 		"@vsc.eco/client": "^0.0.7",
-		"@vsc.eco/market-widget": "https://market-sdk.okinoko.io/pkg/v/market-widget-0.0.3-local.4e03cb1423.tgz",
-		"@vsc.eco/token-widget": "https://token-sdk.okinoko.io/pkg/v/token-widget-0.0.2-local.db1966e7e8.tgz",
+		"@vsc.eco/market-widget": "https://market-sdk.okinoko.io/pkg/v/market-widget-0.0.3-local.22dc8b8b18.tgz",
+		"@vsc.eco/token-widget": "https://token-sdk.okinoko.io/pkg/v/token-widget-0.0.3-local.03c6d20572.tgz",
 		"@wagmi/core": "^3.3.1",
 		"@zag-js/avatar": "^1.33.1",
 		"@zag-js/clipboard": "^1.33.1",

@@ -116,7 +116,7 @@ describe('EthereumDeposit per login', () => {
 		loginAs({ did: 'hive:alice', username: 'alice', provider: 'aioha' });
 		render(EthereumDeposit);
 		expect(await screen.findByRole('button', { name: /Deposit USDC with MetaMask/ })).toBeTruthy();
-		expect(screen.getByText(/the wallet asks twice/)).toBeTruthy();
+		expect(screen.getByText(/USDC takes two signatures/)).toBeTruthy();
 	});
 
 	it('Ethereum-wallet login: the connected wallet sends, no browser-wallet buttons', async () => {

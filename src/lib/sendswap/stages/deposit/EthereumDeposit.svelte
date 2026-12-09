@@ -221,8 +221,8 @@
 				Your Ethereum wallet signs the deposit, and it is credited to <b>{auth.value?.did}</b> on
 				Magi. Ethereum charges its own gas in ETH, so the wallet needs a little ETH.
 				{#if asset.value === Coin.usdc.value}
-					The first time, the wallet asks twice: allow the deposit contract to take this USDC, then
-					the deposit.
+					USDC takes two signatures: first allow the deposit contract to take this USDC, then the
+					deposit.
 				{/if}
 			</p>
 			<label for={inputId}>Amount</label>

@@ -309,6 +309,27 @@ describe('ReviewSwap: a swap paid from Ethereum by a Hive login', () => {
 		expect(onSent).not.toHaveBeenCalled();
 	});
 
+	/**
+	 * One row, and the side says which machine signs: the wallets in THIS
+	 * browser on the left, the phone on the right. jsdom has no layout, so
+	 * what is pinned is the part the CSS follows — both in one container, and
+	 * the browser's wallets ahead of the phone in document order.
+	 */
+	it('offers both routes in one row, this browser before the phone', async () => {
+		installed = [
+			METAMASK,
+			{ id: 'io.rabby', name: 'Rabby', provider: { request: async () => null } }
+		];
+		render(Harness, { txState: swapState(), next: vi.fn(), goHome: vi.fn() });
+
+		const phone = await screen.findByRole('button', { name: /Sign with a phone wallet/ });
+		const metamask = screen.getByRole('button', { name: 'MetaMask' });
+		const row = phone.closest('.eth-wallet-picks');
+		expect(row).toBeTruthy();
+		expect(row!.contains(metamask)).toBe(true);
+		expect(metamask.compareDocumentPosition(phone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
 	/** An extension that IS installed still wins by default: the phone is the
 	 *  fallback, not a demotion of the wallet already in the browser. */
 	it('an installed extension is still the default route', async () => {

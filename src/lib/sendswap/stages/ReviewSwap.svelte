@@ -1107,7 +1107,7 @@
 				the code with it. It signs this transfer only — you stay signed in as you are, and Ethereum
 				charges its own gas in ETH.
 				{#if payWithUsdcWallet}
-					The first time, the wallet asks twice: allow the deposit contract to take this USDC, then
+					USDC takes two signatures: first allow the deposit contract to take this USDC, then
 					the swap.
 				{/if}
 			{:else if chosenWallet}
@@ -1115,55 +1115,63 @@
 				<b>{txState.toUsername || 'your account'}</b>. It signs this transfer only — you stay signed
 				in as you are. Ethereum charges its own gas in ETH.
 				{#if payWithUsdcWallet}
-					The first time, the wallet asks twice: allow the deposit contract to take this USDC, then
+					USDC takes two signatures: first allow the deposit contract to take this USDC, then
 					the swap.
 				{/if}
 			{/if}
 		</p>
-		{#if browserWallets && browserWallets.length > 1 && walletRoute === 'browser'}
-			<div class="eth-wallet-choice">
-				{#each browserWallets as wallet (wallet.id)}
-					<PillButton
-						onclick={() => (chosenWalletId = wallet.id)}
-						theme="secondary"
-						styleType={chosenWallet?.id === wallet.id ? 'invert' : 'outline'}
-						disabled={ethSending || !!ethSentHash}
-					>
-						{wallet.name}
-					</PillButton>
-				{/each}
-			</div>
-		{/if}
-		<!-- The other route. Always offered, both ways: a desktop with no
-		     extension needs the phone, and someone whose ETH sits in a phone
-		     wallet wants it even with MetaMask installed. -->
-		{#if browserWallets !== null && !ethSentHash}
-			<div class="eth-wallet-route">
-				{#if walletRoute === 'phone'}
-					{#if browserWallets.length > 0}
-						<PillButton
-							theme="secondary"
-							styleType="outline"
-							disabled={ethSending}
-							onclick={() => {
-								walletRouteChoice = 'browser';
-								void abandonPhoneWallet();
-							}}
-						>
-							Use a wallet in this browser
-						</PillButton>
+		<!-- One row, and the side says which machine signs: wallets in THIS
+		     browser on the left, the phone on the right. The phone route is
+		     always offered, both ways — a desktop with no extension needs it,
+		     and someone whose ETH sits in a phone wallet wants it even with
+		     MetaMask installed — so the right-hand slot is where that choice
+		     lives and does not move when the left-hand one changes. -->
+		{#if browserWallets !== null}
+			{@const pickWallet = browserWallets.length > 1 && walletRoute === 'browser'}
+			{@const routeChoice = !ethSentHash}
+			{#if pickWallet || routeChoice}
+				<div class="eth-wallet-picks">
+					<div class="eth-wallet-choice">
+						{#if pickWallet}
+							{#each browserWallets as wallet (wallet.id)}
+								<PillButton
+									onclick={() => (chosenWalletId = wallet.id)}
+									theme="secondary"
+									styleType={chosenWallet?.id === wallet.id ? 'invert' : 'outline'}
+									disabled={ethSending || !!ethSentHash}
+								>
+									{wallet.name}
+								</PillButton>
+							{/each}
+						{/if}
+						{#if routeChoice && walletRoute === 'phone' && browserWallets.length > 0}
+							<PillButton
+								theme="secondary"
+								styleType="outline"
+								disabled={ethSending}
+								onclick={() => {
+									walletRouteChoice = 'browser';
+									void abandonPhoneWallet();
+								}}
+							>
+								Use a wallet in this browser
+							</PillButton>
+						{/if}
+					</div>
+					{#if routeChoice && walletRoute === 'browser'}
+						<div class="eth-wallet-route">
+							<PillButton
+								theme="secondary"
+								styleType="outline"
+								disabled={ethSending}
+								onclick={() => (walletRouteChoice = 'phone')}
+							>
+								Sign with a phone wallet
+							</PillButton>
+						</div>
 					{/if}
-				{:else}
-					<PillButton
-						theme="secondary"
-						styleType="outline"
-						disabled={ethSending}
-						onclick={() => (walletRouteChoice = 'phone')}
-					>
-						Sign with a phone wallet
-					</PillButton>
-				{/if}
-			</div>
+				</div>
+			{/if}
 		{/if}
 		{#if phoneWaiting}
 			<div class="phone-wallet-pair">
@@ -1321,12 +1329,24 @@
 		margin: 0.75rem 0 0;
 	}
 	/* The wallet buttons are a choice, not the card's primary action: a row of
-	   small pills rather than the full-width default each one has alone. */
+	   small pills rather than the full-width default each one has alone.
+
+	   One row, two sides: this browser's wallets left, the phone right. They
+	   wrap onto separate lines when the pills outgrow the card, and the phone
+	   button keeps the right edge because `margin-left: auto` survives the
+	   wrap. */
+	.eth-wallet-picks {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+		margin: 0.5rem 0 0;
+		max-width: clamp(22rem, 88vw, 36rem);
+	}
 	.eth-wallet-choice {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.5rem;
-		margin: 0.5rem 0 0;
 		:global(button) {
 			margin: 0;
 			width: auto;
@@ -1353,7 +1373,7 @@
 	}
 	/* The other signing route: a button, not a link — it is an action. */
 	.eth-wallet-route {
-		margin: 0.25rem 0 0;
+		margin-left: auto;
 		:global(button) {
 			margin: 0;
 			width: auto;

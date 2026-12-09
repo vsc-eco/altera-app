@@ -8,7 +8,18 @@
 	import { CoinAmount } from '$lib/currency/CoinAmount';
 	import { Coin, Network, type CoinOnNetwork } from '$lib/sendswap/utils/sendOptions';
 	import { useWithdrawState } from '$lib/sendswap/utils/txState.svelte';
-	import { accountBalance, evmProofFee, getBalanceAmount } from '$lib/stores/currentBalance';
+	import {
+		accountBalance,
+		evmMinWithdrawal,
+		evmProofFee,
+		getBalanceAmount
+	} from '$lib/stores/currentBalance';
+	import {
+		belowMinimumMessage,
+		bridgeMinimum,
+		isBelowMinimum,
+		minimumHint
+	} from '$lib/sendswap/utils/bridgeMinimums';
 	import { maxSendableSats } from '$lib/stores/btcSpendable';
 	import { isAddress } from 'viem';
 	import { ETH_NETWORK, ETH_PAYOUT_NOTE } from '$lib/sendswap/utils/ethNetworkCopy';
@@ -89,6 +100,27 @@
 		max = new CoinAmount(maxSendableSats(balance.amount, proofFee), balance.coin, true);
 	});
 
+	/**
+	 * The bridge's floor for this asset, and whether the typed amount clears it.
+	 *
+	 * The contract compares its minimum against the REQUESTED amount, before
+	 * any fee handling (evm-mapping-contract HandleUnmapETH: "below minimum ETH
+	 * withdrawal"), so this needs no fee estimate — unlike the Bitcoin unmap,
+	 * which checks the amount again after the miner fee comes out of it.
+	 *
+	 * `deductFee` does not enter into it for the same reason. The contract's
+	 * separate "amount does not cover the L1 fee cap" refusal is about the gas
+	 * cap, which is priced at issue and is what the fee note below explains.
+	 */
+	const minimum = $derived(
+		bridgeMinimum(assetCoin.value, Network.ethMainnet.value, 'withdraw', $evmMinWithdrawal)
+	);
+	const minimumLine = $derived(minimumHint(minimum, assetCoin));
+	const belowMin = $derived(coinAmount.amount > 0 && isBelowMinimum(coinAmount.amount, minimum));
+	const belowMinLine = $derived(
+		belowMin ? belowMinimumMessage(minimum, assetCoin, 'withdraw') : null
+	);
+
 	// Sync coinAmount -> state
 	let lastSyncedAmt = '';
 	$effect(() => {
@@ -107,6 +139,7 @@
 			isEthAddressValid &&
 			txState.from &&
 			coinAmount.amount > 0 &&
+			!belowMin &&
 			coinAmount.amount <= (max?.amount ?? Number.MAX_SAFE_INTEGER)
 		);
 		editStage(valid);
@@ -146,6 +179,11 @@
 				/>
 			</div>
 		</div>
+		{#if belowMinLine}
+			<span class="error-message">{belowMinLine}</span>
+		{:else if minimumLine}
+			<span class="hint">{minimumLine}</span>
+		{/if}
 	</div>
 	<div class="section fee-options">
 		<label class="checkbox-label">

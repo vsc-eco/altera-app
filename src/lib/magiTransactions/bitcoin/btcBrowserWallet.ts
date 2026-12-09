@@ -21,6 +21,7 @@
  * A rejection is { error: { code, message } } (4001 / USER_REJECTION = the
  * user said no), either returned or thrown.
  */
+import { BTC_MIN_DEPOSIT_SATS } from '$lib/constants';
 import { formatWalletError } from './walletError';
 
 export type BtcBrowserWalletId = 'leather' | 'xverse' | 'unisat';
@@ -42,8 +43,12 @@ const NAMES: Record<BtcBrowserWalletId, string> = {
 	unisat: 'Unisat'
 };
 
-/** The smallest deposit the BTC bridge credits (btc-mapping-contract MinDepositSats). */
-export const MIN_BTC_DEPOSIT_SATS = 1000;
+/**
+ * The smallest deposit the BTC bridge credits. The value now lives in
+ * `constants.ts` beside the EVM bridge's pair; this alias keeps the call sites
+ * that already import it from here working, and this module uses it too.
+ */
+export const MIN_BTC_DEPOSIT_SATS = BTC_MIN_DEPOSIT_SATS;
 
 function provider(
 	id: BtcBrowserWalletId,

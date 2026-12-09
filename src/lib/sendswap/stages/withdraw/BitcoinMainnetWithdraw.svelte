@@ -12,7 +12,13 @@
 		type BtcFeeEstimate
 	} from '$lib/magiTransactions/bitcoin/btcFeeEstimate';
 	import BtcVaultRotationNotice from '$lib/sendswap/components/BtcVaultRotationNotice.svelte';
-	import { numberFormatLanguage } from '$lib/constants';
+	import { BTC_MIN_UNMAP_SATS, numberFormatLanguage } from '$lib/constants';
+	import {
+		belowMinimumMessage,
+		bridgeMinimum,
+		isBelowMinimum,
+		minimumHint
+	} from '$lib/sendswap/utils/bridgeMinimums';
 
 	let { editStage, open }: { editStage: (complete: boolean) => void; open: boolean } = $props();
 
@@ -97,6 +103,41 @@
 		max = getBalanceAmount($accountBalance, txState.from.coin, txState.from.network);
 	});
 
+	/**
+	 * The unmap floor, and the two ways an amount can fall under it.
+	 *
+	 * btc-mapping-contract checks Bitcoin's dust limit twice in HandleUnmap:
+	 * against the requested amount, and — when the miner fee is deducted from
+	 * the amount rather than added on top — against what is left after it
+	 * ("amount too small to cover fees"). The second one is why this screen
+	 * needs the fee estimate the Review step already fetches: 1,000 sats with
+	 * "deduct fee" on is a valid request that the contract still refuses.
+	 *
+	 * The estimate is a LOWER bound (it skips the contract's change outputs),
+	 * so this catches the clear-cut cases and does not pretend to be exact;
+	 * the contract remains the authority.
+	 */
+	const minimum = $derived(bridgeMinimum(Coin.btc.value, Network.btcMainnet.value, 'withdraw'));
+	const minimumLine = $derived(minimumHint(minimum, Coin.btc));
+	const belowMin = $derived(coinAmount.amount > 0 && isBelowMinimum(coinAmount.amount, minimum));
+	/** With the fee coming out of the amount, what the bridge would actually
+	 *  send; null while no estimate has arrived or the fee is added on top. */
+	const netAfterFee = $derived(
+		deductFee && btcFeeEstimate && coinAmount.amount > 0
+			? coinAmount.amount - btcFeeEstimate.maxSats
+			: null
+	);
+	const netBelowMin = $derived(netAfterFee != null && netAfterFee < BTC_MIN_UNMAP_SATS);
+	const amountError = $derived.by(() => {
+		if (belowMin) return belowMinimumMessage(minimum, Coin.btc, 'withdraw');
+		if (netBelowMin)
+			return (
+				`With the fee deducted this would send about ${Math.max(0, netAfterFee ?? 0).toLocaleString(numberFormatLanguage)} sats, ` +
+				`under the ${BTC_MIN_UNMAP_SATS}-sat minimum: the bridge refuses it. Raise the amount or add the fee on top.`
+			);
+		return null;
+	});
+
 	// Sync coinAmount → state
 	let lastSyncedAmt = '';
 	$effect(() => {
@@ -116,6 +157,8 @@
 			!depositBlock.blocked &&
 			txState.from &&
 			coinAmount.amount > 0 &&
+			!belowMin &&
+			!netBelowMin &&
 			coinAmount.amount <= (max?.amount ?? Number.MAX_SAFE_INTEGER)
 		);
 		editStage(valid);
@@ -157,6 +200,11 @@
 				/>
 			</div>
 		</div>
+		{#if amountError}
+			<span class="error-message">{amountError}</span>
+		{:else if minimumLine}
+			<span class="hint">{minimumLine}</span>
+		{/if}
 	</div>
 	<div class="section fee-options">
 		<label class="checkbox-label">

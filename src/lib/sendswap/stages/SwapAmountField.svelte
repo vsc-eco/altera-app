@@ -28,6 +28,7 @@
 		onPickToken,
 		usd,
 		priceUnavailable = false,
+		minimum,
 		amount,
 		errors
 	}: {
@@ -49,6 +50,13 @@
 		usd?: string | null;
 		/** The price feed failed and the user typed an amount. */
 		priceUnavailable?: boolean;
+		/**
+		 * "Minimum 0.001 ETH", already formatted, when a bridge floor applies to
+		 * this side. Its own line rather than a slot in the USD row, which the
+		 * inline errors already share: the floor is shown whether or not it is
+		 * broken, so the two have to be able to appear together.
+		 */
+		minimum?: string | null;
 		/** The AmountInput, wired by the host. */
 		amount: Snippet;
 		/** Inline error text for this side. */
@@ -95,6 +103,10 @@
 		</span>
 		{#if errors}{@render errors()}{/if}
 	</div>
+
+	{#if minimum}
+		<span class="section-minimum sm-caption">{minimum}</span>
+	{/if}
 </div>
 
 <style lang="scss">
@@ -115,6 +127,9 @@
 		align-items: baseline;
 		gap: 0.25rem;
 		min-width: 0;
+	}
+	.section-minimum {
+		color: var(--dash-text-muted);
 	}
 	.section-label {
 		display: inline-flex;

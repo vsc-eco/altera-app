@@ -32,10 +32,12 @@
 	import Dialog from '$lib/zag/Dialog.svelte';
 	import {
 		accountBalance,
+		evmMinDeposit,
 		evmMinWithdrawal,
 		evmProofFee,
 		getBalanceSmallestUnits
 	} from '$lib/stores/currentBalance';
+	import { bridgeMinimum, isBelowMinimum, minimumHint } from '$lib/sendswap/utils/bridgeMinimums';
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
 	import HiveSourceConnectNotice from '$lib/sendswap/components/HiveSourceConnectNotice.svelte';
 	import EvmSourceWalletNotice from '$lib/sendswap/components/EvmSourceWalletNotice.svelte';
@@ -927,6 +929,56 @@
 			belowMin: min == null || (minOut != null && minOut - proofFee < min)
 		};
 	});
+	/**
+	 * The bridge floors for the two sides of the card, shown on the fields
+	 * themselves rather than only at Review.
+	 *
+	 * Paying from an external chain is a DEPOSIT, so the pay side carries the
+	 * deposit floor — 0.001 ETH, 1,000 sats — and being under it is the
+	 * expensive mistake: the coin has already left the source chain and the
+	 * bridge declines to credit it. The receive side carries the WITHDRAWAL
+	 * floor, ten times higher, which merely fails.
+	 *
+	 * `evmPayout` above keeps its own view of the receive side because it has
+	 * to subtract the proving fee before comparing; this is the figure a reader
+	 * needs up front, which is not the same question.
+	 */
+	const paySideMinimum = $derived(
+		bridgeMinimum(
+			txState.from?.coin.value,
+			txState.from?.network.value,
+			'deposit',
+			$evmMinDeposit
+		)
+	);
+	const paySideMinimumLine = $derived(minimumHint(paySideMinimum, txState.from?.coin));
+	const receiveSideMinimumLine = $derived(
+		minimumHint(
+			bridgeMinimum(
+				txState.to?.coin.value,
+				txState.to?.network.value,
+				'withdraw',
+				$evmMinWithdrawal
+			),
+			txState.to?.coin
+		)
+	);
+	/**
+	 * The amount typed is under the floor for depositing it. Checked here, on
+	 * the field, instead of only at Review: Review already refuses it
+	 * (`meetsEthDepositMinimum`), but by then the user has filled in a
+	 * destination and pressed through two stages to be told the first number
+	 * was wrong.
+	 */
+	const paySideBelowMin = $derived.by(() => {
+		const fromCoin = txState.from;
+		const fromAmount = txState.fromAmount;
+		if (!fromCoin || !fromAmount || fromAmount === '0') return false;
+		const typed = new CoinAmount(fromAmount, fromCoin.coin).amount;
+		if (!Number.isFinite(typed) || typed <= 0) return false;
+		return isBelowMinimum(typed, paySideMinimum);
+	});
+
 	// Only the payout's coin drives the fee effects below (the quote object is
 	// rebuilt on every price tick; reading it would re-run them each time).
 	const payoutCoinValue = $derived(evmPayout?.coin.value ?? null);
@@ -1011,6 +1063,7 @@
 				!hiveSourceNeedsConnect &&
 				!exceedsPoolDepth &&
 				!evmPayout?.belowMin &&
+				!paySideBelowMin &&
 				!!swapResult
 		);
 	});
@@ -2190,6 +2243,7 @@
 					txState.fromAmount !== '0'}
 				amount={fromAmountInput}
 				errors={fromErrors}
+				minimum={paySideMinimumLine}
 			/>
 
 			<!-- The Hive signature this source needs, asked for where the source
@@ -2239,6 +2293,7 @@
 					txState.toAmount !== '0'}
 				amount={toAmountInput}
 				errors={toErrors}
+				minimum={receiveSideMinimumLine}
 			/>
 
 			<!-- Who gets paid. Not gated on Advanced: the controls are expert,

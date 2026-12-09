@@ -19,6 +19,11 @@
 		type BtcBrowserWallet,
 		type BtcBrowserWalletId
 	} from '$lib/magiTransactions/bitcoin/btcBrowserWallet';
+	import {
+		belowMinimumMessage,
+		bridgeMinimum,
+		minimumHint
+	} from '$lib/sendswap/utils/bridgeMinimums';
 
 	// `onClose` closes the parent Deposit dialog (wired via
 	// StepsMachine.extraProps to the parent Dialog's `toggle`).
@@ -185,6 +190,14 @@
 		maxAmount.amount > 0 && coinAmount.amount > maxAmount.amount
 	);
 	// The bridge does not credit less than MinDepositSats.
+	/**
+	 * The deposit floor, from the one module that knows every bridge's. The
+	 * figure is shown whether or not it is broken — a minimum that only appears
+	 * once you have typed too little is a minimum you learn by failing.
+	 */
+	const minimum = bridgeMinimum(Coin.btc.value, Network.btcMainnet.value, 'deposit');
+	const minimumLine = minimumHint(minimum, Coin.btc);
+	const belowMinLine = belowMinimumMessage(minimum, Coin.btc, 'deposit');
 	const belowMin = $derived(hasAmount && coinAmount.amount < MIN_BTC_DEPOSIT_SATS);
 	const canSign = $derived(
 		hasAmount &&
@@ -309,6 +322,13 @@
 						screen each time rather than saving it. Deposits are credited after 1 confirmation, which
 						averages about 10 minutes.
 					</p>
+					<!-- This path has no amount field to enforce the floor on — the
+					     coin is sent from somewhere we do not control — so the
+					     figure has to be in the instructions, where it is read
+					     before the money moves rather than after. -->
+					{#if belowMinLine}
+						<p>{belowMinLine}</p>
+					{/if}
 				</div>
 			</Card>
 		</div>
@@ -373,9 +393,9 @@
 						<p class="error">Amount exceeds your wallet balance.</p>
 					{/if}
 					{#if belowMin}
-						<p class="error">
-							Send at least {MIN_BTC_DEPOSIT_SATS / 1e8} BTC: the bridge does not credit less.
-						</p>
+						<p class="error">{belowMinLine}</p>
+					{:else if minimumLine}
+						<span class="hint">{minimumLine}</span>
 					{/if}
 					{#if signError}
 						<p class="error">{signError}</p>
@@ -427,9 +447,9 @@
 						login is not changed.
 					</span>
 					{#if walletBelowMin}
-						<p class="error">
-							Send at least {MIN_BTC_DEPOSIT_SATS / 1e8} BTC: the bridge does not credit less.
-						</p>
+						<p class="error">{belowMinLine}</p>
+					{:else if minimumLine}
+						<span class="hint">{minimumLine}</span>
 					{/if}
 					{#if walletError}
 						<p class="error">{walletError}</p>

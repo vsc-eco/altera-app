@@ -143,6 +143,43 @@
 			});
 	});
 
+	/**
+	 * Pay from a Bitcoin extension that is NOT the login.
+	 *
+	 * The deposit address can be paid from anywhere, so a Hive user with
+	 * Leather or Xverse in the same browser was being told to copy an address
+	 * and pay it by hand — for a wallet sitting one click away. It signs this
+	 * one transfer and is disconnected again; the login does not change
+	 * (sideBtcWallet.ts).
+	 */
+	async function sendWithSideWallet() {
+		if (!address || sending || sentTxId) return;
+		error = null;
+		sending = true;
+		status = 'Choose a Bitcoin wallet…';
+		try {
+			const { sendBtcFromSideWallet } = await import(
+				'$lib/magiTransactions/bitcoin/sideBtcWallet'
+			);
+			sentTxId = await sendBtcFromSideWallet({
+				amountSats: amount.amount,
+				recipient: address,
+				onStage: (stage) => {
+					status =
+						stage === 'connecting'
+							? 'Choose a Bitcoin wallet…'
+							: 'Waiting for Bitcoin wallet approval…';
+				}
+			});
+			status = '';
+		} catch (err) {
+			status = '';
+			error = err instanceof Error ? err.message : String(err);
+		} finally {
+			sending = false;
+		}
+	}
+
 	async function sendWithWallet() {
 		if (!address || sending || sentTxId) return;
 		error = null;
@@ -211,17 +248,21 @@
 		</div>
 
 		<div class="btc-deposit-actions">
+			<!-- Either way there is a wallet to send from: the login's, or one
+			     connected for this transfer alone. Paying the address by hand
+			     stays on offer beside it, because the address is the whole
+			     point — it can be paid from a phone, an exchange, anywhere. -->
 			{#if walletCanSend}
 				<PillButton styleType="invert submit" onclick={sendWithWallet} disabled={sending}>
 					Send with connected wallet
 				</PillButton>
+			{:else}
+				<PillButton styleType="invert submit" onclick={sendWithSideWallet} disabled={sending}>
+					Send with a Bitcoin wallet
+				</PillButton>
 			{/if}
-			<PillButton
-				styleType={walletCanSend ? 'outline' : 'invert submit'}
-				onclick={ondone}
-				disabled={sending}
-			>
-				{walletCanSend ? "I'll send manually" : 'Done'}
+			<PillButton styleType="outline" onclick={ondone} disabled={sending}>
+				I'll send manually
 			</PillButton>
 		</div>
 		{#if status}

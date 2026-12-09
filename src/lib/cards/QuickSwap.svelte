@@ -1333,6 +1333,46 @@
 		}
 	}
 
+	/**
+	 * The same send, from a Bitcoin wallet that is NOT the login.
+	 *
+	 * The deposit address can be paid from anywhere, so a Hive user with
+	 * Leather or Xverse in this browser was being told to copy it and pay by
+	 * hand. The wallet is connected for this transfer and disconnected after;
+	 * the login does not change (bitcoin/sideBtcWallet.ts).
+	 */
+	async function sendBtcViaSideWallet() {
+		if (!btcDepositAddress || btcSending) return;
+		btcDepositError = null;
+		btcSending = true;
+		swapError = false;
+		swapStatus = 'Choose a Bitcoin wallet…';
+		try {
+			const { sendBtcFromSideWallet } = await import(
+				'$lib/magiTransactions/bitcoin/sideBtcWallet'
+			);
+			const satsAmount = new CoinAmount(txState.fromAmount ?? '0', Coin.btc).amount;
+			const txHash = await sendBtcFromSideWallet({
+				amountSats: satsAmount,
+				recipient: btcDepositAddress,
+				onStage: (stage) => {
+					swapStatus =
+						stage === 'connecting'
+							? 'Choose a Bitcoin wallet…'
+							: 'Waiting for Bitcoin wallet approval…';
+				}
+			});
+			// As above: this has to stay on screen, or the user pays twice.
+			swapStatus = `Bitcoin sent (transaction ${txHash}). The swap runs once it is confirmed on Bitcoin. Do not send again.`;
+			btcDepositToggle(false);
+		} catch (err) {
+			swapStatus = '';
+			btcDepositError = err instanceof Error ? err.message : String(err);
+		} finally {
+			btcSending = false;
+		}
+	}
+
 	function cancelSwap() {
 		if (swapLoading) return; // can't cancel mid-broadcast from here
 		reviewOpen = false;
@@ -1976,8 +2016,9 @@
 				</div>
 
 				<div class="btc-deposit-actions">
-					<!-- Only a Bitcoin wallet login can send it from here; every other
-					     login pays the address above by hand or by scanning the QR. -->
+					<!-- Either the login's own Bitcoin wallet, or one connected for
+					     this transfer alone. Paying the address by hand stays beside
+					     it: it can be paid from a phone or an exchange too. -->
 					{#if btcWalletLogin}
 						<PillButton
 							styleType="invert submit"
@@ -1986,12 +2027,17 @@
 						>
 							Send with connected wallet
 						</PillButton>
+					{:else}
+						<PillButton
+							styleType="invert submit"
+							onclick={sendBtcViaSideWallet}
+							disabled={swapLoading || btcSending}
+						>
+							Send with a Bitcoin wallet
+						</PillButton>
 					{/if}
-					<PillButton
-						styleType={btcWalletLogin ? 'outline' : 'invert submit'}
-						onclick={() => btcDepositToggle(false)}
-					>
-						{btcWalletLogin ? "I'll send manually" : 'Done'}
+					<PillButton styleType="outline" onclick={() => btcDepositToggle(false)}>
+						I'll send manually
 					</PillButton>
 				</div>
 				{#if swapStatus}

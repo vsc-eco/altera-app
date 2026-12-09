@@ -45,6 +45,30 @@ export function sideWalletActive(): boolean {
 	return active > 0;
 }
 
+/**
+ * Hold the guard open for `fn` and nothing else.
+ *
+ * Everything below this is wagmi's: the sweep reads wagmi connections and the
+ * "do not reconnect" flag is wagmi's storage key. A BITCOIN wallet is none of
+ * that — AppKit's bitcoin adapter keeps it, and wagmi would not see it — so
+ * that wallet brings its own teardown (`disconnect('bip122')`, in
+ * bitcoin/sideBtcWallet.ts) and needs only this: while it is connected and
+ * sending, the account handler in auth/reown must not take it for the login.
+ *
+ * The same settling delay as `withSideWallet`, for the same reason: AppKit's
+ * account events arrive after the call that caused them.
+ */
+export async function withSideWalletGuard<T>(fn: () => Promise<T>): Promise<T> {
+	active++;
+	try {
+		return await fn();
+	} finally {
+		setTimeout(() => {
+			active = Math.max(0, active - 1);
+		}, SETTLE_MS);
+	}
+}
+
 /** wagmi's connector id for a wallet: the EIP-6963 rdns, or 'injected' for window.ethereum. */
 export function wagmiConnectorId(walletId: string): string {
 	return walletId === 'window.ethereum' ? 'injected' : walletId;

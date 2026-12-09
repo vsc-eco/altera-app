@@ -10,6 +10,7 @@ import { cleanUpLogout, loginRetry, loginError } from '../store';
 import { isBtcTestnetAddress } from '$lib/stores/currentBalance';
 import { connectedIdentity } from '../btcCaip';
 import { sideWalletActive } from '../sideWallet';
+import { takeBtcSideWalletMark } from '../btcSideMarker';
 import { openConnect } from '../connectModal';
 
 import { env as publicEnv } from '$env/dynamic/public';
@@ -177,6 +178,19 @@ export function initModal() {
 			// A wallet asked for accounts by a deposit (not a login) must not change
 			// the login (sideWallet.ts).
 			if (sideWalletActive()) return;
+			// The same thing, one page load later. A Bitcoin wallet connected to
+			// pay for a swap is disconnected when the send ends — but a reload
+			// in the middle of it skips that, and AppKit restores the
+			// connection itself, which would arrive here and sign the user in
+			// as their Bitcoin address instead of the Hive account they are
+			// using. The mark is spent by reading it, so this refuses once and
+			// never stands in the way of a Bitcoin login the user does want.
+			if (value.isConnected && value.caipAddress?.startsWith('bip122:')) {
+				if (takeBtcSideWalletMark()) {
+					await modal?.disconnect('bip122').catch(() => {});
+					return;
+				}
+			}
 			if (value.isConnected && value.address === lastAddress) return;
 			lastAddress = value.isConnected ? value.address : undefined;
 

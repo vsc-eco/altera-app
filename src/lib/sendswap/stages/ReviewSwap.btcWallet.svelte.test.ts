@@ -493,16 +493,23 @@ describe('ReviewSwap: every other swap still confirms through next()', () => {
 			senderRefunds = true;
 		});
 
-		it('still issues a deposit address, and offers no wallet send', async () => {
+		/**
+		 * The wallet need not be the login. A Hive user with Leather or Xverse
+		 * in the same browser was being told to copy an address and pay it by
+		 * hand, for a wallet one click away — so the wallet route is offered
+		 * to them too, connected for this transfer alone
+		 * (bitcoin/sideBtcWallet.ts). Paying by hand stays beside it: the
+		 * address is the point, and it can be paid from a phone or an exchange.
+		 */
+		it('issues a deposit address and offers a Bitcoin wallet beside it', async () => {
 			render(Harness, { txState: swapState({}), next: vi.fn(), goHome: vi.fn() });
 			await clickSwap();
 
-			// The address and the manual path are there...
 			expect(await screen.findByText(/Deposit address/)).toBeTruthy();
-			expect(screen.getByText('Done')).toBeTruthy();
-			// ...and the button that would ask a Bitcoin wallet to sign is not.
+			expect(screen.getByText('Send with a Bitcoin wallet')).toBeTruthy();
+			expect(screen.getByText("I'll send manually")).toBeTruthy();
+			// Not THIS login's wallet: it has none that can sign Bitcoin.
 			expect(screen.queryByText('Send with connected wallet')).toBeNull();
-			expect(screen.queryByText("I'll send manually")).toBeNull();
 			expect(mappingBotCalls()).toHaveLength(1);
 		});
 

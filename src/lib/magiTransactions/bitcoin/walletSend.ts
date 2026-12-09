@@ -49,7 +49,13 @@ export async function sendBtcFromConnectedWallet(params: {
 		throw new Error('Bitcoin wallet not connected');
 	}
 
-	const walletAddress = modal.getAddress() ?? params.fallbackAddress ?? '';
+	// `getAddress()` with no namespace gives whichever one is ACTIVE, which is
+	// not necessarily Bitcoin: a Hive or EVM login that connects a Bitcoin
+	// wallet just for this send has two, and the wrong one here would make the
+	// already-paid check look for a payment from an address that never sends
+	// Bitcoin — a guard that silently stops guarding.
+	const walletAddress =
+		modal.getAddress('bip122') ?? modal.getAddress() ?? params.fallbackAddress ?? '';
 	if (!walletAddress) {
 		throw new Error('Bitcoin wallet not connected');
 	}

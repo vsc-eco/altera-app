@@ -992,7 +992,12 @@
 			txState.from?.coin.value,
 			txState.from?.network.value,
 			'deposit',
-			$evmMinDeposit
+			$evmMinDeposit,
+			// A swap's Bitcoin floor is ten times a plain deposit's, because a
+			// refund has to carry its own miner fee home. Saying the smaller
+			// figure here is what let an amount through that the instruction
+			// builder then refused, one dialog too late.
+			{ swap: txState.kind === 'swap' }
 		)
 	);
 	const paySideMinimumLine = $derived(minimumHint(paySideMinimum, txState.from?.coin));

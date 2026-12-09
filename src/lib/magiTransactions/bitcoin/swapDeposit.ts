@@ -274,17 +274,32 @@ export function buildBtcSwapInstruction(input: BtcSwapInstructionInput): BtcSwap
 	return finishBtcSwapInstruction(input, recipient, destinationChain, senderRefunds);
 }
 
+/**
+ * The smallest BTC a swap may be paid with, as a decimal string.
+ *
+ * A SECOND floor, well above the bridge's own deposit minimum (1,000 sats):
+ * a swap that does not complete is refunded on Bitcoin with the miner fee
+ * taken out of it, so anything smaller could not pay its own way home.
+ * Exported because the screens have to refuse it where the user can still do
+ * something about it — by the time the builder says no, the deposit dialog is
+ * already open and promising an address.
+ */
+export const BTC_SWAP_MINIMUM_BTC = `${MIN_BTC_DEPOSIT_SWAP_SATS / 1e8}`;
+export const BTC_SWAP_MINIMUM_MESSAGE = `A swap paid with Bitcoin needs at least ${BTC_SWAP_MINIMUM_BTC} BTC, so a refund can always cover its network fee.`;
+
+/** Whether `sats` clears that floor. */
+export function meetsBtcSwapMinimum(sats: number): boolean {
+	return sats >= MIN_BTC_DEPOSIT_SWAP_SATS;
+}
+
 function finishBtcSwapInstruction(
 	input: BtcSwapInstructionInput,
 	recipient: string,
 	destinationChain: string | undefined,
 	senderRefunds: boolean
 ): BtcSwapInstruction {
-	if (input.amountSats !== undefined && input.amountSats < MIN_BTC_DEPOSIT_SWAP_SATS) {
-		return {
-			ok: false,
-			error: `A swap paid with Bitcoin needs at least ${MIN_BTC_DEPOSIT_SWAP_SATS / 1e8} BTC, so a refund can always cover its network fee.`
-		};
+	if (input.amountSats !== undefined && !meetsBtcSwapMinimum(input.amountSats)) {
+		return { ok: false, error: BTC_SWAP_MINIMUM_MESSAGE };
 	}
 
 	const params = new URLSearchParams({ swap_to: recipient, swap_asset_out: input.toCoin });

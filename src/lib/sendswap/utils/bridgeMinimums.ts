@@ -25,7 +25,8 @@ import {
 	BTC_MIN_DEPOSIT_SATS,
 	BTC_MIN_UNMAP_SATS,
 	EVM_MIN_ETH_DEPOSIT_WEI,
-	EVM_MIN_ETH_WITHDRAWAL_WEI
+	EVM_MIN_ETH_WITHDRAWAL_WEI,
+	MIN_BTC_DEPOSIT_SWAP_SATS
 } from '$lib/constants';
 import { CoinAmount } from '$lib/currency/CoinAmount';
 import { Coin, Network, type Coin as CoinType } from './sendOptions';
@@ -81,22 +82,30 @@ export function bridgeMinimum(
 	coin: string | undefined,
 	network: string | undefined,
 	direction: BridgeDirection,
-	evm?: EvmMinimums
+	evm?: EvmMinimums,
+	opts: { swap?: boolean } = {}
 ): AmountMinimum {
 	if (!coin || !network) return NO_MINIMUM;
 
 	if (network === Network.btcMainnet.value) {
 		// Only BTC itself crosses the Bitcoin bridge.
 		if (coin !== Coin.btc.value) return NO_MINIMUM;
+		if (direction === 'withdraw') return { applies: true, amount: BTC_MIN_UNMAP_SATS };
+		// A deposit that PAYS FOR A SWAP has a second, higher floor: a swap
+		// that does not complete is refunded on Bitcoin with the miner fee
+		// taken out of it, so a deposit the bridge would happily credit can
+		// still be too small to find its way home. Without this the field
+		// advertised 1,000 sats, the review accepted it, and the instruction
+		// builder refused at 10,000 from inside the dialog that had just
+		// promised a deposit address (swapDeposit.ts).
 		return {
 			applies: true,
-			amount: direction === 'deposit' ? BTC_MIN_DEPOSIT_SATS : BTC_MIN_UNMAP_SATS
+			amount: opts.swap ? MIN_BTC_DEPOSIT_SWAP_SATS : BTC_MIN_DEPOSIT_SATS
 		};
 	}
 
 	if (network === Network.ethMainnet.value) {
-		const side =
-			evm ?? (direction === 'deposit' ? DEFAULT_EVM_DEPOSIT : DEFAULT_EVM_WITHDRAWAL);
+		const side = evm ?? (direction === 'deposit' ? DEFAULT_EVM_DEPOSIT : DEFAULT_EVM_WITHDRAWAL);
 		if (coin === Coin.eth.value) return { applies: true, amount: side.eth };
 		if (coin === Coin.usdc.value) return { applies: true, amount: side.usdc };
 		return NO_MINIMUM;

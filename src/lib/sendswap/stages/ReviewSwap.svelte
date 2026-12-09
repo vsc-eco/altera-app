@@ -25,9 +25,11 @@
 		type BtcFeeEstimate
 	} from '$lib/magiTransactions/bitcoin/btcFeeEstimate';
 	import {
+		BTC_SWAP_MINIMUM_MESSAGE,
 		checkBtcRefundAddress,
 		hasBtcSwapMinAmountOut,
-		loginHasBtcRefundAddress
+		loginHasBtcRefundAddress,
+		meetsBtcSwapMinimum
 	} from '$lib/magiTransactions/bitcoin/swapDeposit';
 	import { isVscTestnet } from '$lib/../client';
 	import {
@@ -473,6 +475,30 @@
 	);
 
 	/**
+	 * The OTHER thing the instruction builder refuses, and the one that was
+	 * still reaching the dead end this screen's quote gate was added to close.
+	 *
+	 * A swap paid with Bitcoin has a floor of its own — 10,000 sats, so a
+	 * refund can carry its own miner fee home — which is ten times the
+	 * bridge's plain deposit floor. The amount field shows the bridge's,
+	 * because `bridgeMinimum` had no idea the deposit was for a swap, so an
+	 * amount between the two read as fine the whole way: the field accepted
+	 * it, Review accepted it, Confirm opened "Send Bitcoin", and the dialog —
+	 * having just promised "Send exactly the amount below to the address
+	 * shown" — said no and offered Back. Reported from a real browser on
+	 * 2026-12-09 as "btc from mainnet with a hive login does not generate the
+	 * qr".
+	 *
+	 * Refused here instead, where the amount is on screen and Back leads
+	 * somewhere useful, and in the same words the builder would have used.
+	 */
+	const btcSwapBlocked = $derived.by(() => {
+		if (!payWithBtcWallet) return undefined;
+		const sats = new CoinAmount(txState.fromAmount || '0', Coin.btc).amount;
+		return meetsBtcSwapMinimum(sats) ? undefined : BTC_SWAP_MINIMUM_MESSAGE;
+	});
+
+	/**
 	 * The login's own refund target: a Bitcoin wallet login's address, or a Hive
 	 * login's `hive:` account. Only the first is one the contract can pay BTC
 	 * back to — a `hive:` value is dropped by the instruction builder, and the
@@ -569,7 +595,7 @@
 		if (payWithBtcWallet) {
 			// Backstop for the disabled button, the same belt-and-braces
 			// QuickSwap.requestSwap keeps: this route broadcasts outside send().
-			if (btcWalletNeedsQuote) return;
+			if (btcWalletNeedsQuote || btcSwapBlocked) return;
 			// A refund address that cannot be used is refused rather than
 			// dropped: the builder would leave it out of the instruction and the
 			// user would believe they had a fallback they do not have.
@@ -1273,8 +1299,8 @@
 
 	</div>
 
-	{#if ethSwapBlocked}
-		<p class="fee-guard-warning">{ethSwapBlocked}</p>
+	{#if ethSwapBlocked || btcSwapBlocked}
+		<p class="fee-guard-warning">{ethSwapBlocked ?? btcSwapBlocked}</p>
 	{/if}
 
 	{#if ethSendError}
@@ -1320,6 +1346,7 @@
 				disabled={waiting ||
 					feeGuardTripped ||
 					btcWalletNeedsQuote ||
+					!!btcSwapBlocked ||
 					!btcRefundCheck.ok ||
 					ethSending ||
 					!!ethSwapBlocked ||

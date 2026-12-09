@@ -263,12 +263,28 @@ describe('ReviewSwap: swap paid with Bitcoin from a Bitcoin wallet', () => {
 		expect(getAccounts).not.toHaveBeenCalled();
 	});
 
-	it('refuses a swap below the Bitcoin minimum without asking the mapping bot', async () => {
+	/**
+	 * A swap paid with Bitcoin has a floor of its own, ten times the bridge's
+	 * plain deposit floor, and the amount field shows the bridge's. Reported
+	 * 2026-12-09 ("btc from mainnet with a hive login does not generate the
+	 * qr"): an amount between the two was accepted the whole way, and the
+	 * refusal arrived from inside a dialog that had just promised an address,
+	 * with Back as the only way out. It has to be refused on the review, where
+	 * the amount is still on screen.
+	 */
+	it('refuses a swap below the Bitcoin minimum on the review, not in the dialog', async () => {
 		const s = swapState({});
 		s.fromAmount = '0.00009';
 		render(Harness, { txState: s, next: vi.fn(), goHome: vi.fn() });
-		await clickSwap();
+
+		// Said before Swap is pressed, and Swap cannot be pressed.
 		await screen.findByText(/needs at least 0.0001 BTC/);
+		const swap = await screen.findByRole('button', { name: 'Swap' });
+		expect((swap as HTMLButtonElement).disabled).toBe(true);
+
+		await clickSwap();
+		// The deposit dialog never opens, so it never promises an address.
+		expect(screen.queryByText(/Send exactly the amount below/)).toBeNull();
 		expect(mappingBotCalls()).toHaveLength(0);
 	});
 

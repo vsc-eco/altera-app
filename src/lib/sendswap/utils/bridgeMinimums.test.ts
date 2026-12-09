@@ -26,6 +26,31 @@ const liveWithdrawal: EvmMinimums = { eth: EVM_MIN_ETH_WITHDRAWAL_WEI, usdc: 10_
 const unreadDeposit: EvmMinimums = { eth: EVM_MIN_ETH_DEPOSIT_WEI, usdc: null };
 
 describe('bridgeMinimum: which floor applies to a coin on a network', () => {
+	/**
+	 * A swap paid with Bitcoin carries a SECOND floor, ten times the bridge's
+	 * own: a swap that does not complete is refunded on Bitcoin with the miner
+	 * fee taken out of it. The field used to advertise the bridge's figure for
+	 * a swap too, so an amount between the two was accepted all the way to the
+	 * deposit dialog, which refused it after promising an address.
+	 */
+	it('raises the Bitcoin deposit floor when the deposit pays for a swap', () => {
+		const plain = bridgeMinimum(Coin.btc.value, Network.btcMainnet.value, 'deposit');
+		const forSwap = bridgeMinimum(Coin.btc.value, Network.btcMainnet.value, 'deposit', undefined, {
+			swap: true
+		});
+		expect(plain).toEqual({ applies: true, amount: 1000 });
+		expect(forSwap).toEqual({ applies: true, amount: 10_000 });
+	});
+
+	/** Only the deposit side: a swap's OUTPUT leaving on Bitcoin is an unmap,
+	 *  which has no refund to pay for. */
+	it('leaves the withdrawal floor alone for a swap', () => {
+		const forSwap = bridgeMinimum(Coin.btc.value, Network.btcMainnet.value, 'withdraw', undefined, {
+			swap: true
+		});
+		expect(forSwap).toEqual(bridgeMinimum(Coin.btc.value, Network.btcMainnet.value, 'withdraw'));
+	});
+
 	it('ETH on Ethereum: 0.001 to deposit, 0.01 to withdraw — the two differ by 10x', () => {
 		expect(bridgeMinimum(Coin.eth.value, Network.ethMainnet.value, 'deposit', liveDeposit)).toEqual({
 			applies: true,

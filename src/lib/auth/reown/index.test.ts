@@ -10,13 +10,19 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 
-const createAppKit = vi.fn(() => ({ subscribeAccount: () => {} }));
-const wagmiAdapter = vi.fn();
-vi.mock('@reown/appkit', () => ({ createAppKit: (o: unknown) => createAppKit(o) }));
+type AppKitOptions = {
+	allowUnsupportedChain?: boolean;
+	customRpcUrls?: Record<string, { url: string }[]>;
+	features?: { email?: boolean; socials?: boolean | unknown[]; analytics?: boolean };
+};
+
+const createAppKit = vi.fn((_options: AppKitOptions) => ({ subscribeAccount: () => {} }));
+const wagmiAdapter = vi.fn((_options: AppKitOptions) => {});
+vi.mock('@reown/appkit', () => ({ createAppKit: (o: AppKitOptions) => createAppKit(o) }));
 vi.mock('@reown/appkit-adapter-wagmi', () => ({
 	WagmiAdapter: class {
 		wagmiConfig = { connectors: [] };
-		constructor(o: unknown) {
+		constructor(o: AppKitOptions) {
 			wagmiAdapter(o);
 		}
 	}
@@ -25,14 +31,8 @@ vi.mock('@reown/appkit-adapter-bitcoin', () => ({ BitcoinAdapter: class {} }));
 
 const { initModal, projectId, ethReadUrl } = await import('./index');
 
-type AppKitOptions = {
-	allowUnsupportedChain?: boolean;
-	customRpcUrls?: Record<string, { url: string }[]>;
-	features?: { email?: boolean; socials?: boolean | unknown[]; analytics?: boolean };
-};
-
 initModal();
-const options = createAppKit.mock.calls[0]![0] as AppKitOptions;
+const [options] = createAppKit.mock.calls[0];
 
 describe('the AppKit configuration', () => {
 	/**
@@ -67,8 +67,7 @@ describe('the AppKit configuration', () => {
 	it('reads Ethereum through a real endpoint either way', () => {
 		expect(ethReadUrl()).toMatch(/^https:\/\/.+/);
 		// Whatever it is, the wagmi adapter and AppKit must agree on it.
-		expect((wagmiAdapter.mock.calls[0]![0] as AppKitOptions).customRpcUrls).toEqual(
-			options.customRpcUrls
-		);
+		const [adapterOptions] = wagmiAdapter.mock.calls[0];
+		expect(adapterOptions.customRpcUrls).toEqual(options.customRpcUrls);
 	});
 });

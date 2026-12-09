@@ -55,6 +55,7 @@
 		PHONE_WALLET_ID
 	} from '$lib/magiTransactions/eth/phoneWallet';
 	import QRCode from 'qrcode';
+	import BasicCopy from '$lib/components/BasicCopy.svelte';
 	import { canPayFrom, needsEvmWallet } from '$lib/sendswap/utils/sourceNetworks';
 	import { evmMinDeposit } from '$lib/stores/currentBalance';
 	import {
@@ -306,17 +307,39 @@
 	let ethSendError = $state<string | null>(null);
 	let ethSentHash = $state<string | null>(null);
 
-	/** The pairing URI as a data-URL QR, while the phone has yet to scan it. */
+	/**
+	 * Where the phone connection has got to. Three waits that look identical
+	 * from outside and need completely different things from the user —
+	 * nothing, a scan, or their phone's approval — so each one says so.
+	 */
+	let phoneStage = $state<'starting' | 'scan' | 'resuming' | null>(null);
+	/** The pairing URI, while the phone has yet to scan it. */
+	let phoneUri = $state<string | null>(null);
+	/** Its QR. Null with a URI set means the code could not be DRAWN. */
 	let phoneQrDataUrl = $state<string | null>(null);
 	let phoneWaiting = $state(false);
 
 	async function showPhoneQr(uri: string) {
-		phoneQrDataUrl = await QRCode.toDataURL(uri, { width: 220, margin: 1 }).catch(() => null);
+		phoneUri = uri;
+		try {
+			phoneQrDataUrl = await QRCode.toDataURL(uri, { width: 220, margin: 1 });
+		} catch (err) {
+			// Not fatal and not silent: the link below the code is the way
+			// through when the canvas cannot be drawn.
+			console.error('WalletConnect QR could not be drawn', err);
+			phoneQrDataUrl = null;
+		}
+	}
+
+	function clearPhoneWallet() {
+		phoneStage = null;
+		phoneUri = null;
+		phoneQrDataUrl = null;
+		phoneWaiting = false;
 	}
 
 	async function abandonPhoneWallet() {
-		phoneQrDataUrl = null;
-		phoneWaiting = false;
+		clearPhoneWallet();
 		await cancelPhoneWallet();
 	}
 
@@ -361,14 +384,17 @@
 					let provider = wallet?.provider;
 					if (usingPhone) {
 						phoneWaiting = true;
+						phoneStage = 'starting';
 						try {
-							provider = await connectPhoneWallet((uri) => void showPhoneQr(uri));
+							provider = await connectPhoneWallet((progress) => {
+								phoneStage = progress.stage;
+								if (progress.stage === 'scan') void showPhoneQr(progress.uri);
+							});
 						} finally {
-							// The QR has done its job once the session is up (or has
+							// The code has done its job once the session is up (or has
 							// failed); leaving it on screen through the signing step
 							// reads as "scan again".
-							phoneQrDataUrl = null;
-							phoneWaiting = false;
+							clearPhoneWallet();
 						}
 					}
 					return payWithUsdcWallet
@@ -1128,18 +1154,45 @@
 		{/if}
 		{#if phoneWaiting}
 			<div class="phone-wallet-pair">
-				{#if phoneQrDataUrl}
-					<img class="phone-qr" src={phoneQrDataUrl} alt="WalletConnect QR code" width="220" height="220" />
+				{#if phoneUri}
+					{#if phoneQrDataUrl}
+						<img
+							class="phone-qr"
+							src={phoneQrDataUrl}
+							alt="WalletConnect QR code"
+							width="220"
+							height="220"
+						/>
+						<p class="dest-hint sm-caption">
+							Scan this with your phone wallet, approve the connection, then approve the transfer it
+							shows you. Keep this tab open.
+						</p>
+					{:else}
+						<p class="dest-hint sm-caption">
+							The code could not be drawn here. Copy the connection link into your phone wallet
+							instead — it does the same thing.
+						</p>
+					{/if}
+					<!-- Always offered, not only when the image fails: pasting the
+					     link is how anyone on one device, or with a wallet that has
+					     no scanner, gets through. -->
+					<BasicCopy value={phoneUri}>
+						<span class="phone-uri">Copy connection link</span>
+					</BasicCopy>
+				{:else if phoneStage === 'resuming'}
 					<p class="dest-hint sm-caption">
-						Scan this with your phone wallet, approve the connection, then approve the transfer it
-						shows you. Keep this tab open.
+						Your phone already approved a connection in this visit, so there is no new code to scan —
+						approve the transfer on your phone. If it has forgotten this site, cancel and start again.
 					</p>
-					<PillButton theme="secondary" styleType="outline" onclick={() => void abandonPhoneWallet()}>
-						Cancel
-					</PillButton>
 				{:else}
-					<p class="dest-hint sm-caption">Opening a WalletConnect session…</p>
+					<p class="dest-hint sm-caption">Starting the wallet connection…</p>
 				{/if}
+				<!-- In every state: a wait on a phone can always go wrong on the
+				     phone, and leaving no way out is how this screen trapped
+				     someone whose code never arrived. -->
+				<PillButton theme="secondary" styleType="outline" onclick={() => void abandonPhoneWallet()}>
+					Cancel
+				</PillButton>
 			</div>
 		{/if}
 	{/if}
@@ -1308,6 +1361,10 @@
 	.phone-wallet-pair :global(button) {
 		margin: 0;
 		width: auto;
+	}
+	.phone-uri {
+		font-size: 0.85rem;
+		color: var(--text-sub, inherit);
 	}
 	.phone-qr {
 		/* The code has to survive a dark theme: scanners need the quiet zone

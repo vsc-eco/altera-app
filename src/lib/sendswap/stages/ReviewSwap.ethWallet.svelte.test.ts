@@ -76,7 +76,7 @@ const connectPhone = vi.fn();
 vi.mock('$lib/magiTransactions/eth/phoneWallet', () => ({
 	PHONE_WALLET_ID: 'walletConnect',
 	PHONE_WALLET_LABEL: 'Phone wallet',
-	connectPhoneWallet: (onUri: (u: string) => void) => connectPhone(onUri),
+	connectPhoneWallet: (onProgress: (p: unknown) => void) => connectPhone(onProgress),
 	cancelPhoneWallet: async () => {}
 }));
 
@@ -231,6 +231,58 @@ describe('ReviewSwap: a swap paid from Ethereum by a Hive login', () => {
 		// injected wallet (there are none).
 		const [, , , provider] = sendVaultSwap.mock.calls[0];
 		expect(provider).toBe(wcProvider);
+	});
+
+	/**
+	 * Reported from a real browser on 2026-12-09: the screen said it was
+	 * opening a session and stayed that way, with the Swap button spent and
+	 * nothing to press. Whatever goes wrong on the far end of a phone, there
+	 * has to be a way back.
+	 */
+	it('offers a way out while the connection is still starting', async () => {
+		installed = [];
+		connectPhone.mockImplementation((onProgress: (p: unknown) => void) => {
+			onProgress({ stage: 'starting' });
+			return new Promise(() => {});
+		});
+		render(Harness, { txState: swapState(), next: vi.fn(), goHome: vi.fn() });
+		await clickSwap();
+
+		await screen.findByText(/Starting the wallet connection/);
+		await screen.findByRole('button', { name: 'Cancel' });
+	});
+
+	/**
+	 * A session the phone approved earlier is reused and NO code is produced.
+	 * Asking for a scan then is asking for something that cannot happen.
+	 */
+	it('says a resumed session needs no code', async () => {
+		installed = [];
+		connectPhone.mockImplementation((onProgress: (p: unknown) => void) => {
+			onProgress({ stage: 'resuming' });
+			return new Promise(() => {});
+		});
+		render(Harness, { txState: swapState(), next: vi.fn(), goHome: vi.fn() });
+		await clickSwap();
+
+		await screen.findByText(/no new code to scan/);
+	});
+
+	/**
+	 * The QR is drawn on a canvas, which can fail — it does here, jsdom has no
+	 * canvas — and a code that cannot be drawn used to leave the same blank
+	 * wait. The link is always offered, so the pairing is reachable either way.
+	 */
+	it('offers the connection link even when the code cannot be drawn', async () => {
+		installed = [];
+		connectPhone.mockImplementation((onProgress: (p: unknown) => void) => {
+			onProgress({ stage: 'scan', uri: 'wc:deadbeef@2?relay-protocol=irn' });
+			return new Promise(() => {});
+		});
+		render(Harness, { txState: swapState(), next: vi.fn(), goHome: vi.fn() });
+		await clickSwap();
+
+		await screen.findByText(/Copy connection link/);
 	});
 
 	/**

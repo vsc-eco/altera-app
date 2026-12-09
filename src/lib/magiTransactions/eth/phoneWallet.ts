@@ -35,6 +35,17 @@
  *    once reports "WalletConnect is not available in this build" for what is
  *    really a wallet layer two seconds from ready, so this WAITS for it.
  *
+ * ## Where the pairing code comes from, twice over
+ *
+ * AppKit forwards the provider's `display_uri` onto the wagmi connector's
+ * emitter (`message: { type: 'display_uri' }`), and that forwarding is
+ * conditional on bookkeeping inside the connector that a previous aborted
+ * connect can leave in the wrong state. The SAME universal provider emits the
+ * event itself, so both are listened to and the first one through wins. A
+ * dropped code is indistinguishable from a wallet layer that is simply slow —
+ * the screen reads "opening a session" either way, forever — so this also
+ * gives up, loudly, if no code and no existing session appear in time.
+ *
  * ## It must not become the login
  *
  * The connector is a wagmi connector, so connecting it would otherwise make
@@ -65,7 +76,35 @@ export const PHONE_WALLET_LABEL = 'Phone wallet';
  */
 const CONNECTOR_READY_MS = 20_000;
 
+/**
+ * How long to wait for a pairing code once the connect has started.
+ *
+ * Only runs while there is nothing to show: once a code is up, or a session is
+ * being resumed, the wait belongs to the user and is not timed.
+ */
+const PAIRING_CODE_MS = 25_000;
+
+/**
+ * Where the connection has got to, so the screen can say which of the three
+ * very different waits the user is in rather than one sentence for all of
+ * them.
+ */
+export type PhoneWalletProgress =
+	/** Waiting on the wallet layer; nothing to show yet. */
+	| { stage: 'starting' }
+	/** A pairing code is live: show it. */
+	| { stage: 'scan'; uri: string }
+	/** A session approved earlier is being reused — NO code is coming. */
+	| { stage: 'resuming' };
+
 type Emitted = { type: string; data?: unknown };
+
+/** The slice of WalletConnect's universal provider used here. */
+type UriSource = {
+	on?: (event: 'display_uri', fn: (uri: string) => void) => void;
+	removeListener?: (event: 'display_uri', fn: (uri: string) => void) => void;
+	session?: unknown;
+};
 type WagmiCore = typeof import('@wagmi/core');
 type Reown = typeof import('$lib/auth/reown');
 type WagmiCfg = NonNullable<Reown['wagmiConfig']>;
@@ -130,19 +169,63 @@ async function phoneConnector(
 }
 
 /**
+ * Resolve `work`, unless nothing to show has turned up by the deadline.
+ *
+ * `showing` is asked only when the timer fires: a code that arrived in time
+ * excuses the wait entirely, because from then on it is the user walking to
+ * find their phone.
+ */
+function withPairingDeadline<T>(
+	work: Promise<T>,
+	showing: () => boolean,
+	ms: number
+): Promise<T> {
+	return new Promise<T>((resolve, reject) => {
+		const timer = setTimeout(() => {
+			if (showing()) return;
+			reject(
+				new Error(
+					'WalletConnect never handed back a code to scan. Try again, or use a wallet in this browser.'
+				)
+			);
+		}, ms);
+		work.then(
+			(value) => {
+				clearTimeout(timer);
+				resolve(value);
+			},
+			(err) => {
+				clearTimeout(timer);
+				reject(err);
+			}
+		);
+	});
+}
+
+/** AppKit's universal provider, if it can be had; never throws. */
+async function uriSource(modal: Reown['modal']): Promise<UriSource | undefined> {
+	try {
+		return (await modal?.getUniversalProvider?.()) as UriSource | undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
  * Open a WalletConnect session and hand back its EIP-1193 provider.
  *
- * `onUri` is called with the pairing URI to render as a QR. It may never be
- * called: if a session is already live (the user scanned earlier in this
- * visit) the connector reuses it and returns at once, which is a feature — a
- * second swap does not ask for the phone again.
+ * `onProgress` is called as the connection moves: `starting`, then either a
+ * `scan` carrying the pairing URI to render as a QR, or `resuming` when a
+ * session approved earlier in this visit is reused — which is a feature (a
+ * second swap does not ask for the phone again) but produces NO code, so the
+ * screen must stop asking for a scan.
  *
  * The provider returned is the same shape the injected wallets give, so every
  * check and every send downstream is unchanged.
  */
 export async function connectPhoneWallet(
-	onUri: (uri: string) => void,
-	opts: { timeoutMs?: number } = {}
+	onProgress: (progress: PhoneWalletProgress) => void,
+	opts: { timeoutMs?: number; codeTimeoutMs?: number } = {}
 ): Promise<Eip1193> {
 	const reown = await import('$lib/auth/reown');
 	const core = await import('@wagmi/core');
@@ -155,6 +238,7 @@ export async function connectPhoneWallet(
 	if (!cfg) {
 		throw new Error('The wallet connector could not be started. Reload the page and try again.');
 	}
+	onProgress({ stage: 'starting' });
 	const connector = await phoneConnector(
 		cfg,
 		core,
@@ -162,16 +246,37 @@ export async function connectPhoneWallet(
 		opts.timeoutMs ?? CONNECTOR_READY_MS
 	);
 
+	let code: string | null = null;
+	const report = (uri: unknown) => {
+		if (typeof uri !== 'string' || !uri || uri === code) return;
+		code = uri;
+		onProgress({ stage: 'scan', uri });
+	};
 	// The connector announces the pairing URI on its own emitter as
 	// `message: { type: 'display_uri' }` (WalletConnectConnector.onDisplayUri).
 	const onMessage = (payload: Emitted) => {
-		if (payload?.type === 'display_uri' && typeof payload.data === 'string') onUri(payload.data);
+		if (payload?.type === 'display_uri') report(payload.data);
 	};
 	connector.emitter?.on?.('message', onMessage as never);
+	// And the provider it is built on announces it directly. Both, because the
+	// forwarding above has conditions attached to it and a lost code leaves the
+	// screen waiting for a scan that can never happen.
+	const announcer = await uriSource(reown.modal);
+	announcer?.on?.('display_uri', report);
+
+	// A session already approved is reused without a new code.
+	const resuming = !!announcer?.session;
+	if (resuming) onProgress({ stage: 'resuming' });
+
 	try {
-		await core.connect(cfg, { connector });
+		await withPairingDeadline(
+			core.connect(cfg, { connector }),
+			() => code !== null || resuming,
+			opts.codeTimeoutMs ?? PAIRING_CODE_MS
+		);
 	} finally {
 		connector.emitter?.off?.('message', onMessage as never);
+		announcer?.removeListener?.('display_uri', report);
 	}
 
 	const provider = (await connector.getProvider()) as Eip1193 | undefined;
@@ -194,12 +299,25 @@ export async function cancelPhoneWallet(): Promise<void> {
 		const reown = await import('$lib/auth/reown');
 		const core = await import('@wagmi/core');
 		const cfg = reown.wagmiConfig;
-		if (!cfg) return;
-		for (const c of core.getConnections(cfg)) {
-			if (c.connector.id === PHONE_WALLET_ID) {
-				await core.disconnect(cfg, { connector: c.connector }).catch(() => {});
+		if (cfg) {
+			for (const c of core.getConnections(cfg)) {
+				if (c.connector.id === PHONE_WALLET_ID) {
+					await core.disconnect(cfg, { connector: c.connector }).catch(() => {});
+				}
 			}
 		}
+		// The WalletConnect session outlives the wagmi connection that opened
+		// it, and it is what a later attempt silently RESUMES. If the phone has
+		// since forgotten it, resuming is a wait with no end and no code, so
+		// cancelling has to reach the session itself or there is no way out.
+		//
+		// Safe: the phone route is offered only to logins that cannot sign on
+		// Ethereum themselves (`needsEvmWallet`), which excludes every Reown
+		// login — so this session is never the one holding the login.
+		const provider = (await reown.modal?.getUniversalProvider?.()) as
+			| { session?: unknown; disconnect?: () => Promise<void> }
+			| undefined;
+		if (provider?.session) await provider.disconnect?.().catch(() => {});
 	} catch {
 		/* Cancelling is best-effort: nothing downstream depends on it. */
 	}

@@ -49,6 +49,13 @@
 		type BrowserWallet
 	} from '$lib/magiTransactions/eth/magiDeposit';
 	import { withSideWallet } from '$lib/auth/sideWallet';
+	import {
+		cancelPhoneWallet,
+		connectPhoneWallet,
+		PHONE_WALLET_ID,
+		PHONE_WALLET_LABEL
+	} from '$lib/magiTransactions/eth/phoneWallet';
+	import QRCode from 'qrcode';
 	import { canPayFrom, needsEvmWallet } from '$lib/sendswap/utils/sourceNetworks';
 	import { evmMinDeposit } from '$lib/stores/currentBalance';
 	import {
@@ -257,22 +264,53 @@
 		}
 		return meetsEthDepositMinimum(amount) ? undefined : ETH_DEPOSIT_MINIMUM_TEXT;
 	});
+	/**
+	 * Which signer pays an Ethereum-funded swap: an extension in this browser,
+	 * or a wallet on the user's phone over WalletConnect's QR.
+	 *
+	 * Defaults to whichever can actually work — 'phone' when nothing announced
+	 * itself, so a desktop with no extension opens on the route that succeeds
+	 * instead of on a dead end. Left to the user after that: someone with
+	 * MetaMask installed may still want to sign with the phone that holds the
+	 * funds, which is the whole point of offering both.
+	 */
+	let walletRouteChoice = $state<'browser' | 'phone' | null>(null);
+	const walletRoute = $derived(
+		walletRouteChoice ?? (browserWallets && browserWallets.length === 0 ? 'phone' : 'browser')
+	);
+
 	const ethSwapBlocked = $derived(
 		ethSwapInstruction && !ethSwapInstruction.ok
 			? ethSwapInstruction.error
 			: belowBridgeMinimum
 				? `A swap paid from Ethereum needs at least ${belowBridgeMinimum}: the bridge does not act on less, so it would be neither swapped nor sent back.`
-				: // Nothing in the browser can sign it. Said here rather than left to
-					// the wallet step, so Confirm is not a button that cannot work.
+				: // Nothing in the browser AND no phone route to fall back on. The
+					// phone route is always available (WalletConnect ships with the
+					// app), so this is now only reachable if the user has explicitly
+					// chosen the browser route with nothing in it.
 					// `browserWallets === null` is "still looking", not "none".
-					ethNeedsBrowserWallet && browserWallets?.length === 0
-					? 'No Ethereum wallet was found in this browser. A swap paid from Ethereum is signed by your own Ethereum wallet, so install or unlock one (MetaMask, Rabby) and reload — or pick a source on Magi or Hive instead.'
+					ethNeedsBrowserWallet && walletRoute === 'browser' && browserWallets?.length === 0
+					? 'No Ethereum wallet was found in this browser. Scan with a wallet on your phone instead, or install one (MetaMask, Rabby) and reload.'
 					: undefined
 	);
 
 	let ethSending = $state(false);
 	let ethSendError = $state<string | null>(null);
 	let ethSentHash = $state<string | null>(null);
+
+	/** The pairing URI as a data-URL QR, while the phone has yet to scan it. */
+	let phoneQrDataUrl = $state<string | null>(null);
+	let phoneWaiting = $state(false);
+
+	async function showPhoneQr(uri: string) {
+		phoneQrDataUrl = await QRCode.toDataURL(uri, { width: 220, margin: 1 }).catch(() => null);
+	}
+
+	async function abandonPhoneWallet() {
+		phoneQrDataUrl = null;
+		phoneWaiting = false;
+		await cancelPhoneWallet();
+	}
 
 	async function sendEthSwap() {
 		if (!ethSwapInstruction?.ok || ethSending) return;
@@ -297,15 +335,35 @@
 				);
 			const amount = new CoinAmount(txState.fromAmount || '0', fromCoin);
 			if (ethNeedsBrowserWallet) {
-				// A wallet in this browser signs beside the login, inside
-				// `withSideWallet` so it never becomes the login (sideWallet.ts).
-				const wallet = chosenWallet;
-				if (!wallet)
+				// A wallet signs beside the login, inside `withSideWallet` so it
+				// never becomes the login (sideWallet.ts). Either an extension in
+				// this browser, or — when the wallet lives on the user's phone —
+				// a WalletConnect session they open by scanning a QR.
+				const usingPhone = walletRoute === 'phone';
+				const wallet = usingPhone ? null : chosenWallet;
+				if (!usingPhone && !wallet)
 					throw new Error(
-						'No Ethereum wallet was found in this browser. Install or unlock one, then reload.'
+						'No Ethereum wallet was found in this browser. Scan with a phone wallet instead, or install one and reload.'
 					);
-				ethSentHash = await withSideWallet(wallet.id, () =>
-					payWithUsdcWallet
+				// The CONNECT is inside the guard too, not just the signing: with a
+				// phone the window between asking and signing is however long the
+				// user takes to find it, and that whole time is when a wagmi
+				// connector would otherwise adopt the wallet as the login.
+				ethSentHash = await withSideWallet(usingPhone ? PHONE_WALLET_ID : wallet!.id, async () => {
+					let provider = wallet?.provider;
+					if (usingPhone) {
+						phoneWaiting = true;
+						try {
+							provider = await connectPhoneWallet((uri) => void showPhoneQr(uri));
+						} finally {
+							// The QR has done its job once the session is up (or has
+							// failed); leaving it on screen through the signing step
+							// reads as "scan again".
+							phoneQrDataUrl = null;
+							phoneWaiting = false;
+						}
+					}
+					return payWithUsdcWallet
 						? // USDC has no calldata channel: the instruction travels as
 							// MagiDeposit.depositToken's `recipient`, which is where the
 							// account normally goes (EXPLICIT-1).
@@ -314,7 +372,7 @@
 								depositContract!,
 								vault,
 								ethSwapInstruction.instruction,
-								wallet.provider
+								provider!
 							)
 						: // ETH rides in the transfer's own calldata, so this is a plain
 							// transfer to the vault and NOT a MagiDeposit call.
@@ -322,9 +380,9 @@
 								amount,
 								vault,
 								ethSwapInstruction.instruction,
-								wallet.provider
-							)
-				);
+								provider!
+							);
+				});
 			} else {
 				ethSentHash = await sendBridgeDepositFromWallet(
 					amount,
@@ -991,6 +1049,15 @@
 		<p class="dest-hint sm-caption">
 			{#if browserWallets === null}
 				Looking for the Ethereum wallets in this browser…
+			{:else if walletRoute === 'phone'}
+				A wallet on your phone signs the transfer on Ethereum, and the swap pays out to
+				<b>{txState.toUsername || 'your account'}</b>. Press Swap and scan
+				the code with it. It signs this transfer only — you stay signed in as you are, and Ethereum
+				charges its own gas in ETH.
+				{#if payWithUsdcWallet}
+					The first time, the wallet asks twice: allow the deposit contract to take this USDC, then
+					the swap.
+				{/if}
 			{:else if chosenWallet}
 				<b>{chosenWallet.name}</b> signs the transfer on Ethereum, and the swap pays out to
 				<b>{txState.toUsername || 'your account'}</b>. It signs this transfer only — you stay signed
@@ -1001,7 +1068,7 @@
 				{/if}
 			{/if}
 		</p>
-		{#if browserWallets && browserWallets.length > 1}
+		{#if browserWallets && browserWallets.length > 1 && walletRoute === 'browser'}
 			<div class="eth-wallet-choice">
 				{#each browserWallets as wallet (wallet.id)}
 					<PillButton
@@ -1013,6 +1080,53 @@
 						{wallet.name}
 					</PillButton>
 				{/each}
+			</div>
+		{/if}
+		<!-- The other route. Always offered, both ways: a desktop with no
+		     extension needs the phone, and someone whose ETH sits in a phone
+		     wallet wants it even with MetaMask installed. -->
+		{#if browserWallets !== null && !ethSentHash}
+			<div class="eth-wallet-route">
+				{#if walletRoute === 'phone'}
+					{#if browserWallets.length > 0}
+						<button
+							type="button"
+							class="link-button sm-caption"
+							disabled={ethSending}
+							onclick={() => {
+								walletRouteChoice = 'browser';
+								void abandonPhoneWallet();
+							}}
+						>
+							Use a wallet in this browser instead
+						</button>
+					{/if}
+				{:else}
+					<button
+						type="button"
+						class="link-button sm-caption"
+						disabled={ethSending}
+						onclick={() => (walletRouteChoice = 'phone')}
+					>
+						{PHONE_WALLET_LABEL}? Sign by scanning a QR code
+					</button>
+				{/if}
+			</div>
+		{/if}
+		{#if phoneWaiting}
+			<div class="phone-wallet-pair">
+				{#if phoneQrDataUrl}
+					<img class="phone-qr" src={phoneQrDataUrl} alt="WalletConnect QR code" width="220" height="220" />
+					<p class="dest-hint sm-caption">
+						Scan this with your phone wallet, approve the connection, then approve the transfer it
+						shows you. Keep this tab open.
+					</p>
+					<button type="button" class="link-button sm-caption" onclick={() => void abandonPhoneWallet()}>
+						Cancel
+					</button>
+				{:else}
+					<p class="dest-hint sm-caption">Opening a WalletConnect session…</p>
+				{/if}
 			</div>
 		{/if}
 	{/if}
@@ -1131,6 +1245,46 @@
 			margin: 0;
 			width: auto;
 		}
+	}
+	/* The other signing route: a quiet text link, because it is an alternative
+	   and not a second call to action competing with Swap. */
+	.eth-wallet-route {
+		margin: 0.5rem 0 0;
+	}
+	.link-button {
+		background: none;
+		border: 0;
+		padding: 0;
+		color: var(--dash-accent);
+		text-decoration: underline;
+		cursor: pointer;
+		font: inherit;
+		&:disabled {
+			opacity: 0.5;
+			cursor: default;
+		}
+	}
+	/* The pairing code. Centred and on its own band so it reads as a step to
+	   complete rather than an illustration beside the text. */
+	.phone-wallet-pair {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.5rem;
+		margin: 0.75rem 0 0;
+		padding: 0.75rem;
+		border: 1px solid var(--dash-card-border);
+		border-radius: 12px;
+		text-align: center;
+	}
+	.phone-qr {
+		/* The code has to survive a dark theme: scanners need the quiet zone
+		   and the contrast the generator assumed, so it keeps its white. */
+		background: #fff;
+		padding: 0.5rem;
+		border-radius: 8px;
+		width: 220px;
+		height: 220px;
 	}
 	.stacked-cards {
 		display: flex;

@@ -67,6 +67,19 @@ vi.mock('$lib/magiTransactions/eth/magiDeposit', () => ({
 	sendMagiDepositFromBrowserWallet: (...a: unknown[]) => sendMagiDeposit(...a)
 }));
 
+// The phone route: a WalletConnect session whose provider signs. Mocked at the
+// module boundary — the real one needs AppKit's wagmi config, a relay and a
+// phone, none of which exist here; what IS under test is that Review asks for
+// it, wraps it in the guard, and signs with what it returns.
+const wcProvider = { request: async () => null };
+const connectPhone = vi.fn();
+vi.mock('$lib/magiTransactions/eth/phoneWallet', () => ({
+	PHONE_WALLET_ID: 'walletConnect',
+	PHONE_WALLET_LABEL: 'Phone wallet',
+	connectPhoneWallet: (onUri: (u: string) => void) => connectPhone(onUri),
+	cancelPhoneWallet: async () => {}
+}));
+
 // The guard that keeps the signing wallet from becoming the login. Passed
 // through here, and asserted on: signing outside it is the regression that
 // logs a Hive user out of their own account for paying for a swap.
@@ -126,6 +139,8 @@ beforeEach(() => {
 	sendVaultSwap.mockResolvedValue('0x' + 'a'.repeat(64));
 	sendMagiDeposit.mockResolvedValue('0x' + 'b'.repeat(64));
 	sendViaReown.mockResolvedValue('0x' + 'c'.repeat(64));
+	connectPhone.mockReset();
+	connectPhone.mockResolvedValue(wcProvider);
 	getAccounts.mockReset();
 	getAccounts.mockImplementation(async (names: string[]) => names.map((name) => ({ name })));
 });
@@ -188,17 +203,44 @@ describe('ReviewSwap: a swap paid from Ethereum by a Hive login', () => {
 		expect(sideWallet).toHaveBeenCalledWith('io.metamask');
 	});
 
-	// The dead end this must not become: a source that is offered, a Confirm
-	// that cannot work, and nothing on screen saying why.
-	it('says so and refuses to confirm when no wallet is installed', async () => {
+	/**
+	 * No extension in this browser is no longer a dead end: the wallet may be
+	 * on the user's phone, and WalletConnect's QR reaches it. The screen opens
+	 * on that route rather than on a refusal, and Swap stays pressable —
+	 * which is the whole difference from the behaviour this test used to pin.
+	 */
+	it('with no wallet installed, offers the phone instead of refusing', async () => {
 		installed = [];
 		render(Harness, { txState: swapState(), next: vi.fn(), goHome: vi.fn() });
-		await screen.findByText(/No Ethereum wallet was found in this browser/);
+		await screen.findByText(/A wallet on your phone signs the transfer/);
+		expect(screen.queryByText(/No Ethereum wallet was found in this browser/)).toBeNull();
 		const btn = await screen.findByRole('button', { name: 'Swap' });
-		expect((btn as HTMLButtonElement).disabled).toBe(true);
-		await fireEvent.click(btn);
-		expect(sendVaultSwap).not.toHaveBeenCalled();
-		expect(sendMagiDeposit).not.toHaveBeenCalled();
+		expect((btn as HTMLButtonElement).disabled).toBe(false);
+	});
+
+	/** The phone route must go through the side-wallet guard like any other,
+	 *  and under WalletConnect's connector id so the sweep can find it. */
+	it('the phone route signs inside the side-wallet guard', async () => {
+		installed = [];
+		render(Harness, { txState: swapState(), next: vi.fn(), goHome: vi.fn() });
+		await screen.findByText(/A wallet on your phone signs the transfer/);
+		await clickSwap();
+		await waitFor(() => expect(sideWallet).toHaveBeenCalledWith('walletConnect'));
+		await waitFor(() => expect(sendVaultSwap).toHaveBeenCalledTimes(1));
+		// The provider it signed with is the one the session returned, not an
+		// injected wallet (there are none).
+		const [, , , provider] = sendVaultSwap.mock.calls[0];
+		expect(provider).toBe(wcProvider);
+	});
+
+	/** An extension that IS installed still wins by default: the phone is the
+	 *  fallback, not a demotion of the wallet already in the browser. */
+	it('an installed extension is still the default route', async () => {
+		render(Harness, { txState: swapState(), next: vi.fn(), goHome: vi.fn() });
+		await screen.findByText(/MetaMask/);
+		await clickSwap();
+		await waitFor(() => expect(sideWallet).toHaveBeenCalledWith('io.metamask'));
+		expect(connectPhone).not.toHaveBeenCalled();
 	});
 });
 

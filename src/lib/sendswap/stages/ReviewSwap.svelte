@@ -511,6 +511,54 @@
 	$effect(() => {
 		if (!isActive) btcDepositOpen = false;
 	});
+
+	/**
+	 * The Ethereum route's state belongs to ONE swap, so the dialog gives it
+	 * back when it closes.
+	 *
+	 * The dialog is never unmounted — QuickSwap and StepsMachine both keep it
+	 * mounted and toggle `isActive` — so nothing resets on its own. A finished
+	 * swap left `ethSentHash` set, and that is not merely stale: the route
+	 * buttons are hidden while it is set and the Swap button is disabled by
+	 * it, so the NEXT Ethereum swap opened onto a dialog that could not be
+	 * used at all. `walletRouteChoice` stuck too — paying by phone once meant
+	 * every later swap opened on the phone route, with the extension a click
+	 * away behind "Use a wallet in this browser".
+	 *
+	 * `ethSending` is part of the condition because the successful path closes
+	 * the dialog BEFORE the send's `finally` runs (`onSent` advances the flow
+	 * from inside the try). The effect reads it, so it runs again when the
+	 * send finishes and resets then.
+	 *
+	 * `chosenWalletId` deliberately survives: it names an extension that is
+	 * still installed and still valid, which is a preference rather than a
+	 * leftover, and it can never leave the dialog stuck.
+	 */
+	$effect(() => {
+		if (isActive || ethSending) return;
+		ethSentHash = null;
+		ethSendError = null;
+		walletRouteChoice = null;
+		clearPhoneWallet();
+	});
+
+	/**
+	 * Closed while the pairing was still open: drop it.
+	 *
+	 * Without this the WalletConnect connect is still pending behind a dialog
+	 * the user has dismissed, and a phone that scans the code a moment later
+	 * settles it — which then asks them to SIGN a swap they walked away from,
+	 * and reports it upward as sent. Only before the pairing completes:
+	 * at `approve` the transaction is already with the wallet (for USDC the
+	 * allowance may even be broadcast), and tearing the session down there
+	 * would lose a send that is on its way rather than cancel one.
+	 */
+	$effect(() => {
+		if (isActive) return;
+		if (phoneStage === 'starting' || phoneStage === 'scan' || phoneStage === 'resuming') {
+			void abandonPhoneWallet();
+		}
+	});
 	function onConfirm() {
 		if (payWithEthWallet) {
 			// Backstop for the disabled button: this route signs outside send().
@@ -1097,7 +1145,7 @@
 	     installed in this browser. It signs this one transfer and nothing else:
 	     the swap still settles to the account signed in here, and the wallet
 	     does not become the login. -->
-	{#if ethNeedsBrowserWallet && !ethSwapBlocked}
+	{#if ethNeedsBrowserWallet && !ethSwapBlocked && !ethSentHash}
 		<p class="dest-hint sm-caption">
 			{#if browserWallets === null}
 				Looking for the Ethereum wallets in this browser…
@@ -1234,7 +1282,7 @@
 	{/if}
 
 	{#if ethSentHash}
-		<p class="dest-hint sm-caption">
+		<p class="dest-hint sm-caption eth-sent">
 			Sent on Ethereum. The bridge credits it and runs the swap once the transfer has its
 			confirmations and a header proof.
 		</p>
@@ -1340,7 +1388,8 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.5rem;
-		margin: 0.5rem 0 0;
+		/* No top margin: .eth-guidance is a column with its own gap, and the
+		   two stacked made the buttons drift away from the text they answer. */
 		max-width: clamp(22rem, 88vw, 36rem);
 	}
 	.eth-wallet-choice {
@@ -1367,8 +1416,21 @@
 	.eth-guidance {
 		display: flex;
 		flex-direction: column;
-		gap: 0.5rem;
+		/* These are three separate things to know — what happens if the price
+		   moves, which wallet signs, what the wallet will ask for — and the
+		   global reset leaves <p> with no margin at all, so they ran together
+		   into one block of small grey text. The gap is the paragraph break,
+		   and it has to be bigger than the line spacing to read as one. */
+		gap: 0.85rem;
+		line-height: 1.5;
 		margin-top: 1rem;
+		max-width: clamp(22rem, 88vw, 36rem);
+	}
+	/* Sits outside .eth-guidance (other blocks render between them), so it
+	   repeats the column's spacing rather than inheriting it. */
+	.eth-sent {
+		margin-top: 0.85rem;
+		line-height: 1.5;
 		max-width: clamp(22rem, 88vw, 36rem);
 	}
 	/* The other signing route: a button, not a link — it is an action. */
@@ -1386,7 +1448,6 @@
 		flex-direction: column;
 		align-items: center;
 		gap: 0.5rem;
-		margin: 0.75rem 0 0;
 		padding: 0.75rem;
 		border: 1px solid var(--dash-card-border);
 		border-radius: 12px;

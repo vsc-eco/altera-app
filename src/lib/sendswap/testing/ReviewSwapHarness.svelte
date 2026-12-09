@@ -9,7 +9,8 @@
 		txState,
 		next,
 		goHome,
-		onSent
+		onSent,
+		active = $bindable(false)
 	}: {
 		txState: TxState;
 		next: () => void;
@@ -17,10 +18,12 @@
 		/** What StepsMachine does with a route that broadcasts outside send():
 		 *  it sets txId, which moves the flow to Complete. */
 		onSent?: (id: string) => void;
+		/** Close and reopen the stage, as the steps machine does — the dialog
+		 *  is never unmounted, so this is the only way to see what it keeps. */
+		active?: boolean;
 	} = $props();
 	// svelte-ignore state_referenced_locally
 	provideTxState(txState);
-	let active = $state(false);
 	onMount(() => {
 		active = true;
 	});

@@ -77,12 +77,13 @@ vi.mock('$lib/magiTransactions/eth/phoneWallet', () => ({
 	PHONE_WALLET_ID: 'walletConnect',
 	PHONE_WALLET_LABEL: 'Phone wallet',
 	connectPhoneWallet: (onProgress: (p: unknown) => void) => connectPhone(onProgress),
-	cancelPhoneWallet: async () => {}
+	cancelPhoneWallet: async () => void cancelPhone()
 }));
 
 // The guard that keeps the signing wallet from becoming the login. Passed
 // through here, and asserted on: signing outside it is the regression that
 // logs a Hive user out of their own account for paying for a swap.
+const cancelPhone = vi.fn();
 const sideWallet = vi.fn();
 vi.mock('$lib/auth/sideWallet', () => ({
 	withSideWallet: (id: string, fn: () => Promise<unknown>) => {
@@ -140,6 +141,7 @@ beforeEach(() => {
 	sendMagiDeposit.mockResolvedValue('0x' + 'b'.repeat(64));
 	sendViaReown.mockResolvedValue('0x' + 'c'.repeat(64));
 	connectPhone.mockReset();
+	cancelPhone.mockReset();
 	connectPhone.mockResolvedValue(wcProvider);
 	getAccounts.mockReset();
 	getAccounts.mockImplementation(async (names: string[]) => names.map((name) => ({ name })));
@@ -328,6 +330,62 @@ describe('ReviewSwap: a swap paid from Ethereum by a Hive login', () => {
 		expect(row).toBeTruthy();
 		expect(row!.contains(metamask)).toBe(true);
 		expect(metamask.compareDocumentPosition(phone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
+	/**
+	 * Reported 2026-12-09: "when the swap is done or cancelled after the swap
+	 * qr was shown we don't reset the state of the swap preview dialog. for
+	 * example I want to swap usd via my phone and after that eth via the
+	 * extension."
+	 *
+	 * The dialog is never unmounted — the steps machine toggles `isActive` —
+	 * so the finished swap's state was still there on the next one. Worse than
+	 * untidy: with the hash still set the route buttons are hidden and Swap is
+	 * disabled, so the next Ethereum swap could not be made at all.
+	 */
+	it('a finished swap leaves the next one a usable dialog on the default route', async () => {
+		const onSent = vi.fn();
+		const props = { txState: swapState(), next: vi.fn(), goHome: vi.fn(), onSent };
+		const { rerender } = render(Harness, props);
+
+		// Pay by phone, with MetaMask installed — the case that stuck.
+		await fireEvent.click(await screen.findByRole('button', { name: /Sign with a phone wallet/ }));
+		await clickSwap();
+		await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+		expect(screen.getByText(/Sent on Ethereum/)).toBeTruthy();
+
+		// The steps machine closes the stage; the user comes back for another.
+		await rerender({ ...props, active: false });
+		await rerender({ ...props, active: true });
+
+		expect(screen.queryByText(/Sent on Ethereum/)).toBeNull();
+		// Back on the browser route: its wallet is named and the phone is the
+		// offer, not the state.
+		expect(text(await screen.findByText(/signs the transfer on Ethereum/))).toContain('MetaMask');
+		await screen.findByRole('button', { name: /Sign with a phone wallet/ });
+		const swap = await screen.findByRole('button', { name: 'Swap' });
+		expect((swap as HTMLButtonElement).disabled).toBe(false);
+	});
+
+	/**
+	 * Dismissed with the code still on screen, the pairing was left pending:
+	 * a phone scanning a moment later would settle it and then ask the user to
+	 * SIGN a swap they had walked away from, reported upward as sent.
+	 */
+	it('dropping the dialog while the code is up cancels the pairing', async () => {
+		installed = [];
+		connectPhone.mockImplementation((onProgress: (p: unknown) => void) => {
+			onProgress({ stage: 'scan', uri: 'wc:abc@2?relay-protocol=irn' });
+			return new Promise(() => {});
+		});
+		const props = { txState: swapState(), next: vi.fn(), goHome: vi.fn() };
+		const { rerender } = render(Harness, props);
+		await clickSwap();
+		await screen.findByText(/Scan this with your phone wallet/);
+
+		await rerender({ ...props, active: false });
+
+		await waitFor(() => expect(cancelPhone).toHaveBeenCalled());
 	});
 
 	/** An extension that IS installed still wins by default: the phone is the

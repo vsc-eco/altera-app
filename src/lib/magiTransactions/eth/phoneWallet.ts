@@ -104,7 +104,48 @@ type UriSource = {
 	on?: (event: 'display_uri', fn: (uri: string) => void) => void;
 	removeListener?: (event: 'display_uri', fn: (uri: string) => void) => void;
 	session?: unknown;
+	/** SignClient → Core → Relayer, where socket failures are announced. */
+	client?: { core?: { relayer?: RelayEvents } };
 };
+
+type RelayFailure = { message?: string };
+type RelayEvents = {
+	on?: (event: 'relayer_error', fn: (err: RelayFailure) => void) => void;
+	off?: (event: 'relayer_error', fn: (err: RelayFailure) => void) => void;
+	removeListener?: (event: 'relayer_error', fn: (err: RelayFailure) => void) => void;
+};
+
+/**
+ * What to tell the user about a relay that closed on us.
+ *
+ * The one worth naming is a project whose allowed-domains list does not
+ * include the site: the relay closes with code 3000, "Unauthorized: origin not
+ * allowed", and NOTHING else happens — no code, no error, no end. Nobody using
+ * the site can fix that, so the sentence sends them to the route that works
+ * and the detail goes to the console for whoever runs it.
+ */
+function relayRefusal(detail: string): string {
+	return /origin not allowed|unauthorized/i.test(detail)
+		? 'Phone signing is not set up for this site: WalletConnect refused a connection from this domain. Use a wallet in this browser instead.'
+		: 'WalletConnect could not reach its relay, so there is no code to scan. Try again, or use a wallet in this browser.';
+}
+
+/**
+ * Watch for the socket failure that would otherwise be an endless wait.
+ *
+ * Only while there is nothing on screen yet: once a code is up a dropped
+ * socket may still recover, and failing then would cancel a pairing the user
+ * is in the middle of approving.
+ */
+function watchRelay(source: UriSource | undefined, onFailure: (detail: string) => void): () => void {
+	const relayer = source?.client?.core?.relayer;
+	if (!relayer?.on) return () => {};
+	const handler = (err: RelayFailure) => onFailure(err?.message ?? 'the relay closed the connection');
+	relayer.on('relayer_error', handler);
+	return () => {
+		(relayer.off ?? relayer.removeListener)?.('relayer_error', handler);
+	};
+}
 type WagmiCore = typeof import('@wagmi/core');
 type Reown = typeof import('$lib/auth/reown');
 type WagmiCfg = NonNullable<Reown['wagmiConfig']>;
@@ -268,13 +309,24 @@ export async function connectPhoneWallet(
 	const resuming = !!announcer?.session;
 	if (resuming) onProgress({ stage: 'resuming' });
 
+	let refuse: ((err: Error) => void) | undefined;
+	const refused = new Promise<never>((_, reject) => {
+		refuse = reject;
+	});
+	const stopRelayWatch = watchRelay(announcer, (detail) => {
+		if (code !== null || resuming) return;
+		console.error('WalletConnect relay closed the connection:', detail);
+		refuse?.(new Error(relayRefusal(detail)));
+	});
+
 	try {
 		await withPairingDeadline(
-			core.connect(cfg, { connector }),
+			Promise.race([core.connect(cfg, { connector }), refused]),
 			() => code !== null || resuming,
 			opts.codeTimeoutMs ?? PAIRING_CODE_MS
 		);
 	} finally {
+		stopRelayWatch();
 		connector.emitter?.off?.('message', onMessage as never);
 		announcer?.removeListener?.('display_uri', report);
 	}

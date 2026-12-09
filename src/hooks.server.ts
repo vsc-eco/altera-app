@@ -61,7 +61,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 			"script-src-elem 'self' 'unsafe-inline'",
 			"style-src 'self' 'unsafe-inline'",
 			"img-src 'self' data: blob: https:",
-			"font-src 'self' data:",
+			// fonts.reown.com is AppKit's own typeface, fetched by its wallet
+			// modal. Blocked, the modal falls back to a system font and logs a
+			// CSP violation on every visit; one named host, not a wildcard.
+			"font-src 'self' data: https://fonts.reown.com",
 			"connect-src 'self' https: wss: ws:",
 			"frame-src 'self' https:",
 			"frame-ancestors 'none'",

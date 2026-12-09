@@ -37,21 +37,34 @@ function announceConnectors() {
 	for (const w of [...watchers]) w();
 }
 
-/** A stand-in for WalletConnect's universal provider. */
+/** A stand-in for WalletConnect's universal provider and its relayer. */
 function makeUniversal(session?: unknown) {
 	const handlers: UriHandler[] = [];
+	const relay: ((err: { message?: string }) => void)[] = [];
 	return {
 		session,
-		providerDisconnect: vi.fn(),
 		on: (_event: string, fn: UriHandler) => void handlers.push(fn),
 		removeListener: (_event: string, fn: UriHandler) => {
 			const i = handlers.indexOf(fn);
 			if (i >= 0) handlers.splice(i, 1);
 		},
 		disconnect: async () => void 0,
-		/** Drive the event the provider really emits mid-connect. */
+		client: {
+			core: {
+				relayer: {
+					on: (_e: string, fn: (err: { message?: string }) => void) => void relay.push(fn),
+					off: (_e: string, fn: (err: { message?: string }) => void) => {
+						const i = relay.indexOf(fn);
+						if (i >= 0) relay.splice(i, 1);
+					}
+				}
+			}
+		},
+		/** Drive the events the provider really emits mid-connect. */
 		emitUri: (uri: string) => handlers.forEach((h) => h(uri)),
-		listenerCount: () => handlers.length
+		failRelay: (message: string) => relay.forEach((h) => h({ message })),
+		listenerCount: () => handlers.length,
+		relayListenerCount: () => relay.length
 	};
 }
 let universal: ReturnType<typeof makeUniversal> | undefined;
@@ -299,6 +312,62 @@ describe('connectPhoneWallet', () => {
 		approve?.();
 
 		await expect(pending).resolves.toBe(provider);
+	});
+
+	/**
+	 * The failure this route actually had in the wild, and the one with no
+	 * other symptom: the relay closes with 3000 "Unauthorized: origin not
+	 * allowed" because the site is not on the WalletConnect project's
+	 * allowed-domains list. No code, no error, no end — just a screen saying
+	 * it is opening a session.
+	 */
+	it('names a relay that refuses this site, instead of waiting it out', async () => {
+		connectors.push(wcConnector());
+		onConnect = () => {
+			universal?.failRelay(
+				'WebSocket connection closed abnormally with code: 3000 (Unauthorized: origin not allowed)'
+			);
+			return new Promise(() => {});
+		};
+		await expect(connectPhoneWallet(() => {}, { codeTimeoutMs: 10_000 })).rejects.toThrow(
+			/not set up for this site/
+		);
+	});
+
+	it('reports any other relay failure as a relay failure', async () => {
+		connectors.push(wcConnector());
+		onConnect = () => {
+			universal?.failRelay('socket hang up');
+			return new Promise(() => {});
+		};
+		await expect(connectPhoneWallet(() => {}, { codeTimeoutMs: 10_000 })).rejects.toThrow(
+			/could not reach its relay/
+		);
+	});
+
+	/** A socket that drops while the user is mid-scan may still recover, and
+	 *  failing then would cancel a pairing they are about to approve. */
+	it('a relay wobble after the code is up does not cancel the pairing', async () => {
+		const c = wcConnector();
+		connectors.push(c);
+		let approve: (() => void) | undefined;
+		onConnect = () => {
+			c.emit('display_uri', 'wc:midscan@2');
+			universal?.failRelay('WebSocket connection closed abnormally with code: 1006');
+			return new Promise<void>((r) => (approve = r));
+		};
+
+		const pending = connectPhoneWallet(() => {}, { codeTimeoutMs: 10_000 });
+		await settle();
+		approve?.();
+
+		await expect(pending).resolves.toBe(provider);
+	});
+
+	it('stops listening to the relay afterwards', async () => {
+		connectors.push(wcConnector());
+		await connectPhoneWallet(() => {});
+		expect(universal?.relayListenerCount()).toBe(0);
 	});
 
 	it('says so when the wallet layer cannot be started at all', async () => {

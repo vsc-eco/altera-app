@@ -184,6 +184,10 @@
 		line-height: 1.45;
 		letter-spacing: 0.01em;
 		text-align: left;
+		/* The bubble stays in the DOM where the `(?)` sits, so it inherits from
+		   whatever wraps it — and plenty of those are uppercase section labels.
+		   A tooltip is a sentence, so it says its own case. */
+		text-transform: none;
 		white-space: normal;
 		overflow-wrap: anywhere;
 		z-index: 1000;

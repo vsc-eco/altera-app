@@ -233,6 +233,30 @@ describe('ReviewSwap: a swap paid from Ethereum by a Hive login', () => {
 		expect(provider).toBe(wcProvider);
 	});
 
+	/**
+	 * The bug this pins: a swap signed in MetaMask left Review open with a
+	 * one-line note and never reached the done screen, because this route
+	 * broadcasts outside `send()` and had no way to tell the stepper it had
+	 * gone. Reported from a real browser on 2026-12-09.
+	 */
+	it('reports the transaction so the flow can finish', async () => {
+		const onSent = vi.fn();
+		render(Harness, { txState: swapState(), next: vi.fn(), goHome: vi.fn(), onSent });
+		await clickSwap();
+		await waitFor(() => expect(sendVaultSwap).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+		expect(onSent.mock.calls[0][0]).toBe('0x' + 'a'.repeat(64));
+	});
+
+	it('a send that fails does not report one', async () => {
+		sendVaultSwap.mockRejectedValueOnce(new Error('user rejected the request'));
+		const onSent = vi.fn();
+		render(Harness, { txState: swapState(), next: vi.fn(), goHome: vi.fn(), onSent });
+		await clickSwap();
+		await screen.findByText(/user rejected the request/);
+		expect(onSent).not.toHaveBeenCalled();
+	});
+
 	/** An extension that IS installed still wins by default: the phone is the
 	 *  fallback, not a demotion of the wallet already in the browser. */
 	it('an installed extension is still the default route', async () => {

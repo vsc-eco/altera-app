@@ -52,8 +52,7 @@
 	import {
 		cancelPhoneWallet,
 		connectPhoneWallet,
-		PHONE_WALLET_ID,
-		PHONE_WALLET_LABEL
+		PHONE_WALLET_ID
 	} from '$lib/magiTransactions/eth/phoneWallet';
 	import QRCode from 'qrcode';
 	import { canPayFrom, needsEvmWallet } from '$lib/sendswap/utils/sourceNetworks';
@@ -76,6 +75,7 @@
 		waiting = false,
 		abort = () => {},
 		next,
+		onSent,
 		previous,
 		goHome,
 		popup = false
@@ -86,6 +86,14 @@
 		waiting?: boolean;
 		abort?: () => void;
 		next?: () => void;
+		/**
+		 * A route that broadcasts OUTSIDE `send()` reports its transaction here,
+		 * and StepsMachine moves to the Complete stage on it — the same way a
+		 * `send()` result does. Without it an Ethereum-funded swap signed
+		 * successfully and then sat on Review with a one-line note, because this
+		 * screen has no other way to say "it went".
+		 */
+		onSent?: (id: string) => void;
 		previous?: () => void;
 		goHome?: () => void;
 		popup?: boolean;
@@ -394,6 +402,10 @@
 					}
 				);
 			}
+			// Signed and broadcast: hand the hash up so the flow advances to
+			// Complete. Inside the try, after the send resolved — a failure must
+			// not advance, and `ethSentHash` is only set on success.
+			if (ethSentHash) onSent?.(ethSentHash);
 		} catch (err) {
 			ethSendError = err instanceof Error ? err.message : String(err);
 		} finally {
@@ -1034,6 +1046,7 @@
 		</div>
 	{/if}
 
+	<div class="eth-guidance">
 	{#if payWithEthWallet && !ethSwapBlocked}
 		<p class="dest-hint sm-caption">
 			If the price moves past your minimum before the swap runs, the {fromCoin.label} is sent back
@@ -1089,27 +1102,27 @@
 			<div class="eth-wallet-route">
 				{#if walletRoute === 'phone'}
 					{#if browserWallets.length > 0}
-						<button
-							type="button"
-							class="link-button sm-caption"
+						<PillButton
+							theme="secondary"
+							styleType="outline"
 							disabled={ethSending}
 							onclick={() => {
 								walletRouteChoice = 'browser';
 								void abandonPhoneWallet();
 							}}
 						>
-							Use a wallet in this browser instead
-						</button>
+							Use a wallet in this browser
+						</PillButton>
 					{/if}
 				{:else}
-					<button
-						type="button"
-						class="link-button sm-caption"
+					<PillButton
+						theme="secondary"
+						styleType="outline"
 						disabled={ethSending}
 						onclick={() => (walletRouteChoice = 'phone')}
 					>
-						{PHONE_WALLET_LABEL}? Sign by scanning a QR code
-					</button>
+						Sign with a phone wallet
+					</PillButton>
 				{/if}
 			</div>
 		{/if}
@@ -1121,15 +1134,17 @@
 						Scan this with your phone wallet, approve the connection, then approve the transfer it
 						shows you. Keep this tab open.
 					</p>
-					<button type="button" class="link-button sm-caption" onclick={() => void abandonPhoneWallet()}>
+					<PillButton theme="secondary" styleType="outline" onclick={() => void abandonPhoneWallet()}>
 						Cancel
-					</button>
+					</PillButton>
 				{:else}
 					<p class="dest-hint sm-caption">Opening a WalletConnect session…</p>
 				{/if}
 			</div>
 		{/if}
 	{/if}
+
+	</div>
 
 	{#if ethSwapBlocked}
 		<p class="fee-guard-warning">{ethSwapBlocked}</p>
@@ -1246,22 +1261,31 @@
 			width: auto;
 		}
 	}
-	/* The other signing route: a quiet text link, because it is an alternative
-	   and not a second call to action competing with Swap. */
-	.eth-wallet-route {
-		margin: 0.5rem 0 0;
+	/**
+	 * Everything the Ethereum routes explain, held to the cards' own width.
+	 *
+	 * The dialog is sized to max-content, so its width is set by its widest
+	 * unwrapped child — and these are prose. One sentence of guidance stretched
+	 * Review to about 1180px on a desktop, with the cards floating in the
+	 * middle of it. Bounding the text makes it wrap, and the dialog goes back
+	 * to the width the cards ask for.
+	 *
+	 * The margin is the gap the text was missing: it sat directly against the
+	 * card above it.
+	 */
+	.eth-guidance {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		margin-top: 1rem;
+		max-width: clamp(22rem, 88vw, 36rem);
 	}
-	.link-button {
-		background: none;
-		border: 0;
-		padding: 0;
-		color: var(--dash-accent);
-		text-decoration: underline;
-		cursor: pointer;
-		font: inherit;
-		&:disabled {
-			opacity: 0.5;
-			cursor: default;
+	/* The other signing route: a button, not a link — it is an action. */
+	.eth-wallet-route {
+		margin: 0.25rem 0 0;
+		:global(button) {
+			margin: 0;
+			width: auto;
 		}
 	}
 	/* The pairing code. Centred and on its own band so it reads as a step to
@@ -1276,6 +1300,14 @@
 		border: 1px solid var(--dash-card-border);
 		border-radius: 12px;
 		text-align: center;
+	}
+	/* The warnings are prose too, and stretch the dialog the same way. */
+	.fee-guard-warning {
+		max-width: clamp(22rem, 88vw, 36rem);
+	}
+	.phone-wallet-pair :global(button) {
+		margin: 0;
+		width: auto;
 	}
 	.phone-qr {
 		/* The code has to survive a dark theme: scanners need the quiet zone

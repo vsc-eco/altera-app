@@ -5,8 +5,19 @@
 	import { provideTxState, type TxState } from '$lib/sendswap/utils/txState.svelte';
 	import ReviewSwap from '$lib/sendswap/stages/ReviewSwap.svelte';
 
-	let { txState, next, goHome }: { txState: TxState; next: () => void; goHome: () => void } =
-		$props();
+	let {
+		txState,
+		next,
+		goHome,
+		onSent
+	}: {
+		txState: TxState;
+		next: () => void;
+		goHome: () => void;
+		/** What StepsMachine does with a route that broadcasts outside send():
+		 *  it sets txId, which moves the flow to Complete. */
+		onSent?: (id: string) => void;
+	} = $props();
 	// svelte-ignore state_referenced_locally
 	provideTxState(txState);
 	let active = $state(false);
@@ -15,4 +26,11 @@
 	});
 </script>
 
-<ReviewSwap popup isActive={active} status={{ message: '', isError: false }} {next} {goHome} />
+<ReviewSwap
+	popup
+	isActive={active}
+	status={{ message: '', isError: false }}
+	{next}
+	{goHome}
+	{onSent}
+/>

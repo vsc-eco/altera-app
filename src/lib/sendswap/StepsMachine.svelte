@@ -277,6 +277,7 @@
 					abort={cancelTransaction}
 					{txId}
 					popup={!!stage.popup}
+					onSent={(id: string) => (txId = id)}
 					next={step === index ? next : undefined}
 					previous={step === index ? previous : undefined}
 					goHome={() => {

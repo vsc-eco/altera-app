@@ -410,15 +410,20 @@
 								depositContract!,
 								vault,
 								ethSwapInstruction.instruction,
-								provider!
+								provider!,
+								{ pickAccount: !usingPhone }
 							)
 						: // ETH rides in the transfer's own calldata, so this is a plain
 							// transfer to the vault and NOT a MagiDeposit call.
+							// No account picker over WalletConnect: the pairing already
+							// settled which account signs, and asking again is a second
+							// prompt on the phone for a choice already made.
 							sendVaultSwapFromBrowserWallet(
 								amount,
 								vault,
 								ethSwapInstruction.instruction,
-								provider!
+								provider!,
+								{ pickAccount: !usingPhone }
 							);
 				});
 			} else {

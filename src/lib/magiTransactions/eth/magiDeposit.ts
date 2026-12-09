@@ -231,15 +231,46 @@ function stopOnRefusal(err: unknown): void {
  * A refusal in the picker stops; any other error (a wallet without the
  * picker answers it in its own way) falls back to the plain connect.
  */
-export async function chooseAccount(wallet: Eip1193): Promise<Hex> {
-	try {
-		await wallet.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] });
-	} catch (err) {
-		stopOnRefusal(err);
+/** How a send should treat the wallet it was handed. */
+export type WalletSendOptions = {
+	/**
+	 * Open the wallet's account picker before signing. True for a wallet in
+	 * this browser, where the user may want a different account than the one
+	 * it happens to be on; false over WalletConnect, where the pairing already
+	 * settled which account signs.
+	 */
+	pickAccount?: boolean;
+};
+
+export async function chooseAccount(
+	wallet: Eip1193,
+	/**
+	 * Whether to open the wallet's account picker first.
+	 *
+	 * False for a wallet reached over WalletConnect: the account was settled
+	 * when the user approved the pairing, and the session names it. Asking
+	 * again puts a SECOND prompt on their phone for a choice they have already
+	 * made — which is exactly what it did.
+	 */
+	{ pick = true }: { pick?: boolean } = {}
+): Promise<Hex> {
+	if (pick) {
+		try {
+			await wallet.request({
+				method: 'wallet_requestPermissions',
+				params: [{ eth_accounts: {} }]
+			});
+		} catch (err) {
+			stopOnRefusal(err);
+		}
 	}
 	let accounts: string[];
 	try {
-		accounts = (await wallet.request({ method: 'eth_requestAccounts' })) as string[];
+		// `eth_accounts` over WalletConnect is answered from the session, with
+		// no round trip to the phone at all.
+		accounts = (await wallet.request({
+			method: pick ? 'eth_requestAccounts' : 'eth_accounts'
+		})) as string[];
 	} catch (err) {
 		stopOnRefusal(err);
 		throw err;
@@ -247,6 +278,38 @@ export async function chooseAccount(wallet: Eip1193): Promise<Hex> {
 	const from = accounts?.[0];
 	if (!from) throw new Error('The wallet shared no account.');
 	return getAddress(from);
+}
+
+/**
+ * The chain the wallet is on, as a number.
+ *
+ * `eth_chainId` is a hex string from an injected wallet and a NUMBER from
+ * WalletConnect's provider, which answers it locally with `parseInt` instead
+ * of passing it to the wallet. Calling `.toLowerCase()` on the answer — which
+ * this did — throws "(intermediate value).toLowerCase is not a function" the
+ * moment a phone signs. Compare as numbers and both are the same question.
+ */
+function asChainId(value: unknown): number | null {
+	if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+	if (typeof value === 'bigint') return Number(value);
+	if (typeof value === 'string' && value.trim()) {
+		const n = Number(value.trim());
+		return Number.isFinite(n) ? n : null;
+	}
+	return null;
+}
+
+/** Put the wallet on the bridge's chain, or say why it could not be. */
+async function requireChain(wallet: Eip1193): Promise<void> {
+	const chainHex = toHex(ETH_CHAIN_ID);
+	const onChain = async () =>
+		asChainId(await wallet.request({ method: 'eth_chainId' })) === ETH_CHAIN_ID;
+	if (await onChain()) return;
+	await wallet.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: chainHex }] });
+	if (!(await onChain()))
+		throw new Error(
+			`The wallet is not on ${ETH_CHAIN_ID === 1 ? 'Ethereum' : 'Sepolia'}; switch it there and try again.`
+		);
 }
 
 const hexInt = (v: unknown) => BigInt((v as string) || '0x0');
@@ -331,7 +394,8 @@ export async function sendMagiDepositFromBrowserWallet(
 	depositContract: string,
 	vault: string,
 	recipient: string,
-	wallet: Eip1193
+	wallet: Eip1193,
+	opts: WalletSendOptions = {}
 ): Promise<Hex> {
 	const contract = getAddress(depositContract);
 	// Only ever the MagiDeposit the bridge derives for its own vault: any other
@@ -340,17 +404,8 @@ export async function sendMagiDepositFromBrowserWallet(
 		throw new Error(
 			`The deposit contract ${contract} is not the bridge's MagiDeposit for its vault ${getAddress(vault)}, so nothing was sent.`
 		);
-	const from = await chooseAccount(wallet);
-	const chainHex = toHex(ETH_CHAIN_ID);
-	const onChain = async () =>
-		((await wallet.request({ method: 'eth_chainId' })) as string).toLowerCase() === chainHex;
-	if (!(await onChain())) {
-		await wallet.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: chainHex }] });
-		if (!(await onChain()))
-			throw new Error(
-				`The wallet is not on ${ETH_CHAIN_ID === 1 ? 'Ethereum' : 'Sepolia'}; switch it there and try again.`
-			);
-	}
+	const from = await chooseAccount(wallet, { pick: opts.pickAccount ?? true });
+	await requireChain(wallet);
 	// depositAddress() names the active vault's MagiDeposit whether or not it is
 	// deployed (CREATE2; after a key rotation nobody has deployed the new one
 	// yet). A deposit() call to an address with no code succeeds on Ethereum,
@@ -476,24 +531,16 @@ export async function sendVaultSwapFromBrowserWallet(
 	amount: CoinAmount<Coin>,
 	vault: string,
 	instruction: string,
-	wallet: Eip1193
+	wallet: Eip1193,
+	opts: WalletSendOptions = {}
 ): Promise<Hex> {
 	if (amount.coin.value !== Coin.eth.value)
 		throw new Error(`${amount.coin.label} cannot carry a swap in an Ethereum transfer`);
 	const swap = instruction.trim();
 	if (!swap) throw new Error('The swap has no instructions, so nothing was sent.');
 	const to = getAddress(vault);
-	const from = await chooseAccount(wallet);
-	const chainHex = toHex(ETH_CHAIN_ID);
-	const onChain = async () =>
-		((await wallet.request({ method: 'eth_chainId' })) as string).toLowerCase() === chainHex;
-	if (!(await onChain())) {
-		await wallet.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: chainHex }] });
-		if (!(await onChain()))
-			throw new Error(
-				`The wallet is not on ${ETH_CHAIN_ID === 1 ? 'Ethereum' : 'Sepolia'}; switch it there and try again.`
-			);
-	}
+	const from = await chooseAccount(wallet, { pick: opts.pickAccount ?? true });
+	await requireChain(wallet);
 	const want = BigInt(toChainUnits(amount));
 	const tx: WalletTx = { to, value: toHex(want), data: toHex(swap) };
 	const eth = hexInt(await wallet.request({ method: 'eth_getBalance', params: [from, 'latest'] }));

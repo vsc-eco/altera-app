@@ -78,7 +78,8 @@ type Call = { method: string; params?: unknown[] };
  * that replaces a transaction. It records every request.
  */
 function fakeWallet(o: {
-	chainId?: string;
+	/** A string from an injected wallet; a NUMBER over WalletConnect. */
+	chainId?: string | number;
 	accounts?: string[]; // permitted accounts, chosen first
 	pick?: string; // the account the user picks in the picker
 	picker?: 'ok' | 'reject' | 'pending' | 'unsupported' | 'odd';
@@ -94,7 +95,7 @@ function fakeWallet(o: {
 	gasPrice?: bigint;
 }) {
 	const calls: Call[] = [];
-	let chainId = o.chainId ?? '0x1';
+	let chainId: string | number = o.chainId ?? '0x1';
 	let permitted = o.accounts ?? [FROM];
 	const eth: Record<string, bigint> = { [FROM]: 10n ** 18n, [SIX]: 0n, ...(o.eth ?? {}) };
 	const usdc: Record<string, bigint> = { [FROM]: 100_000_000n, [SIX]: 0n, ...(o.usdc ?? {}) };
@@ -159,6 +160,7 @@ function fakeWallet(o: {
 						throw Object.assign(new Error('Internal error'), { code: -32603 });
 					if (o.pick) permitted = [o.pick, ...permitted.filter((a) => a !== o.pick)];
 					return [{ parentCapability: 'eth_accounts' }];
+				case 'eth_accounts':
 				case 'eth_requestAccounts':
 					return permitted;
 				case 'eth_chainId':
@@ -233,8 +235,14 @@ function fakeWallet(o: {
 	return { wallet, calls, sends, state: () => ({ allowance, usdc, eth }) };
 }
 
-const send = (amt: string, coin: Coin, w: Eip1193, dc = DC, vault = VAULT) =>
-	sendMagiDepositFromBrowserWallet(new CoinAmount(amt, coin), dc, vault, HIVE, w);
+const send = (
+	amt: string,
+	coin: Coin,
+	w: Eip1193,
+	dc = DC,
+	vault = VAULT,
+	opts: { pickAccount?: boolean } = {}
+) => sendMagiDepositFromBrowserWallet(new CoinAmount(amt, coin), dc, vault, HIVE, w, opts);
 
 describe('sendMagiDepositFromBrowserWallet', () => {
 	beforeEach(() => Object.assign(depositTiming, { receiptPollMs: 1, allowanceReadGapMs: 1 }));
@@ -318,6 +326,40 @@ describe('sendMagiDepositFromBrowserWallet', () => {
 				await expect(send('5', coin, f.wallet)).rejects.toThrow(/not deployed yet/);
 				expect(f.sends()).toEqual([]);
 			}
+	});
+
+	/**
+	 * Reported from a real browser, 2026-12-09:
+	 * "(intermediate value).toLowerCase is not a function", the instant a phone
+	 * signed. `eth_chainId` is a hex string from an injected wallet but a
+	 * NUMBER over WalletConnect, whose provider answers it locally with
+	 * `parseInt` rather than asking the wallet.
+	 */
+	it('a numeric chainId, as WalletConnect answers it, is the same chain', async () => {
+		const f = fakeWallet({ chainId: ETH_CHAIN_ID });
+		await send('0.005', Coin.eth, f.wallet);
+		// Already there: no switch asked for, nothing thrown.
+		expect(f.calls.map((c) => c.method)).not.toContain('wallet_switchEthereumChain');
+	});
+
+	it('a numeric chainId on the WRONG chain still switches', async () => {
+		const f = fakeWallet({ chainId: 999 });
+		await send('0.005', Coin.eth, f.wallet);
+		expect(f.calls.map((c) => c.method)).toContain('wallet_switchEthereumChain');
+	});
+
+	/**
+	 * Over WalletConnect the account was settled when the user approved the
+	 * pairing. Opening the picker again put a SECOND prompt on the phone for a
+	 * choice already made — reported alongside the chainId crash.
+	 */
+	it('pickAccount false opens no picker and reads the session account', async () => {
+		const f = fakeWallet({ chainId: ETH_CHAIN_ID });
+		await send('0.005', Coin.eth, f.wallet, DC, VAULT, { pickAccount: false });
+		const methods = f.calls.map((c) => c.method);
+		expect(methods).not.toContain('wallet_requestPermissions');
+		expect(methods).not.toContain('eth_requestAccounts');
+		expect(methods[0]).toBe('eth_accounts');
 	});
 
 	it('the picker: the chosen account sends (owner 11-20: account 6, not 5)', async () => {

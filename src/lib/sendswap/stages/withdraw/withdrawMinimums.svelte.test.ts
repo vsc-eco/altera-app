@@ -38,6 +38,17 @@ vi.mock('$lib/magiTransactions/bitcoin/btcFeeEstimate', () => ({
 	estimateBtcUnmapFee: async () => feeEstimate
 }));
 
+// Both screens price the amount in USD, and CoinAmount.convertTo fetches a
+// RELATIVE '/api/cryptoprices'. jsdom gives it no origin to resolve against, so
+// the fetch rejects with ERR_INVALID_URL — after the test has finished, which
+// makes it an unhandled rejection rather than a failure. Every test still
+// passed; `vitest run` exited 1 anyway, which is what turned the CI gate red.
+// Same seam the deposit-stage tests use.
+vi.mock('$lib/currency/convert', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$lib/currency/convert')>()),
+	getExchangeRates: async () => null
+}));
+
 const { default: Harness } = await import('$lib/sendswap/testing/WithdrawStageHarness.svelte');
 const { default: EthereumWithdraw } = await import('./EthereumWithdraw.svelte');
 const { default: BitcoinMainnetWithdraw } = await import('./BitcoinMainnetWithdraw.svelte');

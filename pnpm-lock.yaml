@@ -5,8 +5,8 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@vsc.eco/token-core': https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.f7175281f2.tgz
-  '@vsc.eco/token-sdk': https://token-sdk.okinoko.io/pkg-dev/v/token-sdk-0.0.3-local.f7175281f2.tgz
+  '@vsc.eco/token-core': https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.74b03fda95.tgz
+  '@vsc.eco/token-sdk': https://token-sdk.okinoko.io/pkg-dev/v/token-sdk-0.0.3-local.74b03fda95.tgz
   elliptic: '>=6.6.1'
   ws: '>=8.17.1'
   bs58: '>=5.0.0'
@@ -81,8 +81,8 @@ importers:
         specifier: https://market-sdk.okinoko.io/pkg/v/market-widget-0.0.3-local.4e03cb1423.tgz
         version: https://market-sdk.okinoko.io/pkg/v/market-widget-0.0.3-local.4e03cb1423.tgz(@aioha/aioha@1.8.2(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@vsc.eco/token-widget':
-        specifier: https://token-sdk.okinoko.io/pkg-dev/v/token-widget-0.0.3-local.f7175281f2.tgz
-        version: https://token-sdk.okinoko.io/pkg-dev/v/token-widget-0.0.3-local.f7175281f2.tgz(@aioha/aioha@1.8.2(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: https://token-sdk.okinoko.io/pkg-dev/v/token-widget-0.0.3-local.74b03fda95.tgz
+        version: https://token-sdk.okinoko.io/pkg-dev/v/token-widget-0.0.3-local.74b03fda95.tgz(@aioha/aioha@1.8.2(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wagmi/core':
         specifier: ^3.3.1
         version: 3.3.1(@tanstack/query-core@5.85.5)(@types/react@18.3.28)(ox@0.14.15(typescript@5.9.3)(zod@3.25.76))(react@18.3.1)(typescript@5.9.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.45.1(bufferutil@4.1.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.25.76))
@@ -2495,17 +2495,17 @@ packages:
       '@aioha/aioha':
         optional: true
 
-  '@vsc.eco/token-core@https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.f7175281f2.tgz':
-    resolution: {integrity: sha512-yHjRm59eWkCd3AtIcs/hpKKgf8CoawFxElJdfNeNW1TQuOfgCzWYUV4uB59TMvED2ZwhvpxO9ulHQvVMBMb4zQ==, tarball: https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.f7175281f2.tgz}
-    version: 0.0.3-local.f7175281f2
+  '@vsc.eco/token-core@https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.74b03fda95.tgz':
+    resolution: {integrity: sha512-yMX4eaMCtYSLD1kEDjf3GFFCMmKdIxfDCFbZjxwxvAwXo6dGXpK0nXJoRk9890l4xNWAl/4Vscj13r+yY+lTQA==, tarball: https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.74b03fda95.tgz}
+    version: 0.0.3-local.74b03fda95
 
-  '@vsc.eco/token-sdk@https://token-sdk.okinoko.io/pkg-dev/v/token-sdk-0.0.3-local.f7175281f2.tgz':
-    resolution: {integrity: sha512-7MIDrFc4+/ELl+MDkUukQU6rLjOieH3hsH+7ZGHEO9BrsHjafJtqMWW+ygkn80vEIOwRlvUaPntojvwULAYEMA==, tarball: https://token-sdk.okinoko.io/pkg-dev/v/token-sdk-0.0.3-local.f7175281f2.tgz}
-    version: 0.0.3-local.f7175281f2
+  '@vsc.eco/token-sdk@https://token-sdk.okinoko.io/pkg-dev/v/token-sdk-0.0.3-local.74b03fda95.tgz':
+    resolution: {integrity: sha512-aBLFcgNJAfdfCWFS6SUYk9PFrqH7qjqcadLsZh1aFjkPbarrRLUPZ+LoZtl5eb1eR3DQHl26MHiq/bhZ7HFPVA==, tarball: https://token-sdk.okinoko.io/pkg-dev/v/token-sdk-0.0.3-local.74b03fda95.tgz}
+    version: 0.0.3-local.74b03fda95
 
-  '@vsc.eco/token-widget@https://token-sdk.okinoko.io/pkg-dev/v/token-widget-0.0.3-local.f7175281f2.tgz':
-    resolution: {integrity: sha512-TMGQVkdg7iXnZCELiNlK8aqSsp+A3z2WwsVrAxH7Z/8XlS0VM6X286ukpZI8Z1p5TVrkd10rIN8FRzdqKW0mlw==, tarball: https://token-sdk.okinoko.io/pkg-dev/v/token-widget-0.0.3-local.f7175281f2.tgz}
-    version: 0.0.3-local.f7175281f2
+  '@vsc.eco/token-widget@https://token-sdk.okinoko.io/pkg-dev/v/token-widget-0.0.3-local.74b03fda95.tgz':
+    resolution: {integrity: sha512-syqX6WmVJdDn8MKtOn+0PvnqWa3V9mi/G4Qqkr5G29EZbRkX4GrGEvFbbUPLkFopIvuMzs2Cg7qDKTNMXxdAfw==, tarball: https://token-sdk.okinoko.io/pkg-dev/v/token-widget-0.0.3-local.74b03fda95.tgz}
+    version: 0.0.3-local.74b03fda95
     peerDependencies:
       '@aioha/aioha': ^1.8.0
       react: '>=18.0.0'
@@ -9127,26 +9127,26 @@ snapshots:
       '@r2wc/react-to-web-component': 2.1.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@vsc.eco/market-core': https://market-sdk.okinoko.io/pkg/v/market-core-0.0.2-local.4e03cb1423.tgz
       '@vsc.eco/market-sdk': https://market-sdk.okinoko.io/pkg/v/market-sdk-0.0.2-local.4e03cb1423.tgz
-      '@vsc.eco/token-core': https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.f7175281f2.tgz
-      '@vsc.eco/token-sdk': https://token-sdk.okinoko.io/pkg-dev/v/token-sdk-0.0.3-local.f7175281f2.tgz
+      '@vsc.eco/token-core': https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.74b03fda95.tgz
+      '@vsc.eco/token-sdk': https://token-sdk.okinoko.io/pkg-dev/v/token-sdk-0.0.3-local.74b03fda95.tgz
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
     optionalDependencies:
       '@aioha/aioha': 1.8.2(webextension-polyfill@0.10.0)
 
-  '@vsc.eco/token-core@https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.f7175281f2.tgz':
+  '@vsc.eco/token-core@https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.74b03fda95.tgz':
     dependencies:
       '@noble/hashes': 1.8.0
 
-  '@vsc.eco/token-sdk@https://token-sdk.okinoko.io/pkg-dev/v/token-sdk-0.0.3-local.f7175281f2.tgz':
+  '@vsc.eco/token-sdk@https://token-sdk.okinoko.io/pkg-dev/v/token-sdk-0.0.3-local.74b03fda95.tgz':
     dependencies:
-      '@vsc.eco/token-core': https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.f7175281f2.tgz
+      '@vsc.eco/token-core': https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.74b03fda95.tgz
 
-  '@vsc.eco/token-widget@https://token-sdk.okinoko.io/pkg-dev/v/token-widget-0.0.3-local.f7175281f2.tgz(@aioha/aioha@1.8.2(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@vsc.eco/token-widget@https://token-sdk.okinoko.io/pkg-dev/v/token-widget-0.0.3-local.74b03fda95.tgz(@aioha/aioha@1.8.2(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@r2wc/react-to-web-component': 2.1.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@vsc.eco/token-core': https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.f7175281f2.tgz
-      '@vsc.eco/token-sdk': https://token-sdk.okinoko.io/pkg-dev/v/token-sdk-0.0.3-local.f7175281f2.tgz
+      '@vsc.eco/token-core': https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.74b03fda95.tgz
+      '@vsc.eco/token-sdk': https://token-sdk.okinoko.io/pkg-dev/v/token-sdk-0.0.3-local.74b03fda95.tgz
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
     optionalDependencies:

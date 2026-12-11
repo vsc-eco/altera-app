@@ -5,7 +5,7 @@
 	"type": "module",
 	"types": "./src/has/hive-auth-wrapper.d.ts",
 	"//CHANNEL": "All @vsc.eco/*-widget pins point at the PRODUCTION package endpoints (/pkg). Feature builds live at /pkg-dev on the same hosts and must never be pinned here — see publish-{market,token}-sdk-tarballs.sh --dev.",
-	"//DEV-PIN-DO-NOT-MERGE": "⛔ THIS BRANCH VIOLATES //CHANNEL ON PURPOSE. The three @vsc.eco/token-* pins point at /pkg-dev build f7175281f2 (ETH/BTC recipients in the token + NFT transfer forms), so dev.alterawallet.com can be tried before the build is promoted. BEFORE MERGING TO main: publish that same build to the PRODUCTION channel (TOKEN_SDK_DIR=.../token-sdk-prod ./publish-token-sdk-tarballs.sh) and repoint these three at the resulting /pkg URLs. The tarball bytes are identical, so only the host segment changes.",
+	"//DEV-PIN-DO-NOT-MERGE": "⛔ THIS BRANCH VIOLATES //CHANNEL ON PURPOSE. The three @vsc.eco/token-* pins point at /pkg-dev build 74b03fda95, so dev.alterawallet.com can be tried before the build is promoted. That build is token-sdk branch dev/altera-pin-1211 = vsc-eco/main (incl. the deployer op-allowlist guard) + feat/contract-update-known-code (update an existing token/NFT contract when its code is one of our published builds) + feat/evm-btc-recipients (ETH/BTC recipients in the transfer forms) + fix/pnpm-allowbuilds. BEFORE MERGING TO main: publish that same build to the PRODUCTION channel (TOKEN_SDK_DIR=.../token-sdk-prod ./publish-token-sdk-tarballs.sh) and repoint these three at the resulting /pkg URLs. The tarball bytes are identical, so only the host segment changes.",
 	"//TEMPORARY-token-sdk-override": "pnpm.overrides forces @vsc.eco/token-core and token-sdk onto the self-hosted build: market-widget also depends on them at ^0.0.2, and npm's 0.0.2 does not page the indexer's 100-row cap. Without the override the app ships TWO token-sdk copies and the market's NFT pickers keep the bug the NFT page just lost. Drop it once npm has a paged release.",
 	"//TEMPORARY-token-widget": "dependencies['@vsc.eco/token-widget'] is pinned to a self-hosted tarball (token-sdk.okinoko.io/pkg) because npm publishing for @vsc.eco/token-* is blocked AND npm's 0.0.2 does not page the indexer's 100-row cap, so a wallet with >100 NFTs showed only the first 100. REAL VALUE TO RESTORE once published: \"^0.0.2\". Bump from https://token-sdk.okinoko.io/pkg/latest.json.",
 	"//TEMPORARY-market-widget": "dependencies['@vsc.eco/market-widget'] is pinned to a self-hosted tarball (market-sdk.okinoko.io/pkg) because npm publishing for @vsc.eco/market-* is blocked. REAL VALUE TO RESTORE once published: \"^0.0.2\". Bump the pinned URL from https://market-sdk.okinoko.io/pkg/latest.json. package.json takes no comments, hence this key — npm/pnpm ignore unknown top-level keys.",
@@ -58,8 +58,8 @@
 	},
 	"pnpm": {
 		"overrides": {
-			"@vsc.eco/token-core": "https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.f7175281f2.tgz",
-			"@vsc.eco/token-sdk": "https://token-sdk.okinoko.io/pkg-dev/v/token-sdk-0.0.3-local.f7175281f2.tgz",
+			"@vsc.eco/token-core": "https://token-sdk.okinoko.io/pkg-dev/v/token-core-0.0.3-local.74b03fda95.tgz",
+			"@vsc.eco/token-sdk": "https://token-sdk.okinoko.io/pkg-dev/v/token-sdk-0.0.3-local.74b03fda95.tgz",
 			"elliptic": ">=6.6.1",
 			"ws": ">=8.17.1",
 			"bs58": ">=5.0.0",
@@ -105,7 +105,7 @@
 		"@types/qrcode": "^1.5.6",
 		"@vsc.eco/client": "^0.0.7",
 		"@vsc.eco/market-widget": "https://market-sdk.okinoko.io/pkg/v/market-widget-0.0.3-local.4e03cb1423.tgz",
-		"@vsc.eco/token-widget": "https://token-sdk.okinoko.io/pkg-dev/v/token-widget-0.0.3-local.f7175281f2.tgz",
+		"@vsc.eco/token-widget": "https://token-sdk.okinoko.io/pkg-dev/v/token-widget-0.0.3-local.74b03fda95.tgz",
 		"@wagmi/core": "^3.3.1",
 		"@zag-js/avatar": "^1.33.1",
 		"@zag-js/clipboard": "^1.33.1",

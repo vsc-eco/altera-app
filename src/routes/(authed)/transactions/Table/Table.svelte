@@ -12,6 +12,7 @@
 		waitForExtend,
 		fetchBtcDeposits,
 		fetchEvmDeposits,
+		fetchLedgerTxs,
 		depositRowKey,
 		useStoresFor,
 		type TxListItem,
@@ -121,6 +122,7 @@
 		lastServerVarsKey = key;
 		lastLength = 0;
 		fetchTxs(did, 'set', (val) => (loading = val), limitProp ?? 20, serverVars);
+		fetchLedgerTxs(did, 'set', limitProp ?? 20);
 	});
 
 	// Thin-results top-up: when client-side filters hide most of the loaded
@@ -137,6 +139,7 @@
 		if (($allTransactionsStore ?? []).length === 0) return; // initial load owns this
 		lastLength = currStoreLen;
 		fetchTxs(did, 'extend', (val) => (loading = val), 12, serverVars);
+		fetchLedgerTxs(did, 'extend', 12);
 	});
 
 	// Routing: determine which TR component to render for a VSC op.
@@ -170,6 +173,7 @@
 		fetchTxs(did, 'update', (val) => (loading = val), 12, serverVars);
 		fetchBtcDeposits(did, 'update');
 		fetchEvmDeposits(did, 'update');
+		fetchLedgerTxs(did, 'update');
 	}
 
 	let skeletonRowCount = $state(8);
@@ -186,6 +190,7 @@
 			fetchTxs(did, 'set', (val) => (loading = val), fetchLimit, serverVars);
 			fetchBtcDeposits(did, 'set', fetchLimit);
 			fetchEvmDeposits(did, 'set', fetchLimit);
+			fetchLedgerTxs(did, 'set', fetchLimit);
 		}
 		const rootStyle = getComputedStyle(document.documentElement);
 		const remValue = parseFloat(rootStyle.fontSize);
@@ -343,6 +348,7 @@
 					fetchTxs(did, 'extend', (val) => (loading = val), 12, serverVars);
 					fetchBtcDeposits(did, 'extend', 12);
 					fetchEvmDeposits(did, 'extend', 12);
+					fetchLedgerTxs(did, 'extend', 12);
 				}
 			}}
 		>
@@ -405,7 +411,7 @@
 										{:else if trType === 'btc-vsc'}
 											<BtcMappingTr {tx} {op} viewDid={did} onRowClick={toggleDetails} />
 										{:else if trType === 'contract'}
-											<ContractTr {tx} {op} onRowClick={toggleDetails} />
+											<ContractTr {tx} {op} viewDid={did} onRowClick={toggleDetails} />
 										{/if}
 									{/if}
 								{/each}

@@ -18,21 +18,30 @@
 	import PopupTitleRow from './PopupTitleRow.svelte';
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
 	import { hasuraQuery } from '$lib/indexer/query';
-	import { getVscExplorerTxUrl } from '$lib/constants';
+	import { getVscExplorerTxUrl, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants';
 	import {
 		classifyContractOp,
 		isAwaitingSettledAmount,
-		swapEventHashCandidates
+		swapEventHashCandidates,
+		isBridgeMapOp,
+		bridgeCreditFor
 	} from './swapDisplay';
 	import { loadSwapRefund, type SwapRefund } from './failureReason';
-	import { coinForAsset, isNativeAssetName, loadCustomTokenCoins } from '$lib/tokens/assetCoin.svelte';
+	import {
+		coinForAsset,
+		isNativeAssetName,
+		loadCustomTokenCoins
+	} from '$lib/tokens/assetCoin.svelte';
 
 	type Props = {
 		tx: TransactionInter;
 		op: TransactionOpType;
+		/** The account whose list this row is in. A bridge `map` is signed by the
+		 *  bridge operator, so the credited account cannot be read off the tx. */
+		viewDid?: string;
 		onRowClick: (op: [string, number], content: () => ReturnType<Snippet>) => void;
 	};
-	let { tx, op, onRowClick }: Props = $props();
+	let { tx, op, viewDid = undefined, onRowClick }: Props = $props();
 
 	function handleTrigger() {
 		onRowClick([tx.id, op.index], contractRowContent);
@@ -68,6 +77,14 @@
 
 	const isSwap = $derived(swapPayload !== null);
 
+	// An EVM bridge `map`: the deposit's amount lives in the proven L1
+	// transaction, not in the payload, so this row's numbers come from the
+	// settled swap event (both sides) or from the ledger credit (one side).
+	const isBridgeMap = $derived(
+		isBridgeMapOp(op.data.action, op.data.contract_id, EVM_BRIDGE_CONTRACT_ID)
+	);
+	const bridgeCredit = $derived(isBridgeMap ? bridgeCreditFor(tx.ledger, viewDid) : null);
+
 	// For confirmed new-router swaps the only trustworthy output is the settled
 	// `amount_out` from the indexer. The swap payload's `amount1` is just
 	// `min_amount_out` (the slippage floor) — showing it as the received amount
@@ -76,7 +93,12 @@
 	// confirmation, so we POLL a handful of times instead of giving up after one
 	// empty response, and we never display the floor in the meantime (see
 	// `awaitingSettledAmount` / the loading copy below).
-	let indexerAmountOut = $state.raw<{ amount_out: number; asset_out: string } | null>(null);
+	let indexerAmountOut = $state.raw<{
+		amount_out: number;
+		asset_out: string;
+		amount_in?: number;
+		asset_in?: string;
+	} | null>(null);
 	// Acts as the current-tx token: stale polls (component reused for a new tx)
 	// detect the change and bail without writing. A fresh mount (e.g. reopening
 	// the popup later) resets this and re-polls, so a transient indexer miss
@@ -84,7 +106,11 @@
 	let startedFetchTxId = '';
 	$effect(() => {
 		// A failed swap produces no settlement event — don't poll the indexer for it.
-		if (!isSwap || !swapPayload?.isNewRouter || tx.isPending || tx.status === 'FAILED') return;
+		// A bridge map polls the same table: when the deposit carried a swap
+		// instruction the router settled it inside this very transaction, so the
+		// event is keyed by this tx and carries BOTH sides of the trade.
+		if (!isSwap && !isBridgeMap) return;
+		if ((isSwap && !swapPayload?.isNewRouter) || tx.isPending || tx.status === 'FAILED') return;
 		const thisTxId = tx.id;
 		if (thisTxId === startedFetchTxId) return;
 		startedFetchTxId = thisTxId;
@@ -99,12 +125,19 @@
 				if (delay) await new Promise((r) => setTimeout(r, delay));
 				if (startedFetchTxId !== thisTxId) return; // superseded by a newer tx
 				const data = await hasuraQuery<{
-					dex_pool_swap_events: Array<{ amount_out: number; asset_out: string }>;
+					dex_pool_swap_events: Array<{
+						amount_out: number;
+						asset_out: string;
+						amount_in: number;
+						asset_in: string;
+					}>;
 				}>(
 					`query GetSwapActualOutput($hashes: [String!]!) {
 						dex_pool_swap_events(where: {indexer_tx_hash: {_in: $hashes}}, limit: 1) {
 							amount_out
 							asset_out
+							amount_in
+							asset_in
 						}
 					}`,
 					{ hashes: hashCandidates }
@@ -208,12 +241,29 @@
 	);
 
 	// ── Swap amounts ────────────────────────────────────────────────────────
-	const fromAmount = $derived(
-		isSwap && swapPayload
-			? new CoinAmount(swapPayload.amount0, coinFromAsset(swapPayload.asset0), true)
+	// A bridge map whose settled swap event is in: the event is the only place
+	// both sides exist, since the ETH paid in never touches the Magi ledger (it
+	// lives in the bridge contract's own balances) and the payload has no amount.
+	const bridgeSwap = $derived(
+		isBridgeMap && indexerAmountOut?.asset_in && indexerAmountOut.amount_in != null
+			? indexerAmountOut
 			: null
 	);
+
+	const fromAmount = $derived.by(() => {
+		if (bridgeSwap)
+			return new CoinAmount(bridgeSwap.amount_in!, coinFromAsset(bridgeSwap.asset_in!), true);
+		return isSwap && swapPayload
+			? new CoinAmount(swapPayload.amount0, coinFromAsset(swapPayload.asset0), true)
+			: null;
+	});
 	const amount = $derived.by(() => {
+		if (bridgeSwap)
+			return new CoinAmount(bridgeSwap.amount_out, coinFromAsset(bridgeSwap.asset_out), true);
+		// Plain deposit, or a swap whose event has not been indexed: show what
+		// the transaction actually credited this account.
+		if (bridgeCredit)
+			return new CoinAmount(bridgeCredit.amount, coinFromAsset(bridgeCredit.asset), true);
 		if (isSwap && swapPayload) {
 			if (indexerAmountOut && !tx.isPending) {
 				return new CoinAmount(
@@ -263,6 +313,8 @@
 
 	// ── Display type & direction ────────────────────────────────────────────
 	const displayType: string = $derived.by(() => {
+		if (bridgeSwap) return 'bridge swap';
+		if (isBridgeMap) return 'bridge deposit';
 		if (isSwap && refund) return 'swap refunded';
 		if (isSwap) return 'swap';
 		if (opKind === 'add-liquidity') return 'add liquidity';
@@ -271,12 +323,16 @@
 		return op.data.action ?? op.type ?? 'call';
 	});
 
-	const direction: 'swap' | 'add-liquidity' | 'remove-liquidity' | 'contract' = $derived.by(() => {
-		if (isSwap) return 'swap';
-		if (opKind === 'add-liquidity') return 'add-liquidity';
-		if (opKind === 'remove-liquidity') return 'remove-liquidity';
-		return 'contract';
-	});
+	const direction: 'swap' | 'add-liquidity' | 'remove-liquidity' | 'contract' | 'incoming' =
+		$derived.by(() => {
+			if (bridgeSwap) return 'swap';
+			// One side only: a credit, so show it green rather than as a "Limit:".
+			if (bridgeCredit) return 'incoming';
+			if (isSwap) return 'swap';
+			if (opKind === 'add-liquidity') return 'add-liquidity';
+			if (opKind === 'remove-liquidity') return 'remove-liquidity';
+			return 'contract';
+		});
 
 	const popupTitle = $derived(
 		displayType

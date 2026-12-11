@@ -1,0 +1,28 @@
+query GetLedgerTxs($did: String, $limit: Int, $toBlock: Uint64) {
+	# Why this query exists, beside GetTransactions:
+	#
+	# GetTransactions can only ask `byAccount`, which matches the SIGNER of a
+	# transaction (`byLedgerToFrom` is not defined on mainnet nodes — see the
+	# note there). So a credit settled FOR this account by somebody else's
+	# transaction never appears in it. The case that found this: an EVM bridge
+	# deposit with a swap instruction. The bridge's `map` is signed by the
+	# bridge operator's DID, the DEX router credits the user, and the user is
+	# only `ledger.to` — so the swap was invisible in the list even though it
+	# had settled. The same hole swallows any contract that pays the user.
+	#
+	# `findLedgerTXs.byToFrom` IS served by mainnet nodes (unlike the filter of
+	# the same meaning on findTransaction), so it finds those credits; then
+	# GetTransactionsByIds hydrates the transactions that produced them.
+	# See lib/stores/txStores.ts `fetchLedgerTxs`.
+	findLedgerTXs(filterOptions: { byToFrom: $did, limit: $limit, toBlock: $toBlock }) {
+		id
+		amount
+		asset
+		block_height
+		from
+		owner
+		timestamp
+		type
+		tx_id
+	}
+}

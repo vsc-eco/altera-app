@@ -54,4 +54,24 @@ describe('fetchEvmDepositsByRecipient', () => {
 		const rows = await fetchEvmDepositsByRecipient('hive:lordbutterfly', 20);
 		expect(rows.map((r) => r.asset)).toEqual(['eth', 'usdc']);
 	});
+
+	it('a swap-routed deposit is left out: the bridge map row already shows both sides', async () => {
+		raw.mockResolvedValue({
+			data: {
+				evm_mapping_deposit_events: [
+					row({ indexer_tx_hash: 'plain' }),
+					row({ indexer_tx_hash: 'swapped', recipient: 'hive:tibfox', swapped: 1 })
+				]
+			}
+		});
+		const rows = await fetchEvmDepositsByRecipient('hive:lordbutterfly', 20);
+		expect(rows.map((r) => r.indexer_tx_hash)).toEqual(['plain']);
+	});
+
+	it('an indexer predating the marker sends no column at all: the deposit still shows', async () => {
+		raw.mockResolvedValue({ data: { evm_mapping_deposit_events: [row()] } });
+		const rows = await fetchEvmDepositsByRecipient('hive:lordbutterfly', 20);
+		expect(rows).toHaveLength(1);
+		expect(rows[0].swapped).toBeUndefined();
+	});
 });

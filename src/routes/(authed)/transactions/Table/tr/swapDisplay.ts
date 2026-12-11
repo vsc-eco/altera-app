@@ -133,3 +133,53 @@ export function isAwaitingSettledAmount(args: {
 		args.isSwap && args.isNewRouter && !args.isPending && !args.hasIndexerAmount && !args.isFailed
 	);
 }
+
+// ── Bridge deposits (EVM `map`) ────────────────────────────────────────────
+//
+// A `map` call credits a proven Ethereum deposit. Its payload carries the L1
+// block and a merkle proof and NEVER an amount — the deposited value sits
+// inside the proven L1 transaction — so the row cannot read its numbers from
+// the payload the way a DEX swap can. Before this, the generic fallback showed
+// the op's first intent limit instead, which rendered as "Limit: 0.000 HIVE"
+// on a transaction that moved 0.0011 ETH and no HIVE at all.
+//
+// Two shapes, both resolved from data the row already has access to:
+//   - deposit WITH a swap instruction → the router's settled swap event has
+//     both sides (amount_in/asset_in → amount_out/asset_out)
+//   - plain deposit → no swap event; the credit is a ledger leg of this tx
+
+/** True for the EVM bridge's `map`. `bridgeContractId` empty disables it. */
+export function isBridgeMapOp(
+	action: string | undefined,
+	contractId: string | undefined,
+	bridgeContractId: string
+): boolean {
+	return action === 'map' && !!bridgeContractId && contractId === bridgeContractId;
+}
+
+/** The ledger shape this module reads; `to` is the credited account. */
+export type LedgerLeg = { amount: number; asset: string; to: string } | null | undefined;
+
+/**
+ * What this transaction credited `account`, from its ledger legs.
+ *
+ * Used for a bridge deposit that did not swap, and as the fallback for one that
+ * did when the swap event has not been indexed — a credited amount with no
+ * "from" side still beats showing an unrelated intent limit.
+ *
+ * Takes the LARGEST credit rather than the sum: one map settles one deposit,
+ * and summing would overstate it if a transaction ever credits the account
+ * twice. Debits and credits to anyone else are ignored.
+ */
+export function bridgeCreditFor(
+	ledger: readonly LedgerLeg[] | null | undefined,
+	account: string | undefined
+): { amount: number; asset: string } | null {
+	if (!ledger || !account) return null;
+	let best: { amount: number; asset: string } | null = null;
+	for (const leg of ledger) {
+		if (!leg || leg.to !== account || leg.amount <= 0) continue;
+		if (!best || leg.amount > best.amount) best = { amount: leg.amount, asset: leg.asset };
+	}
+	return best;
+}

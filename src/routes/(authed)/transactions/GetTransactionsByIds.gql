@@ -1,0 +1,31 @@
+query GetTransactionsByIds($ids: [String!]) {
+	# Hydrates the transactions GetLedgerTxs found by their ledger entry, in the
+	# exact shape GetTransactions returns, so the table renders them with no
+	# special case. Deliberately NOT @paginate: the id list is already the page.
+	findTransaction(filterOptions: { byIds: $ids }) {
+		anchr_height
+		anchr_ts
+		first_seen
+		id
+		ledger {
+			amount
+			asset
+			from
+			memo
+			to
+			type
+		}
+		required_auths
+		ops {
+			data
+			index
+			type
+		}
+		output {
+			id
+			index
+		}
+		status
+		type
+	}
+}

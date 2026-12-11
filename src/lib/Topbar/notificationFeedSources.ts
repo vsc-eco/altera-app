@@ -40,6 +40,7 @@
 import { GQL_PROXY_VSC, currentGqlUrl, gqlUpstreamHeaders } from '../../client';
 import { CONTRACT_REGISTRY } from '$lib/witness/contractUpdates/mockData';
 import { tsToUnixSec } from '$lib/witness/contractUpdates/types';
+import { ledgerRecordTxIds, type LedgerRecordRef } from '$lib/ledgerRecords';
 
 const LOG_TAG = '[notification-feed]';
 
@@ -57,6 +58,10 @@ const GOVERNANCE_LIMIT = 20;
 /** The bell is a recent-activity view, not a ledger — the transactions page
  *  remains the place to page through history. */
 const TX_LIMIT = 10;
+/** Ledger records scanned per poll. Higher than TX_LIMIT because one
+ *  transaction can own several of this account's legs (a swap debits one asset
+ *  and credits another), and these are ids only — the cheapest field there is. */
+const LEDGER_LIMIT = 40;
 
 type RawContract = {
 	id: string;
@@ -184,11 +189,19 @@ function buildQuery(req: FeedRequest): string {
       }`
 		: '';
 	const txs = req.did
-		? // txsLedger (byLedgerToFrom) omitted: mainnet nodes don't define that
-			// TransactionFilter field yet, and including it fails the whole query
-			// (GRAPHQL_VALIDATION_FAILED). The txsLedger consumer already tolerates
-			// its absence (?? []). Re-add once mainnet nodes ship byLedgerToFrom.
+		? // byAccount matches the SIGNER. `byLedgerToFrom` would also match a
+			// transaction that merely settled on this account's ledger, but mainnet
+			// nodes don't define that TransactionFilter field and including it fails
+			// the whole query (GRAPHQL_VALIDATION_FAILED). The `ledger` field below
+			// covers that case instead, through a filter mainnet DOES serve.
 			`txs: findTransaction(filterOptions: { byAccount: ${JSON.stringify(req.did)}, limit: ${TX_LIMIT} }) { ${TX_FIELDS} }`
+		: '';
+	// Only the ids: these records name transactions this account did not sign
+	// (a bridge swap the operator settled, a contract paying out), which are
+	// then hydrated in one follow-up request — and only when there is something
+	// `txs` did not already return, so a quiet poll still costs one round trip.
+	const ledger = req.did
+		? `ledger: findLedgerTXs(filterOptions: { byToFrom: ${JSON.stringify(req.did)}, limit: ${LEDGER_LIMIT} }) { id tx_id }`
 		: '';
 	return `query NotificationFeed {
     head: localNodeInfo { last_processed_block }
@@ -196,6 +209,14 @@ function buildQuery(req: FeedRequest): string {
     history: findContract(filterOptions: { historical: true, limit: ${HISTORY_LIMIT} }) { ${CONTRACT_FIELDS} }
     ${governance}
     ${txs}
+    ${ledger}
+  }`;
+}
+
+/** The follow-up request: the transactions those ledger records belong to. */
+function buildLedgerTxQuery(ids: readonly string[]): string {
+	return `query NotificationFeedLedgerTxs {
+    txsLedger: findTransaction(filterOptions: { byIds: ${JSON.stringify(ids)} }) { ${TX_FIELDS} }
   }`;
 }
 
@@ -392,6 +413,39 @@ function mergeById(rows: (RawTx | null)[]): RawTx[] {
 	return out;
 }
 
+/**
+ * Hydrate the transactions behind this account's ledger records, skipping the
+ * ones `byAccount` already returned. Returns [] when there is nothing new (the
+ * common case), so a quiet poll makes no extra request. A failure here is
+ * swallowed: the feed is better off with the signer rows than with none.
+ */
+async function fetchLedgerFeedTxs(
+	records: readonly LedgerRecordRef[],
+	known: ReadonlySet<string>
+): Promise<RawTx[]> {
+	const ids = ledgerRecordTxIds(records, TX_LIMIT, known);
+	if (ids.length === 0) return [];
+	try {
+		const res = await fetch(GQL_PROXY_VSC, {
+			method: 'POST',
+			headers: gqlUpstreamHeaders(currentGqlUrl),
+			body: JSON.stringify({ query: buildLedgerTxQuery(ids) })
+		});
+		const json = (await res.json().catch(() => null)) as null | {
+			data?: { txsLedger?: RawTx[] | null };
+			errors?: { message: string }[];
+		};
+		if (json?.errors?.length) {
+			console.warn(`${LOG_TAG} ledger tx GraphQL error:`, json.errors[0].message);
+			return [];
+		}
+		return json?.data?.txsLedger ?? [];
+	} catch (e) {
+		console.warn(`${LOG_TAG} ledger tx fetch threw:`, e);
+		return [];
+	}
+}
+
 /** Fetch one snapshot of the feed's on-chain sources. */
 export async function fetchFeed(
 	req: FeedRequest,
@@ -412,7 +466,7 @@ export async function fetchFeed(
 				history?: RawContract[] | null;
 				governance?: RawProposal[] | null;
 				txs?: RawTx[] | null;
-				txsLedger?: RawTx[] | null;
+				ledger?: LedgerRecordRef[] | null;
 			};
 			errors?: { message: string }[];
 		};
@@ -431,15 +485,17 @@ export async function fetchFeed(
 			return EMPTY;
 		}
 		const head = json.data?.head?.last_processed_block ?? 0;
+		const txs = json.data?.txs ?? [];
+		const txsLedger = req.did
+			? await fetchLedgerFeedTxs(json.data?.ledger ?? [], new Set(txs.map((tx) => tx.id)))
+			: [];
 		return {
 			updates: classifyUpdates(json.data?.pending ?? [], json.data?.history ?? [], head),
 			proposals: req.includeGovernance
 				? classifyProposals(json.data?.governance ?? [], head, nowSec)
 				: [],
 			transactions: req.did
-				? mergeById([...(json.data?.txs ?? []), ...(json.data?.txsLedger ?? [])]).map((tx) =>
-						classifyTransaction(tx, req.did!)
-					)
+				? mergeById([...txs, ...txsLedger]).map((tx) => classifyTransaction(tx, req.did!))
 				: [],
 			ok: true
 		};

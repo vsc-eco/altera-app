@@ -327,7 +327,10 @@
 	<ul>
 		<li><strong>Hive Mainnet</strong> &mdash; instant once your block confirms</li>
 		<li><strong>Lightning</strong> &mdash; about a minute</li>
-		<li><strong>Bitcoin Mainnet</strong> &mdash; about 10 minutes (1 confirmation)</li>
+		<li>
+			<strong>Bitcoin Mainnet</strong> &mdash; about an hour (6 Bitcoin blocks), up to two when blocks
+			are slow
+		</li>
 		<li><strong>Coinbase</strong> &mdash; around 15 minutes after the card charge</li>
 	</ul>
 	<p>Each option shows its ETA in step 2.</p>
@@ -353,7 +356,10 @@
 		<a href="/transactions">Transactions</a> page before confirming. If you don&rsquo;t see one:
 	</p>
 	<ol>
-		<li>For Bitcoin Mainnet, allow at least 1 on-chain confirmation (~10 min).</li>
+		<li>
+			For Bitcoin Mainnet, allow about 6 Bitcoin blocks: about an hour, up to two when blocks are
+			slow.
+		</li>
 		<li>For Lightning, check that the invoice was actually paid (not just generated).</li>
 		<li>Refresh the Transactions page &mdash; there&rsquo;s no live polling yet.</li>
 		<li>Still missing? Share the source tx id with support.</li>

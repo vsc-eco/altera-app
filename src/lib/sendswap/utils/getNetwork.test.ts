@@ -10,7 +10,12 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { getIntermediaryNetwork, settlementLabel } from './getNetwork';
+import {
+	getIntermediaryNetwork,
+	settlementLabel,
+	swapSettlementLabel,
+	BTC_DEPOSIT_TIME_SENTENCE
+} from './getNetwork';
 import { Coin, Network, type CoinOnNetwork } from './sendOptions';
 
 const on = (coin: Coin, network: Network): CoinOnNetwork => ({ coin, network });
@@ -155,5 +160,33 @@ describe('settlementLabel — user-visible ETA', () => {
 
 	it('skips undefined entries (e.g. unset rail)', () => {
 		expect(settlementLabel([Network.lightning, undefined, Network.magi])).toBe('About a minute');
+	});
+});
+
+describe('FX-11: a swap paid from Bitcoin waits for its deposit (about 6 blocks)', () => {
+	it('BTC on Bitcoin -> HIVE on Hive reads about an hour, not 10 minutes', () => {
+		expect(
+			swapSettlementLabel({
+				rail: Network.lightning,
+				from: Network.btcMainnet,
+				to: Network.hiveMainnet,
+				btcInvolved: true
+			})
+		).toBe('About an hour');
+	});
+	it('a BTC payout keeps the slowest-network label', () => {
+		expect(
+			swapSettlementLabel({ from: Network.magi, to: Network.btcMainnet, btcInvolved: true })
+		).toBe(settlementLabel([Network.btcMainnet]));
+	});
+	it('a swap with no Bitcoin in it is unchanged', () => {
+		expect(swapSettlementLabel({ rail: Network.magi, from: Network.magi, to: Network.magi })).toBe(
+			settlementLabel([Network.magi])
+		);
+	});
+	it('the deposit sentence names 6 blocks and an hour', () => {
+		expect(BTC_DEPOSIT_TIME_SENTENCE).toContain('6 Bitcoin blocks');
+		expect(BTC_DEPOSIT_TIME_SENTENCE).toContain('about an hour');
+		expect(BTC_DEPOSIT_TIME_SENTENCE).not.toMatch(/1 confirmation|10 minutes/);
 	});
 });

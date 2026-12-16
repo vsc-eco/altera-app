@@ -3,7 +3,7 @@
 	import { CoinAmount, formatUsd } from '$lib/currency/CoinAmount';
 	import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 	import moment from 'moment';
-	import { requireTxState } from '$lib/sendswap/utils/txState.svelte';
+	import { requireTxState, SwapTxState } from '$lib/sendswap/utils/txState.svelte';
 	import { goto } from '$app/navigation';
 	import PieTimer from '$lib/components/PieTimer.svelte';
 	import PillButton from '$lib/PillButton.svelte';
@@ -97,11 +97,16 @@
 	// Same single rule as the transaction and the Review screen. This used to
 	// be a fourth copy of the old one (output must leave Magi, never HIVE/HBD,
 	// over a USD threshold), so a receipt could disagree with what was charged.
-	const alteraFeeApplies = $derived(swapPaysAlteraFee());
+	const alteraFeeApplies = $derived(swapPaysAlteraFee(txState.from?.network.value));
 	const alteraFeeAmount = $derived.by(() => {
 		if (!alteraFeeApplies) return undefined;
-		const out = new CoinAmount(txState.toAmount, toCoin);
-		const feeSmallest = Math.floor((out.amount * ALTERA_FEE_BPS) / 10000);
+		// 25 bps of the swap's output BEFORE the fee (dex main.go:385), as
+		// Review shows it: `toAmount` is already after it, and 0.25% of that
+		// read a unit low.
+		const raw = txState instanceof SwapTxState ? txState.expectedOutput : undefined;
+		const outSmallest =
+			raw && /^\d+$/.test(raw) ? Number(raw) : new CoinAmount(txState.toAmount, toCoin).amount;
+		const feeSmallest = Math.floor((outSmallest * ALTERA_FEE_BPS) / 10000);
 		if (feeSmallest <= 0) return undefined;
 		return new CoinAmount(feeSmallest, toCoin, true);
 	});

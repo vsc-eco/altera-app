@@ -94,10 +94,16 @@ describe('FX-1: an Ethereum payout shows what arrives', () => {
 		render(Harness, { txState: usdcPayout(484_051), next: vi.fn(), goHome: vi.fn() });
 		await screen.findByText(/Bridge fees/);
 		const body = dialogText();
-		// 3.507871 - 0.15 - 0.484051 = 2.87382, what arrived on 12-16.
-		expect(body).toMatch(/about 2\.87382/);
-		// 3.472793 - 0.15 - 0.484051 = 2.838742.
-		expect(body).toMatch(/2\.838742/);
+		// With the Altera fee on (a Magi-paid swap, a router call): 3.507871
+		// less 25 bps (0.008769) = 3.499102, less 0.15 proving and 0.484051 gas
+		// = 2.865051. Without the fee it was 2.87382, what arrived on 12-16.
+		expect(body).toMatch(/about 2\.865051/);
+		// 3.472793 - floor(0.008681.98) = 3.464112 (the contract floors the
+		// fee), - 0.634051 = 2.830061.
+		expect(body).toMatch(/2\.830061/);
+		expect(body).toMatch(/Altera Fee \(0\.25%\)\s*0\.008769 USDC/);
+		// Said once, with its amount: the percentage-only row repeated it.
+		expect(body).not.toMatch(/Exchange Fee \(Altera\)/);
 		// The fee row: 0.15 + 0.484051.
 		expect(body).toMatch(/0\.634051/);
 		// The swap output is no longer what the To row promises.
@@ -108,7 +114,8 @@ describe('FX-1: an Ethereum payout shows what arrives', () => {
 		render(Harness, { txState: usdcPayout(undefined), next: vi.fn(), goHome: vi.fn() });
 		await screen.findByText(/Bridge fees/);
 		const body = dialogText();
-		expect(body).toMatch(/3\.357871[0-9]* USDC less Ethereum gas/);
+		// 3.499102 (after the Altera fee) - 0.15 proving.
+		expect(body).toMatch(/3\.349102[0-9]* USDC less Ethereum gas/);
 		expect(body).toMatch(/\+ gas/);
 	});
 
@@ -118,7 +125,8 @@ describe('FX-1: an Ethereum payout shows what arrives', () => {
 		render(Harness, { txState: s, next: vi.fn(), goHome: vi.fn() });
 		await screen.findByText(/Min amount received/);
 		expect(dialogText()).not.toMatch(/Bridge fees/);
-		expect(dialogText()).toMatch(/3\.507871/);
+		// The quote less the Altera fee: kept on Magi pays it too.
+		expect(dialogText()).toMatch(/3\.499102/);
 	});
 });
 

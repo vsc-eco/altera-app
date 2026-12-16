@@ -24,6 +24,7 @@
 	import { TriangleAlert } from '@lucide/svelte';
 	import { Hint, Spinner, StatRow } from '$lib/ui';
 	import { impactLevel } from '$lib/calc';
+	import { ALTERA_FEE_ACTIVE } from '$lib/magiTransactions/hive/vscOperations/swap';
 	import { valueLossLevel, valueLossMessage } from '$lib/sendswap/utils/swapValue';
 	import SlippageControl from './SlippageControl.svelte';
 
@@ -214,8 +215,10 @@
 					tone={exchangeFeePct === 0 ? 'good' : 'warn'}
 					value={exchangeFeePct === 0 ? 'Free' : `${exchangeFeePct}%`}
 					hint={exchangeFeePct === 0
-						? "Altera's own fee for running the swap. It is currently switched off, so every pair is free."
-						: `Altera's own fee for running the swap: ${exchangeFeePct}% of the input, on every pair.`}
+						? ALTERA_FEE_ACTIVE
+							? "Altera's own fee is not charged on a swap paid straight from Bitcoin or Ethereum: the bridge starts that swap, not Altera."
+							: "Altera's own fee for running the swap. It is currently switched off, so every pair is free."
+						: `Altera's own fee for running the swap: ${exchangeFeePct}% of what you receive, taken once by the pool. Already taken out of the expected output above.`}
 				/>
 			{/if}
 

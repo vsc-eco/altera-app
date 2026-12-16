@@ -354,7 +354,11 @@ describe('FX-1: the card says what arrives on Ethereum', () => {
 			(e) => e.children.length > 0 && /^Arrives on Ethereum/.test((e.textContent ?? '').trim())
 		);
 		const shown = Number(((row?.textContent ?? '').match(/about ([0-9.]+)/) ?? [])[1]);
-		const want = (Number(st.expectedOutput) - 150_000 - 484_051) / 1e6;
+		// The router pays out what the pool sent it, which is after the Altera
+		// fee (25 bps of the output, a Magi-paid swap is a router call).
+		const e = BigInt(st.expectedOutput!);
+		const afterFee = Number(e - (e * 25n) / 10000n);
+		const want = (afterFee - 150_000 - 484_051) / 1e6;
 		expect(Math.abs(shown - want)).toBeLessThan(2e-6);
 		// And right under the big "You receive" number, not only in the rows.
 		const line = document.querySelector('.section-arrives')?.textContent ?? '';
@@ -436,7 +440,7 @@ describe('FX-6: a flip with Advanced off never settles the payout on Magi', () =
 });
 
 describe('FX-1: the big "You receive" number is the expected output', () => {
-	it('100 HIVE -> HBD on Hive: no Altera fee taken off while the fee is switched off', async () => {
+	it('100 HIVE -> HBD on Hive: the big number is the quote less the Altera fee, as the row', async () => {
 		const { st } = mount(
 			{ coin: Coin.hive, network: Network.hiveMainnet },
 			{ coin: Coin.hbd, network: Network.hiveMainnet }
@@ -446,7 +450,131 @@ describe('FX-1: the big "You receive" number is the expected output', () => {
 		st.fromAmount = '100';
 		await until(() => !!st.minAmountOut);
 		await new Promise((r) => setTimeout(r, 300));
-		// HBD has 3 decimals: the big number and the row are the same figure.
-		expect(Math.round(Number(st.toAmount) * 1000)).toBe(Number(st.expectedOutput));
+		// HBD has 3 decimals. Paid from Hive = a router call: the fee is charged.
+		const e = BigInt(st.expectedOutput!);
+		const afterFee = e - (e * 25n) / 10000n;
+		expect(BigInt(Math.round(Number(st.toAmount) * 1000))).toBe(afterFee);
+		await waitFor(() => expect(body()).toMatch(/Exchange fee[^%]*0\.25%/i));
+	});
+
+	/**
+	 * Paid on Bitcoin, the swap is started by the BTC bridge, whose router
+	 * instruction carries no beneficiary/ref_bps: no Altera fee is charged, so
+	 * none may be taken off the figures or shown.
+	 */
+	it('BTC paid on Bitcoin -> HIVE on Hive: no Altera fee, the bridge starts it', async () => {
+		const { st } = mount(
+			{ coin: Coin.btc, network: Network.btcMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet }
+		);
+		await until(() => h.calls.length > 1);
+		await new Promise((r) => setTimeout(r, 300));
+		st.fromAmount = '0.001';
+		await until(() => !!st.minAmountOut);
+		await new Promise((r) => setTimeout(r, 300));
+		expect(BigInt(Math.round(Number(st.toAmount) * 1000))).toBe(BigInt(st.expectedOutput!));
+		expect(body()).not.toMatch(/Exchange fee[^%]*0\.25%/i);
+	});
+});
+
+/**
+ * Owner 12-16: "basic non advanced swap literally is missing an address
+ * field". With Advanced off a payout the login cannot receive read "To not
+ * set yet" and the only way to type an address was Advanced, which also
+ * brings in Magi. The field is now on the card.
+ */
+describe('the simple card has an address field', () => {
+	const field = () => screen.queryByRole('textbox', { name: 'Recipient address' });
+
+	it('Hive login, HIVE on Hive -> BTC on Bitcoin: the field is on the card, Advanced stays off', async () => {
+		const { st } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.btc, network: Network.btcMainnet }
+		);
+		await new Promise((r) => setTimeout(r, 300));
+		expect(advancedBox().checked).toBe(false);
+		const box = await screen.findByRole('textbox', { name: 'Recipient address' });
+		expect(box.getAttribute('placeholder')).toMatch(/Bitcoin/i);
+		// The wallet cannot be paid on Bitcoin: no way back to it is offered.
+		expect(screen.queryByRole('button', { name: 'Send to my wallet' })).toBeNull();
+
+		await fireEvent.input(box, { target: { value: 'not-an-address' } });
+		await waitFor(() =>
+			expect(document.querySelector('.recipient-field .dest-error')).not.toBeNull()
+		);
+
+		await fireEvent.input(box, { target: { value: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq' } });
+		await waitFor(() => expect(body()).toMatch(/To bc1qar0s/));
+		expect(document.querySelector('.recipient-field .dest-error')).toBeNull();
+		expect(advancedBox().checked).toBe(false);
+		expect(st.to?.network.value).toBe(Network.btcMainnet.value);
+	});
+
+	it('Hive login, HIVE -> HBD on Hive: own wallet by default, the field on request, and back', async () => {
+		mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet }
+		);
+		await new Promise((r) => setTimeout(r, 300));
+		expect(field()).toBeNull();
+		expect(body()).toMatch(/To alice \(you\)/);
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Send to another address' }));
+		expect(await screen.findByRole('textbox', { name: 'Recipient address' })).toBeTruthy();
+		expect(advancedBox().checked).toBe(false);
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Send to my wallet' }));
+		await waitFor(() => expect(field()).toBeNull());
+		expect(body()).toMatch(/To alice \(you\)/);
+	});
+});
+
+describe('an Ethereum payout address must pass its checksum', () => {
+	// The same address with its last digit's case flipped: the 20 bytes match,
+	// but a checksum that fails is how a wrong digit shows, so it is refused.
+	const good = '0xF434fb109Fb6467e4FC37345c48A8b23F11d329B';
+	const bad = '0xF434fb109Fb6467e4FC37345c48A8b23F11d329b';
+
+	it('Hive login, HBD on Hive -> USDC on Ethereum: a mixed-case address with a bad checksum is refused', async () => {
+		evmProofFee.set({ eth: 50_000_000_000_000, usdc: 150_000 });
+		evmMinWithdrawal.set({ eth: 10_000_000_000_000_000, usdc: 3_000_000 });
+		mount(
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
+			{ coin: Coin.usdc, network: Network.ethMainnet }
+		);
+		await new Promise((r) => setTimeout(r, 300));
+		const box = await screen.findByRole('textbox', { name: 'Recipient address' });
+		const error = () => document.querySelector('.recipient-field .dest-error')?.textContent ?? '';
+
+		await fireEvent.input(box, { target: { value: bad } });
+		await waitFor(() => expect(error()).toMatch(/checksum does not match/));
+
+		await fireEvent.input(box, { target: { value: good } });
+		await waitFor(() => expect(error()).toBe(''));
+
+		// No checksum at all (all lower case) is not a failed one.
+		await fireEvent.input(box, { target: { value: good.toLowerCase() } });
+		await waitFor(() => expect(error()).toBe(''));
+	});
+});
+
+describe('the simple card says why a payout under the bridge minimum cannot go', () => {
+	it('Hive login, 1 HBD on Hive -> USDC on Ethereum, Advanced off: the minimum withdrawal is stated', async () => {
+		evmProofFee.set({ eth: 50_000_000_000_000, usdc: 150_000 });
+		evmMinWithdrawal.set({ eth: 10_000_000_000_000_000, usdc: 3_000_000 });
+		const { st } = mount(
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
+			{ coin: Coin.usdc, network: Network.ethMainnet }
+		);
+		await until(() => h.calls.length > 0);
+		await new Promise((r) => setTimeout(r, 300));
+		expect(advancedBox().checked).toBe(false);
+		st.fromAmount = '1';
+		await until(() => !!st.minAmountOut);
+		await waitFor(() =>
+			expect(body()).toMatch(
+				/A payout on Ethereum needs at least 3 USDC after the bridge's proving fee/
+			)
+		);
 	});
 });

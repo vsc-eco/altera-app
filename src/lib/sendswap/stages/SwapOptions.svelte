@@ -123,7 +123,7 @@
 		waiting?: boolean;
 		abort?: () => void;
 		/** Replaces the machine's own nav button while the only thing missing
-		 *  sits inside Advanced — see `advancedInputNeeded`. */
+		 *  is the recipient — see `advancedInputNeeded`. */
 		customButtons?: ComponentProps<typeof NavButtons>['buttons'] | undefined;
 	} = $props();
 
@@ -468,7 +468,9 @@
 			// off (3.231526 over 3.239626 USDC).
 			const outputAmt = new CoinAmount(
 				Number(
-					swapPaysAlteraFee() ? applyAlteraFeeBig(result.expectedOutput) : result.expectedOutput
+					swapPaysAlteraFee(txState.from?.network.value)
+						? applyAlteraFeeBig(result.expectedOutput)
+						: result.expectedOutput
 				),
 				toCoin.coin,
 				true
@@ -516,13 +518,13 @@
 	// readers of `swapResult` here are all `.by` too.
 	const shownExpectedOutput = $derived.by(() => {
 		if (!swapResult) return 0n;
-		return swapPaysAlteraFee()
+		return swapPaysAlteraFee(txState.from?.network.value)
 			? applyAlteraFeeBig(swapResult.expectedOutput)
 			: swapResult.expectedOutput;
 	});
 	const shownMinAmountOut = $derived.by(() => {
 		if (!swapResult) return 0n;
-		return swapPaysAlteraFee()
+		return swapPaysAlteraFee(txState.from?.network.value)
 			? applyAlteraFeeBig(swapResult.minAmountOut)
 			: swapResult.minAmountOut;
 	});
@@ -576,7 +578,7 @@
 		if (txState.valueLossPct !== v) txState.valueLossPct = v;
 	});
 
-	let exchangeFeePct = $derived(alteraFeePct());
+	let exchangeFeePct = $derived(alteraFeePct(txState.from?.network.value));
 
 	/**
 	 * Total swap fee across all hops in USD: the protocol tier AND the slip
@@ -663,10 +665,10 @@
 	 * still come back at their defaults, so a stored preference can only ever
 	 * show you more, never apply a setting you can't see.
 	 *
-	 * Three things open the panel: the reader (this switch, or "Change" on the
-	 * recipient bar), pressing Review while the only thing missing is a field
-	 * inside it (`advancedInputNeeded`), and a pair already on Magi (below).
-	 * The last two open it without remembering. Selecting a mainnet asset, a
+	 * Two things open the panel: the reader (this switch) and a pair already on
+	 * Magi (below), which opens it without remembering. The recipient field is
+	 * NOT in here any more: it sits on the card itself whenever the swap needs
+	 * an address, Advanced or not. Selecting a mainnet asset, a
 	 * chain or a login does not: that put expert controls in front of every
 	 * visitor who never asked for them.
 	 *
@@ -992,6 +994,25 @@
 				testnet: isVscTestnet()
 			});
 			return r.ok ? null : r.reason;
+		}
+		// An Ethereum payout had only the shape test (`destCheck`): a pasted
+		// mixed-case address with one wrong digit passed, while the field said
+		// "a mixed-case address must match its checksum", and the bridge would
+		// pay that address, which nobody owns. The checksum rule QuickSwap
+		// already applies (isEthAddress) gates it here too.
+		if (to.network.value === Network.ethMainnet.value) {
+			const r = checkReceiverFormat({
+				address: addr,
+				toCoin: to.coin.value,
+				isEvmPayout: true,
+				ethNetworkLabel: ETH_NETWORK,
+				testnet: isVscTestnet()
+			});
+			if (r.ok) return null;
+			// The right shape with a failed checksum: say so, not "starts with 0x".
+			return /^0x[0-9a-fA-F]{40}$/.test(addr)
+				? 'Not a valid Ethereum address: its checksum does not match, so a character is wrong. Paste it again.'
+				: r.reason;
 		}
 		return null;
 	});
@@ -1701,10 +1722,8 @@
 		if (sameCoinError || insufficientBalance || exceedsPoolDepth || hiveSourceNeedsConnect)
 			return undefined;
 		if (destChoice === 'address' && !destAddress.trim()) {
-			// Nothing to say while the field is hidden: the button is live there
-			// and opening it is what the press does, so this would be a demand
-			// next to a button that does not mention it.
-			if (advancedInputNeeded) return undefined;
+			// The field is on the card in both layouts, so this is said next to
+			// it rather than left to the press of Review.
 			// Named for the chain it will settle on, not "an address": the
 			// mainnet-to-mainnet default sends most new visitors straight here,
 			// and what Hive wants is a username.
@@ -1747,12 +1766,34 @@
 
 	let destAddressInput = $state<HTMLTextAreaElement | undefined>();
 
-	/** Open Advanced because the swap needs something in it, and put the cursor
-	 *  in the field that is missing. Not remembered: the app opened this, the
-	 *  reader did not, so it must not be on for them next time. */
+	/** Put the cursor in the recipient field the swap is waiting for. It is on
+	 *  the card in the simple layout too, so this no longer opens Advanced: a
+	 *  basic swap to an address is not an expert one. */
 	function revealAdvancedInput() {
-		setAdvanced(true, { remember: false });
-		// After the panel renders, not in the same frame as the flag.
+		requestAnimationFrame(() => destAddressInput?.focus());
+	}
+
+	/**
+	 * Can the login itself be paid where this output settles on mainnet? Picks
+	 * which of the simple layout's two recipient links is offered: "Send to
+	 * another address" from the wallet, and back to the wallet only where it
+	 * can be paid (otherwise the payout would fall back to Magi, which the
+	 * simple layout does not show).
+	 */
+	const ownWalletPayable = $derived(
+		auth.status === 'authenticated' &&
+			!!txState.to &&
+			canUseMainnetSelf(
+				mainnetSwapDest(txState.to.coin.value).value,
+				auth.value?.did,
+				auth.value?.provider
+			)
+	);
+
+	/** The simple layout's "Send to another address": the field opens on the
+	 *  card, Advanced stays as it is. */
+	function sendToAddress() {
+		setDestChoice('address');
 		requestAnimationFrame(() => destAddressInput?.focus());
 	}
 
@@ -2590,11 +2631,45 @@
 				<span class="tag-sep">&middot;</span>
 				<span class="recipient-where sm-caption">{recipientSummary.where}</span>
 				{#if !advanced}
-					<button type="button" class="recipient-change" onclick={() => setAdvanced(true)}>
-						Change
-					</button>
+					{#if destChoice === 'wallet'}
+						<button type="button" class="recipient-change" onclick={sendToAddress}>
+							Send to another address
+						</button>
+					{:else if ownWalletPayable}
+						<button type="button" class="recipient-change" onclick={() => setDestChoice('wallet')}>
+							Send to my wallet
+						</button>
+					{/if}
 				{/if}
 			</div>
+
+			<!-- The address, on the card. The simple layout had no field at all: a
+			     payout the login cannot receive read "To not set yet" and the only
+			     way in was Advanced, which also brings in Magi. -->
+			{#if !advanced && destChoice === 'address'}
+				<div class="recipient-field">
+					<textarea
+						bind:this={destAddressInput}
+						bind:value={destAddress}
+						aria-label="Recipient address"
+						placeholder="Paste {recipientHint(recipientTarget)}... *"
+						rows="2"
+						spellcheck="false"
+						autocapitalize="off"
+						aria-invalid={!!destError}
+						class:empty-required={!destAddress?.trim()}
+						class:invalid={!!destError}
+					></textarea>
+					{#if destError}
+						<p class="dest-error sm-caption">{destError}</p>
+					{:else if evmPayout && destAddress.trim() && !destValid}
+						<p class="dest-error sm-caption">
+							Not a valid Ethereum address: 0x and 40 hex characters (a mixed-case address must
+							match its checksum).
+						</p>
+					{/if}
+				</div>
+			{/if}
 
 			<!-- Route Info -->
 			{#if txState.from && txState.to}
@@ -2780,16 +2855,8 @@
 								match its checksum).
 							</p>
 						{/if}
-						{#if destChoice === 'address' && evmPayout.belowMin}
-							<p class="dest-error sm-caption">
-								{#if evmPayout.min == null}
-									Loading the bridge's minimum withdrawal&hellip;
-								{:else}
-									A payout on Ethereum needs at least {shortUnits(evmPayout.min, dec)}
-									{unit} after the bridge's proving fee (its minimum withdrawal): swap a larger amount.
-								{/if}
-							</p>
-						{/if}
+						<!-- Under the minimum withdrawal: said on the receive field
+						     (toErrors), where it shows with Advanced off too. -->
 					{:else}
 						<p class="dest-hint sm-caption">
 							{coinDisplayLabel(toCoin)} arrives on {destNetwork.value === Network.magi.value
@@ -2926,6 +2993,22 @@
 			>Too small to send on Bitcoin: after the miner fee (at least {btcPayoutFee.minSats} sats) it is
 			under the {BTC_DUST_SATS}-sat dust line. Swap a larger amount.</span
 		>
+	{:else if evmPayout?.belowMin && evmPayout.minOut != null}
+		<!-- It used to be said only inside Advanced, and only for a typed
+		     address: the simple card (and a wallet paid to itself) greyed out
+		     Review with "Minimum 0.01 ETH" as the only clue. -->
+		<span class="section-error-inline">
+			{#if evmPayout.min == null}
+				Loading the bridge's minimum withdrawal&hellip;
+			{:else}
+				A payout on Ethereum needs at least {shortUnits(
+					evmPayout.min,
+					evmPayout.coin.decimalPlaces
+				)}
+				{coinDisplayLabel(evmPayout.coin)} after the bridge's proving fee (its minimum withdrawal): swap
+				a larger amount.
+			{/if}
+		</span>
 	{/if}
 {/snippet}
 
@@ -2964,6 +3047,28 @@
 		color: var(--dash-accent-purple);
 		cursor: pointer;
 		text-decoration: underline;
+	}
+
+	.recipient-field {
+		display: flex;
+		flex-direction: column;
+		gap: 0.375rem;
+		margin: 0.5rem 0 0;
+		textarea {
+			width: 100%;
+			box-sizing: border-box;
+			padding: 0.625rem;
+			border: 1px solid var(--dash-input-border);
+			border-radius: 12px;
+			background-color: var(--dash-swap-field-bg);
+			color: var(--dash-text-primary);
+			font: inherit;
+			font-size: var(--text-sm);
+			resize: vertical;
+		}
+		.dest-error {
+			margin: 0;
+		}
 	}
 
 	.review-blocker {

@@ -65,6 +65,7 @@
 	import {
 		ALTERA_FEE_BPS,
 		alteraFeePct,
+		applyAlteraFee,
 		swapPaysAlteraFee
 	} from '$lib/magiTransactions/hive/vscOperations/swap';
 	import {
@@ -619,7 +620,7 @@
 	// the fee is active. This screen used to carry its own copy — output must
 	// leave Magi, never HIVE/HBD, over a USD threshold — which disagreed with
 	// what was actually charged.
-	const exchangeFeePct = $derived(alteraFeePct());
+	const exchangeFeePct = $derived(alteraFeePct(txState.from?.network.value));
 	const isLightningWithdraw = $derived(
 		isLightningWithdrawFlow({
 			kind: txState.kind,
@@ -817,7 +818,9 @@
 				grossInUsd = amt;
 			});
 	});
-	const alteraFeeApplies = $derived(effectiveAlteraFeeBps > 0 && swapPaysAlteraFee());
+	const alteraFeeApplies = $derived(
+		effectiveAlteraFeeBps > 0 && swapPaysAlteraFee(txState.from?.network.value)
+	);
 	const alteraFeeAmount = $derived.by(() => {
 		if (!alteraFeeApplies) return undefined;
 		const out = convertedToAmount ?? new CoinAmount(effectiveToAmount, toCoin);
@@ -891,9 +894,9 @@
 	$effect(() => {
 		const minRaw = asSwap?.minAmountOut;
 		if (!minRaw || !txState.to) { minAmountInUsd = undefined; return; }
-		const minNet = alteraFeeApplies
-			? Math.floor((Number(minRaw) * (10000 - effectiveAlteraFeeBps)) / 10000)
-			: Number(minRaw);
+		// The contract's rounding (applyAlteraFee): the fee is floored, so this is
+		// the very minimum the transaction carries.
+		const minNet = alteraFeeApplies ? applyAlteraFee(Number(minRaw)) : Number(minRaw);
 		const a = evmArrival(minNet);
 		new CoinAmount(a ? (a.arrives ?? a.sent) : minNet, toCoin, true)
 			.convertTo(Coin.usd, Network.lightning)
@@ -1061,15 +1064,9 @@
 								{/if}
 							</td>
 						</tr>
-						{#if exchangeFeePct !== null}
-							<tr>
-								<td class="icon"><Dot size="32" /></td>
-								<td class="sm-caption label">Exchange Fee (Altera)</td>
-								<td class="content" class:fee-free={exchangeFeePct === 0} class:fee-cost={exchangeFeePct > 0}>
-									{exchangeFeePct === 0 ? 'Free' : `${exchangeFeePct}%`}
-								</td>
-							</tr>
-						{/if}
+						<!-- The Altera fee is one row, "Altera Fee (0.25%)" with its amount,
+						     below. A second "Exchange Fee (Altera) 0.25%" row said the same
+						     thing without the amount. -->
 						{#if txState.to}
 							{@const rawTo = convertedToAmount ?? new CoinAmount(effectiveToAmount, toCoin)}
 							{@const netToAmount = computeNetToAmountSmallest({
@@ -1176,10 +1173,7 @@
 											<div class="fee-loading"><WaveLoading size={16} /></div>
 										{:else if asSwap.minAmountOut && txState.to}
 											{@const minRaw = alteraFeeApplies
-												? Math.floor(
-														(Number(asSwap.minAmountOut) * (10000 - effectiveAlteraFeeBps)) /
-															10000
-													)
+												? applyAlteraFee(Number(asSwap.minAmountOut))
 												: Number(asSwap.minAmountOut)}
 											{#if btcFeeEstimate}
 												~{prettyRangeWithDisplayUnit(
@@ -1665,12 +1659,6 @@
 	}
 	.label {
 		grid-area: area-label;
-	}
-	.fee-free {
-		color: var(--dash-accent-green) !important;
-	}
-	.fee-cost {
-		color: #f59e0b !important;
 	}
 	.content {
 		line-height: 1.2;

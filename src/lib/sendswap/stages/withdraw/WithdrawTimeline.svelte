@@ -106,7 +106,9 @@
 			icon: '/hive/hive.svg',
 			eta: 'instant',
 			fee: 'no fee',
-			blurb: 'Send to any Hive account on the Hive blockchain.',
+			// A Hive login withdraws to its own account (HiveMainnetWithdraw has no
+			// recipient field for it); only a wallet login names one (FX-14).
+			blurb: 'Withdraw to a Hive account on the Hive blockchain.',
 			supports: [Coin.hive.value, Coin.hbd.value]
 		},
 		{
@@ -222,7 +224,7 @@
 		{#if !secondaryMenu}
 			<PageHeader
 				titleAs="h2"
-			spacing="page"
+				spacing="page"
 				title="Withdraw"
 				subtitle="Send funds from your Magi balance."
 				hint="Moves funds off Magi to Hive mainnet, Lightning or Bitcoin. How long it takes is up to the destination chain, not to Magi."

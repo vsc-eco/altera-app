@@ -22,6 +22,7 @@
 		type AssetOption,
 		isOfferableSwapSource,
 		mainnetSwapDest,
+		mainnetSwapSource,
 		resolveSourceNetwork
 	} from '$lib/sendswap/utils/sendOptions';
 	import AmountInput from '$lib/currency/AmountInput.svelte';
@@ -95,6 +96,12 @@
 		swapPaysAlteraFee
 	} from '$lib/magiTransactions/hive/vscOperations/swap';
 	import { ETH_NETWORK, ETH_PAYOUT_NOTE } from '$lib/sendswap/utils/ethNetworkCopy';
+	import { isNativeAsset } from '$lib/pools/assets';
+	import {
+		estimateBtcUnmapFee,
+		type BtcFeeEstimate
+	} from '$lib/magiTransactions/bitcoin/btcFeeEstimate';
+	import { valueLossPct } from '$lib/sendswap/utils/swapValue';
 	import {
 		ethPayoutGasLimit,
 		fetchEvmPayoutGas,
@@ -538,6 +545,32 @@
 		return amt * fromPriceUsdRaw;
 	});
 
+	/**
+	 * FX-12: how much less the swap delivers than it costs, at market prices
+	 * (swapValue.ts). The fee guard measures a trade against its own pool and
+	 * cannot see a pool that is off the market. What is compared is what
+	 * ARRIVES: on Ethereum that is after the bridge's fees, which belong in it
+	 * (the user gets that much less), and while the gas is not priced the
+	 * proving fee alone is taken off. A custom token is priced from its own
+	 * pool, so the comparison would only measure the pool against itself.
+	 */
+	const swapValueLossPct = $derived.by<number | null>(() => {
+		const from = txState.from?.coin;
+		const to = txState.to?.coin;
+		if (!from || !to || !swapResult) return null;
+		if (!isNativeAsset(from.value) || !isNativeAsset(to.value)) return null;
+		if (toPriceUsdRaw <= 0) return null;
+		const outRaw = payoutView
+			? (payoutView.arrives ?? payoutView.sent)
+			: Number(shownExpectedOutput);
+		const outUsd = (outRaw / 10 ** to.decimalPlaces) * toPriceUsdRaw;
+		return valueLossPct(inputAmountUsd, outUsd);
+	});
+	$effect(() => {
+		const v = swapValueLossPct ?? undefined;
+		if (txState.valueLossPct !== v) txState.valueLossPct = v;
+	});
+
 	let exchangeFeePct = $derived(alteraFeePct());
 
 	/**
@@ -625,12 +658,19 @@
 	 * still come back at their defaults, so a stored preference can only ever
 	 * show you more, never apply a setting you can't see.
 	 *
-	 * Nothing else turns it on. Two things open the panel: the reader (this
-	 * switch, or "Change" on the recipient bar) and pressing Review while the
-	 * only thing missing is a field inside it (`advancedInputNeeded`), which
-	 * opens it without remembering. Selecting an asset, a chain or a login does
-	 * not — that put expert controls in front of every visitor who never asked
-	 * for them.
+	 * Three things open the panel: the reader (this switch, or "Change" on the
+	 * recipient bar), pressing Review while the only thing missing is a field
+	 * inside it (`advancedInputNeeded`), and a pair already on Magi (below).
+	 * The last two open it without remembering. Selecting a mainnet asset, a
+	 * chain or a login does not: that put expert controls in front of every
+	 * visitor who never asked for them.
+	 *
+	 * It also holds Magi itself (FX-6: mainnet to mainnet by default, Magi
+	 * behind Advanced). Off, the pickers offer mainnet chains only on both
+	 * sides, so Magi balances, custom tokens and sHBD are reached through
+	 * Advanced. A selection that is ALREADY on Magi (a stored pair, a stored
+	 * Magi settlement, a source moved there for a login) turns it on
+	 * (`magiInPlay`) rather than being rewritten behind the user's back.
 	 */
 	function getStoredAdvanced(): boolean {
 		if (!browser) return false;
@@ -649,23 +689,16 @@
 	let destChoiceForcedByChain = $state(false);
 
 	/** True when the selected TO asset exists only on Magi — i.e. a custom
-	 *  token. There is no mainnet form of it to settle to, so the address
-	 *  destination is disabled for these. */
+	 *  token. There is no mainnet form of it to settle to, so it always settles
+	 *  on Magi; "Send to address" then pays another Magi account, named by a
+	 *  Hive account, an Ethereum address or a Bitcoin address (magiRecipient),
+	 *  which the router accepts as any recipient on Magi (dex-router-v2
+	 *  validateInstruction: sdk.VerifyAddress). It used to be disabled outright,
+	 *  so a custom token could only ever be swapped to oneself (FX-5). */
 	const toIsMagiOnly = $derived.by(() => {
 		const opt = findToOption(txState.to?.coin.value);
 		if (!opt) return false;
 		return !opt.networks.some((n) => n.value !== Network.magi.value);
-	});
-
-	// Switching the target to a Magi-only asset while "Send to address" is
-	// selected would strand the user on a now-disabled option, so fall back to
-	// the wallet destination. The forced-by-chain flag goes with it: there is no
-	// chain left that could have forced it, so nothing is owed an undo.
-	$effect(() => {
-		if (toIsMagiOnly && destChoice === 'address') {
-			destChoice = 'wallet';
-			destChoiceForcedByChain = false;
-		}
 	});
 
 	/** Leaving Advanced returns the controls it hides to their defaults, so
@@ -683,9 +716,42 @@
 		if (browser && remember) localStorage.setItem(ADVANCED_KEY, on ? '1' : '0');
 		if (on) return;
 		destChoice = 'wallet';
+		destChoiceForcedByChain = false;
 		destAddress = '';
-		destNetworkChoice = 'mainnet';
 		slippageBps = DEFAULT_SLIPPAGE_BPS;
+		leaveMagi();
+		// The opening default for this login, as the page load reaches it: a
+		// mainnet the login cannot be paid on needs an address, else the payout
+		// would resolve back to Magi with Advanced off (FX-6).
+		setDestNetworkChoice('mainnet');
+	}
+
+	/**
+	 * Turning Advanced off takes the pair off Magi (FX-6): the source moves to
+	 * its coin's mainnet, or to the card's opening pair when the coin has none
+	 * (a custom token, sHBD); a Magi-only output goes back to the opening HIVE
+	 * on Hive. Otherwise the switch would hide a selection still in force.
+	 */
+	function leaveMagi() {
+		const from = txState.from;
+		if (from && from.network.value === Network.magi.value) {
+			// A chain this login can pay from (`selectableNetworks`, with Magi now
+			// out): ETH on Ethereum is not one for a Bitcoin wallet, and moving it
+			// there would bounce it back to Magi and Advanced back on.
+			const opt = findFromOption(from.coin.value);
+			const net = opt ? selectableNetworks(opt)[0] : undefined;
+			if (net) {
+				txState.from = { coin: from.coin, network: net };
+			} else {
+				const btc = getFromOption(Coin.btc.value);
+				if (btc) txState.from = { coin: btc.coin, network: mainnetSwapSource(btc.coin.value) };
+			}
+		}
+		const to = txState.to;
+		if (to && mainnetSwapDest(to.coin.value).value === Network.magi.value) {
+			const hive = getToOption(Coin.hive.value);
+			if (hive) txState.to = { coin: hive.coin, network: mainnetSwapDest(hive.coin.value) };
+		}
 	}
 
 	let destAddress = $state('');
@@ -1078,6 +1144,100 @@
 	);
 
 	/**
+	 * What reaches Ethereum, for the card's own rows and for Review (FX-1).
+	 *
+	 * `payoutLine` above answers it for the minimum, and only inside Advanced.
+	 * The headline said the swap's output instead: on 12-16 a 6 HBD swap showed
+	 * 3.507871 USDC and 2.87382 arrived, the 0.15 proving fee and 0.484051 gas
+	 * having been stated nowhere a default-layout reader looks.
+	 */
+	const payoutView = $derived.by(() => {
+		if (!evmPayout || !swapResult) return null;
+		const expected = payoutArrival(Number(shownExpectedOutput), evmPayout.proofFee, payoutGas);
+		const least = payoutArrival(Number(shownMinAmountOut), evmPayout.proofFee, payoutGas);
+		return {
+			proofFee: evmPayout.proofFee,
+			gas: expected.gas,
+			/** null while the gas is not priced: then only `sent` is known. */
+			arrives: expected.arrives,
+			sent: expected.sent,
+			minArrives: least.arrives,
+			minSent: least.sent
+		};
+	});
+	/** The card's rows for `payoutView`, formatted (SwapFees `payout`). */
+	const payoutRows = $derived.by(() => {
+		const to = txState.to;
+		if (!payoutView || !to) return null;
+		const dec = to.coin.decimalPlaces;
+		const unit = coinDisplayLabel(to.coin);
+		const amt = (raw: number) => `${shortUnits(raw, dec)} ${unit}`;
+		const usd = (raw: number | null) =>
+			raw != null && toPriceUsdRaw > 0
+				? `\u2248 ${formatUsd((raw / 10 ** dec) * toPriceUsdRaw)}`
+				: null;
+		const v = payoutView;
+		return {
+			chain: 'Ethereum',
+			fees: v.gas != null ? `\u2212${amt(v.proofFee + v.gas)}` : `\u2212${amt(v.proofFee)} + gas`,
+			feesHint:
+				v.gas != null
+					? `The bridge's proving fee (${amt(v.proofFee)}) and the Ethereum gas at today's price (${amt(v.gas)}), both taken out of what it sends. The gas is the bridge's expected cost and is not refunded.`
+					: `The bridge's proving fee (${amt(v.proofFee)}) and the Ethereum gas, priced when the bridge sends. Both come out of what it sends.`,
+			arrives: v.arrives != null ? `about ${amt(v.arrives)}` : `${amt(v.sent)} less Ethereum gas`,
+			arrivesUsd: usd(v.arrives),
+			minArrives: v.minArrives != null ? amt(v.minArrives) : `${amt(v.minSent)} less Ethereum gas`,
+			minArrivesUsd: usd(v.minArrives)
+		};
+	});
+	/**
+	 * FX-4: a Bitcoin payout the bridge cannot send. The BTC mapping contract
+	 * takes the miner fee out of the amount and refuses what is left at or under
+	 * Bitcoin's dust line (utxo-mapping handlers.go planUnmap: "amount too small
+	 * to cover fees"), so such a swap is signed and then fails on chain; one paid
+	 * from another chain comes back only through a refund. The card's minimum
+	 * (547 sats) was compared BEFORE the fee: 10 HIVE quoted 570 sats, Review was
+	 * enabled and showed ~250-426 sats arriving.
+	 *
+	 * Refused only when even the cheapest build (one input, the estimate's
+	 * `minSats`) leaves dust: then it fails for certain. The contract's fee
+	 * rate is read as Review reads it (btcFeeEstimate.ts), every minute.
+	 */
+	const BTC_DUST_SATS = 546;
+	const isBtcPayout = $derived(
+		txState.to?.coin.value === Coin.btc.value &&
+			txState.to?.network.value === Network.btcMainnet.value
+	);
+	let btcPayoutFee = $state<BtcFeeEstimate | null>(null);
+	$effect(() => {
+		if (!isBtcPayout) {
+			btcPayoutFee = null;
+			return;
+		}
+		let live = true;
+		const load = () =>
+			estimateBtcUnmapFee().then((est) => {
+				if (live) btcPayoutFee = est;
+			});
+		load();
+		const timer = setInterval(load, 60_000);
+		return () => {
+			live = false;
+			clearInterval(timer);
+		};
+	});
+	const btcPayoutBelowDust = $derived.by(() => {
+		if (!isBtcPayout || !swapResult || !btcPayoutFee) return false;
+		return Number(shownMinAmountOut) - btcPayoutFee.minSats <= BTC_DUST_SATS;
+	});
+
+	// Review reads the same gas the card shows (it has no fetch of its own).
+	$effect(() => {
+		const g = evmPayout && payoutGas.status === 'priced' ? payoutGas.fee : undefined;
+		if (txState.evmPayoutGas !== g) txState.evmPayoutGas = g;
+	});
+
+	/**
 	 * True when the input amount exceeds 50% of the relevant pool's input-side
 	 * reserve. The contract hard-caps swaps at this threshold; any transaction
 	 * beyond it will be rejected on-chain, so we block submission here.
@@ -1112,6 +1272,7 @@
 				!hiveSourceNeedsConnect &&
 				!exceedsPoolDepth &&
 				!evmPayout?.belowMin &&
+				!btcPayoutBelowDust &&
 				!paySideBelowMin &&
 				!!swapResult
 		);
@@ -1570,7 +1731,7 @@
 		if (sameCoinError || insufficientBalance || exceedsPoolDepth || hiveSourceNeedsConnect) {
 			return undefined;
 		}
-		if (evmPayout?.belowMin) return undefined;
+		if (evmPayout?.belowMin || btcPayoutBelowDust) return undefined;
 		return destValid ? undefined : 'recipient';
 	});
 
@@ -1821,7 +1982,11 @@
 	 */
 	function selectableNetworks(opt: AssetOption): Network[] {
 		return opt.networks.filter(
-			(n) => isOfferableSwapSource(opt.coin.value, n.value) && isSourceOffered(n.value, auth)
+			(n) =>
+				isOfferableSwapSource(opt.coin.value, n.value) &&
+				isSourceOffered(n.value, auth) &&
+				// Magi only with Advanced on (FX-6).
+				(advanced || n.value !== Network.magi.value)
 		);
 	}
 
@@ -1868,8 +2033,35 @@
 	 */
 	function destNetworks(coinOpt: AssetOption): Network[] {
 		const mainnet = mainnetSwapDest(coinOpt.coin.value);
+		// Without Advanced only the mainnet (FX-6); a Magi-only asset has none.
+		if (!advanced) return mainnet.value === Network.magi.value ? [] : [mainnet];
 		return mainnet.value === Network.magi.value ? [Network.magi] : [Network.magi, mainnet];
 	}
+
+	/** A token chip the picker can offer: one with a network to take it on. */
+	function pickable(token: AssetObject): boolean {
+		if (currentlyOpen === 'from') {
+			const opt = findFromOption(token.value);
+			return !!opt && selectableNetworks(opt).length > 0;
+		}
+		const opt = findToOption(token.value);
+		return !!opt && destNetworks(opt).length > 0;
+	}
+
+	/**
+	 * A pair already on Magi while Advanced is off: a stored pair or stored
+	 * Magi settlement from an earlier visit, a Magi-only output, a source moved
+	 * to Magi for a login (`mustMoveSourceToMagi`). Advanced is opened for it,
+	 * not remembered, rather than the selection being changed (FX-6).
+	 */
+	const magiInPlay = $derived(
+		txState.from?.network.value === Network.magi.value ||
+			destNetworkChoice === 'magi' ||
+			toIsMagiOnly
+	);
+	$effect(() => {
+		if (!advanced && magiInPlay) untrack(() => setAdvanced(true, { remember: false }));
+	});
 
 	/**
 	 * The destination step, mirroring `pickSourceNetwork`.
@@ -2121,7 +2313,8 @@
 				{/if}
 			</button>
 		{/if}
-		{#if customAssetObjs.length > 0}
+		<!-- Custom tokens live only on Magi: with Advanced on (FX-6). -->
+		{#if customAssetObjs.length > 0 && advanced}
 			<button class="token-chip token-chip-category" onclick={openCustomStep}>
 				<img src={CUSTOM_TOKEN_ICON} alt="" class="chip-icon" />
 				<span>Custom</span>
@@ -2138,7 +2331,7 @@
 			<!-- Step 1: Select a token -->
 			{@const generalChips = getFilteredTokens(
 				currentlyOpen === 'from' ? fromAssetObjs : toAssetObjs
-			)}
+			).filter(pickable)}
 			<div class="dialog-content">
 				<div class="token-search-wrapper">
 					<Search size={16} />
@@ -2195,7 +2388,7 @@
 			{@const isDest = dialogStep === 'dest'}
 			{@const generalChips = getFilteredTokens(
 				currentlyOpen === 'from' ? fromAssetObjs : toAssetObjs
-			)}
+			).filter(pickable)}
 			<div class="dialog-content">
 				<!-- The search box vanished on this step, so switching to a
 				     different asset meant going Back first — and the chips
@@ -2476,10 +2669,6 @@
 					<button
 						class="dest-card"
 						class:selected={destChoice === 'address'}
-						disabled={toIsMagiOnly}
-						title={toIsMagiOnly
-							? `${coinDisplayLabel(toCoin)} only exists on the Magi network`
-							: undefined}
 						onclick={() => setDestChoice('address')}
 					>
 						<div class="dest-card-icon"><Send size={18} /></div>
@@ -2487,7 +2676,7 @@
 							<span class="dest-card-name">Send to address</span>
 							<span class="dest-card-desc sm-caption">
 								{#if toIsMagiOnly}
-									Unavailable &middot; {coinDisplayLabel(toCoin)} only exists on Magi
+									Pay someone else on Magi &middot; a Hive account, 0x or Bitcoin address
 								{:else}
 									Pay someone else &middot; Settles on the network chosen above
 								{/if}
@@ -2596,6 +2785,8 @@
 				{poolLoadFailed}
 				{poolLoadingRetry}
 				onRetry={() => loadPoolsWithRetry()}
+				payout={payoutRows}
+				valueLossPct={swapValueLossPct}
 			/>
 		{/if}
 	</div>
@@ -2687,6 +2878,11 @@
 	     two cases already show on the pay side. -->
 	{#if exceedsPoolDepth}
 		<span class="section-error-inline">Pool can't absorb this amount</span>
+	{:else if btcPayoutBelowDust && btcPayoutFee}
+		<span class="section-error-inline"
+			>Too small to send on Bitcoin: after the miner fee (at least {btcPayoutFee.minSats} sats) it is
+			under the {BTC_DUST_SATS}-sat dust line. Swap a larger amount.</span
+		>
 	{/if}
 {/snippet}
 

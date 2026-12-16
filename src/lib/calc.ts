@@ -718,6 +718,28 @@ export function swapFeeExceedsGuard(
 	return feeBps != null && feeBps > limit;
 }
 
+/**
+ * Why the guard stopped a swap, as one sentence without the "cancelled"
+ * framing, for a screen that already says it was stopped (Review's notice has
+ * its own title). The same two wordings as `swapFeeGuardMessage`.
+ */
+export function swapFeeGuardReason(
+	feeBps: number | undefined | null,
+	rule: SlipFeeRule = slipFeeRuleInForce()
+): string {
+	const pct = feeBps != null ? bpsToPct(feeBps).toFixed(1) : '?';
+	if (rule === 'off') {
+		return (
+			`The network would currently charge an abnormally high fee (~${pct}%, well above the ` +
+			`usual ~0.1%) on this trade. Try a smaller amount, or wait until this is resolved.`
+		);
+	}
+	return (
+		`This trade is large enough against the pool that the network would charge ~${pct}% of ` +
+		`it in slip fee. Try a smaller amount, or split it over several swaps.`
+	);
+}
+
 /** The one wording of the guard message. */
 export function swapFeeGuardMessage(
 	feeBps: number | undefined | null,

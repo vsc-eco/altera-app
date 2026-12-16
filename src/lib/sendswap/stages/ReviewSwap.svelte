@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { Notice } from '$lib/ui';
-	import { bpsToPct } from '$lib/calc';
+	import { slipFeeRuleInForce } from '$lib/calc';
 	import { getAuth } from '$lib/auth/store';
 	import Card from '$lib/cards/Card.svelte';
 	import { CoinAmount, formatUsd } from '$lib/currency/CoinAmount';
 	import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
-	import { settlementLabel } from '$lib/sendswap/utils/getNetwork';
+	import { swapSettlementLabel } from '$lib/sendswap/utils/getNetwork';
 	import moment from 'moment';
 	import { requireTxState } from '$lib/sendswap/utils/txState.svelte';
 	import { Dot, EqualApproximately, X } from '@lucide/svelte';
@@ -17,7 +17,9 @@
 	import BtcSwapDeposit from '../components/BtcSwapDeposit.svelte';
 	import BtcRefundAddressField from '../components/BtcRefundAddressField.svelte';
 	import { getHiveAssetName, getHbdAssetName } from '../../../client';
-	import { swapFeeExceedsGuard } from '$lib/pools/swapCalc';
+	import { swapFeeExceedsGuard, swapFeeGuardReason, swapFeeLabelPct } from '$lib/pools/swapCalc';
+	import { payoutArrival, type EvmPayoutGas } from '$lib/magiTransactions/eth/payoutFee';
+	import { valueLossLevel, valueLossMessage } from '$lib/sendswap/utils/swapValue';
 	import { numberFormatLanguage } from '$lib/constants';
 	import { getUsernameFromAuth } from '$lib/getAccountName';
 	import {
@@ -59,7 +61,7 @@
 	import QRCode from 'qrcode';
 	import BasicCopy from '$lib/components/BasicCopy.svelte';
 	import { canPayFrom, needsEvmWallet } from '$lib/sendswap/utils/sourceNetworks';
-	import { evmMinDeposit } from '$lib/stores/currentBalance';
+	import { evmMinDeposit, evmProofFee } from '$lib/stores/currentBalance';
 	import {
 		ALTERA_FEE_BPS,
 		alteraFeePct,
@@ -586,6 +588,8 @@
 		}
 	});
 	function onConfirm() {
+		// Backstop for the disabled button (FX-12).
+		if (valueLossBlocks) return;
 		if (payWithEthWallet) {
 			// Backstop for the disabled button: this route signs outside send().
 			if (ethSwapBlocked) return;
@@ -875,7 +879,9 @@
 			isLightningWithdraw,
 			gatewayFeeCoinMatchesToCoin: txState.fee?.coin.value === toCoin.value
 		});
-		new CoinAmount(netToSmallest, toCoin, true)
+		// What arrives on Ethereum, when the payout goes there (FX-1).
+		const a = evmArrival(netToSmallest);
+		new CoinAmount(a ? (a.arrives ?? a.sent) : netToSmallest, toCoin, true)
 			.convertTo(Coin.usd, Network.lightning)
 			.then((usd) => { outputInUsd = usd; });
 	});
@@ -888,7 +894,8 @@
 		const minNet = alteraFeeApplies
 			? Math.floor((Number(minRaw) * (10000 - effectiveAlteraFeeBps)) / 10000)
 			: Number(minRaw);
-		new CoinAmount(minNet, toCoin, true)
+		const a = evmArrival(minNet);
+		new CoinAmount(a ? (a.arrives ?? a.sent) : minNet, toCoin, true)
 			.convertTo(Coin.usd, Network.lightning)
 			.then((usd) => { minAmountInUsd = usd; });
 	});
@@ -917,12 +924,58 @@
 	// suggest "Instant".
 	// An ETH/USDC withdrawal to Ethereum adds Ethereum's own time (the rail is
 	// Magi, which alone reads "Instant").
+	// A swap paid from Bitcoin first waits for its deposit to be credited
+	// (about 6 blocks, swapSettlementLabel), not one block.
 	const settlementTime = $derived(
-		settlementLabel([
-			txState.rail,
-			isBtcSwap ? Network.btcMainnet : undefined,
-			txState.to?.network?.value === Network.ethMainnet.value ? Network.ethMainnet : undefined
-		])
+		swapSettlementLabel({
+			rail: txState.rail,
+			from: txState.from?.network,
+			to: txState.to?.network,
+			btcInvolved: isBtcSwap
+		})
+	);
+
+	/**
+	 * FX-1: a swap paid out on Ethereum. The router sends the output less the
+	 * bridge's proving fee and the bridge takes the gas out of what it sends,
+	 * so the "To" and "Min amount received" rows are what ARRIVES. The gas is
+	 * the figure the card priced (txState.evmPayoutGas); without it the rows
+	 * say "less Ethereum gas" rather than promise a number.
+	 */
+	const evmPayoutReview = $derived.by(() => {
+		const to = txState.to;
+		if (!asSwap || !to || to.network.value !== Network.ethMainnet.value) return null;
+		const isUsdc = to.coin.value === Coin.usdc.value;
+		if (!isUsdc && to.coin.value !== Coin.eth.value) return null;
+		const gas: EvmPayoutGas =
+			asSwap.evmPayoutGas != null
+				? { status: 'priced', fee: asSwap.evmPayoutGas }
+				: { status: 'unknown' };
+		return { proofFee: isUsdc ? $evmProofFee.usdc : $evmProofFee.eth, gas };
+	});
+	/** `raw` (smallest units) as it arrives on Ethereum: the amount, or null
+	 *  with `sent` when the gas is not priced. */
+	function evmArrival(raw: number) {
+		if (!evmPayoutReview) return null;
+		return payoutArrival(raw, evmPayoutReview.proofFee, evmPayoutReview.gas);
+	}
+
+	/** FX-12: the market-value check the card measured (swapValue.ts). */
+	const valueLevel = $derived(valueLossLevel(asSwap?.valueLossPct));
+	let valueLossAccepted = $state(false);
+	// A fresh look each time Review opens. While it is open the notice shows
+	// the current figure; the signed minimum still holds on chain.
+	$effect(() => {
+		if (!isActive) valueLossAccepted = false;
+	});
+	const valueLossBlocks = $derived(valueLevel === 'confirm' && !valueLossAccepted);
+	// The guard's own wording for the rule in force: under the parity rule the
+	// fee IS the trade's price impact, and "abnormally high, above the usual
+	// ~0.1%" would be false (FX-9).
+	const feeGuardHint = $derived(
+		slipFeeRuleInForce() === 'off'
+			? 'The pool would charge far above the usual ~0.1% on this trade. Altera stops the swap rather than letting it through at that price.'
+			: "Under the network's slip-fee rule a trade pays its own price impact as its fee, so this says the trade is large against the pool, not that anything is broken. Altera stops a swap above 10%."
 	);
 
 </script>
@@ -981,7 +1034,13 @@
 										: null}
 									<div class="swap-fee-detail">
 										<span class="fee-protocol-label">
-											Protocol fee ({isTwoHopSwap ? '0.16%' : '0.08%'})
+											<!-- The rate the amount beside it was charged at, as the
+											     card says it (FX-3): the slip fee, not the 0.08% tier. -->
+											{#if swapFeeLabelPct(asSwap.swapFeeBps)}
+												Swap fee ({swapFeeLabelPct(asSwap.swapFeeBps)})
+											{:else}
+												Protocol fee ({isTwoHopSwap ? '0.16%' : '0.08%'})
+											{/if}
 										</span>
 										<span class="fee-amounts-line">
 											{#if swapFeeInUsd}
@@ -1033,6 +1092,20 @@
 									</td>
 								</tr>
 							{/if}
+							{#if evmPayoutReview}
+								{@const p = evmPayoutReview}
+								<tr>
+									<td class="icon"><Dot size="32" /></td>
+									<td class="sm-caption label">Bridge fees (proving + Ethereum gas)</td>
+									<td class="content">
+										{#if p.gas.status === 'priced'}
+											{prettyWithDisplayUnit(new CoinAmount(p.proofFee + p.gas.fee, toCoin, true))}
+										{:else}
+											{prettyWithDisplayUnit(new CoinAmount(p.proofFee, toCoin, true))} + gas
+										{/if}
+									</td>
+								</tr>
+							{/if}
 							{#if exchangeFeePct !== null}
 								<tr>
 									<td class="icon"><Dot size="32" /></td>
@@ -1074,6 +1147,17 @@
 												true
 											)
 										)}
+									{:else if evmArrival(netToAmount)}
+										{@const a = evmArrival(netToAmount)!}
+										{#if a.arrives != null}
+											about {prettyWithDisplayUnit(new CoinAmount(a.arrives, toCoin, true))}
+										{:else}
+											{prettyWithDisplayUnit(new CoinAmount(a.sent, toCoin, true))} less Ethereum gas
+										{/if}
+										{#if outputInUsd}
+											<EqualApproximately size={16} />
+											{formatUsd(outputInUsd.toNumber())}
+										{/if}
 									{:else}
 										{prettyWithDisplayUnit(new CoinAmount(netToAmount, toCoin, true))}
 										{#if outputInUsd}
@@ -1106,6 +1190,18 @@
 													),
 													new CoinAmount(Math.max(0, minRaw - btcFeeEstimate.minSats), toCoin, true)
 												)}
+											{:else if evmArrival(minRaw)}
+												{@const a = evmArrival(minRaw)!}
+												{#if a.arrives != null}
+													{prettyWithDisplayUnit(new CoinAmount(a.arrives, toCoin, true))}
+												{:else}
+													{prettyWithDisplayUnit(new CoinAmount(a.sent, toCoin, true))} less Ethereum
+													gas
+												{/if}
+												{#if minAmountInUsd}
+													<EqualApproximately size={16} />
+													{formatUsd(minAmountInUsd.toNumber())}
+												{/if}
 											{:else}
 												{prettyWithDisplayUnit(new CoinAmount(minRaw, toCoin, true))}
 												{#if minAmountInUsd}
@@ -1147,14 +1243,27 @@
 
 	{#if feeGuardTripped}
 		<div class="fee-guard-warning">
+			<Notice tone="error" title="Swap blocked to protect you." hint={feeGuardHint}>
+				{swapFeeGuardReason(asSwap?.swapFeeBps)}
+			</Notice>
+		</div>
+	{/if}
+
+	{#if valueLevel !== 'none' && asSwap?.valueLossPct != null && !feeGuardTripped}
+		<div class="fee-guard-warning">
 			<Notice
-				tone="error"
-				title="Swap blocked to protect you."
-				hint="The pool would charge about {bpsToPct(asSwap?.swapFeeBps ?? 0).toFixed(1)}% on this trade — far above the usual ~0.1%. Altera stops the swap rather than letting it through at that price. A smaller amount usually clears it; otherwise the pool is too thin for this size right now."
+				tone={valueLevel === 'confirm' ? 'error' : 'warn'}
+				title={valueLossMessage(asSwap.valueLossPct)}
+				hint="Both sides are priced from market feeds, not from the pool, and what is compared is what arrives, after any bridge fees. A pool far from the market price, or fees that are large against a small amount, cause it."
 			>
-				The network fee on this trade is abnormally high (~{bpsToPct(
-					asSwap?.swapFeeBps ?? 0
-				).toFixed(1)}%). Try a smaller amount.
+				{#if valueLevel === 'confirm'}
+					<label class="value-loss-accept">
+						<input type="checkbox" bind:checked={valueLossAccepted} />
+						I understand, swap anyway
+					</label>
+				{:else}
+					Check the amount you receive before you confirm.
+				{/if}
 			</Notice>
 		</div>
 	{/if}
@@ -1345,6 +1454,7 @@
 				styleType="invert"
 				disabled={waiting ||
 					feeGuardTripped ||
+					valueLossBlocks ||
 					btcWalletNeedsQuote ||
 					!!btcSwapBlocked ||
 					!btcRefundCheck.ok ||
@@ -1402,6 +1512,12 @@
 	/* Only the placement; the box itself is `ui/Notice`. */
 	.fee-guard-warning {
 		margin: 0.75rem 0 0;
+	}
+	.value-loss-accept {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		cursor: pointer;
 	}
 	/* The wallet buttons are a choice, not the card's primary action: a row of
 	   small pills rather than the full-width default each one has alone.

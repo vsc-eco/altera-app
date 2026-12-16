@@ -56,6 +56,14 @@ export class SwapTxState extends TxStateBase {
 	/** Modelled effective fee in bps — drives the overcharge safety guard. */
 	swapFeeBps: number | undefined = $state(undefined);
 	swapCalcPending: boolean = $state(false);
+	/** An Ethereum payout's gas as the bridge prices it now (smallest units of
+	 *  the output asset), set by the card while the payout is priced;
+	 *  undefined otherwise. Review subtracts it with the proving fee, so it
+	 *  shows what arrives on Ethereum, not the swap's output. */
+	evmPayoutGas: number | undefined = $state(undefined);
+	/** How much less the swap delivers than it costs at market prices, in
+	 *  percent (swapValue.ts); undefined when it cannot be measured. */
+	valueLossPct: number | undefined = $state(undefined);
 }
 
 // ─── Transfer (QuickSend dialog, /transfer page) ──────────────────────────────

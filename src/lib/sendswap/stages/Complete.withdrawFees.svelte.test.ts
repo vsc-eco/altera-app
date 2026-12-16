@@ -1,0 +1,68 @@
+/**
+ * The receipt after a withdrawal: no Altera fee (only a swap pays it; the
+ * fee-on change of 12-16 showed 0.25% on every withdrawal), and for USDC to
+ * Ethereum about what arrives, not the whole amount.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import { render } from '@testing-library/svelte';
+import { WithdrawTxState, SwapTxState } from '$lib/sendswap/utils/txState.svelte';
+import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
+import { usdcWithdrawFee } from '$lib/magiTransactions/eth/withdrawFee';
+
+vi.mock('$lib/auth/store', () => ({
+	getAuth: () => () => ({
+		status: 'authenticated',
+		value: { provider: 'aioha', did: 'hive:innopay', username: 'innopay', address: 'innopay' }
+	})
+}));
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$lib/currency/convert', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$lib/currency/convert')>()),
+	getExchangeRates: async () => null
+}));
+
+const { default: Harness } = await import('$lib/sendswap/testing/CompleteHarness.svelte');
+const body = () => (document.body.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+function withdrawal(coin: typeof Coin.usdc, to: typeof Network.ethMainnet, amount: string) {
+	const s = new WithdrawTxState();
+	s.from = { coin, network: Network.magi };
+	s.to = { coin, network: to };
+	s.fromAmount = amount;
+	s.toAmount = amount;
+	s.toUsername = '0x784b14d4C61c3b3D1Ef8c1D02123D2a482e6c151';
+	return s;
+}
+
+describe('Complete: withdrawals', () => {
+	it('a HIVE withdrawal shows no Altera fee', async () => {
+		render(Harness, { txState: withdrawal(Coin.hive, Network.hiveMainnet, '10') });
+		expect(body()).not.toMatch(/Altera Fee/);
+	});
+
+	it('a USDC withdrawal to Ethereum: no Altera fee, about what arrives', async () => {
+		const s = withdrawal(Coin.usdc, Network.ethMainnet, '3');
+		s.evmWithdrawFee = usdcWithdrawFee(
+			3_000_000,
+			3_000_000,
+			150_000,
+			100_000,
+			1_350_000_000n,
+			1_487_474_633n
+		);
+		render(Harness, { txState: s });
+		expect(body()).not.toMatch(/Altera Fee/);
+		expect(body()).toMatch(/about 2\.328381 USDC/);
+	});
+
+	it('a swap still shows its Altera fee', async () => {
+		const s = new SwapTxState();
+		s.from = { coin: Coin.hbd, network: Network.magi };
+		s.to = { coin: Coin.usdc, network: Network.magi };
+		s.fromAmount = '6';
+		s.toAmount = '3.499102';
+		s.expectedOutput = '3507871';
+		render(Harness, { txState: s });
+		expect(body()).toMatch(/Altera Fee \(0\.25%\)/);
+	});
+});

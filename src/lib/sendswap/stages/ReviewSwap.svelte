@@ -620,7 +620,11 @@
 	// the fee is active. This screen used to carry its own copy — output must
 	// leave Magi, never HIVE/HBD, over a USD threshold — which disagreed with
 	// what was actually charged.
-	const exchangeFeePct = $derived(alteraFeePct(txState.from?.network.value));
+	// Only a swap pays it: a withdrawal or deposit shown here goes through no
+	// router call (0 keeps the "Free" row it showed while the fee was off).
+	const exchangeFeePct = $derived(
+		txState.kind === 'swap' ? alteraFeePct(txState.from?.network.value) : 0
+	);
 	const isLightningWithdraw = $derived(
 		isLightningWithdrawFlow({
 			kind: txState.kind,
@@ -766,7 +770,21 @@
 	}
 	let inUsd = $state<CoinAmount<Coin>>();
 	let feeInUsd = $state<CoinAmount<Coin>>();
+	/**
+	 * A USDC withdrawal to Ethereum: the bridge takes the gas out of the amount
+	 * and the proving fee on top, and gives the unburned gas back later. The
+	 * withdraw screen priced it (withdrawFee.ts); Review shows the same figures
+	 * instead of "No fee" and the amount as if it all arrived.
+	 */
+	const usdcWithdraw = $derived(
+		txState.kind === 'withdraw' &&
+			txState.to?.network.value === Network.ethMainnet.value &&
+			txState.to?.coin.value === Coin.usdc.value
+			? (txState.evmWithdrawFee ?? null)
+			: null
+	);
 	let total = $derived.by(() => {
+		if (usdcWithdraw) return new CoinAmount(usdcWithdraw.debit, fromCoin, true);
 		const gross = new CoinAmount(effectiveFromAmount, fromCoin);
 		if (!txState.fee || isLightningWithdraw) return gross;
 		return gross.add(txState.fee);
@@ -884,9 +902,10 @@
 		});
 		// What arrives on Ethereum, when the payout goes there (FX-1).
 		const a = evmArrival(netToSmallest);
-		new CoinAmount(a ? (a.arrives ?? a.sent) : netToSmallest, toCoin, true)
-			.convertTo(Coin.usd, Network.lightning)
-			.then((usd) => { outputInUsd = usd; });
+		const arrives = usdcWithdraw ? usdcWithdraw.arrives : a ? (a.arrives ?? a.sent) : netToSmallest;
+		new CoinAmount(arrives, toCoin, true).convertTo(Coin.usd, Network.lightning).then((usd) => {
+			outputInUsd = usd;
+		});
 	});
 
 	// USD equivalent of the min-amount-out (after Altera fee deduction if applicable).
@@ -1024,7 +1043,13 @@
 						</tr>
 						<tr>
 							<td class="icon"><Dot size="32" /></td>
-							<td class="sm-caption label">{isLightningWithdraw ? 'V4V Fee' : 'Fee'}</td>
+							<td class="sm-caption label"
+								>{isLightningWithdraw
+									? 'V4V Fee'
+									: usdcWithdraw
+										? 'Bridge fees (proving + Ethereum gas)'
+										: 'Fee'}</td
+							>
 							<td class="content">
 								{#if asSwap?.swapTotalFee && txState.to}
 									{@const hop1 = asSwap.swapHop1Fee}
@@ -1053,6 +1078,10 @@
 											{/if}
 										</span>
 									</div>
+								{:else if usdcWithdraw}
+									{prettyWithDisplayUnit(new CoinAmount(usdcWithdraw.proofFee, toCoin, true))}
+									+ {usdcWithdraw.priced ? 'about' : 'at most'}
+									{prettyWithDisplayUnit(new CoinAmount(usdcWithdraw.held, toCoin, true))}
 								{:else if txState.rail?.value === Network.magi.value}
 									No fee
 								{:else if !txState.fee || !feeInUsd}
@@ -1103,6 +1132,19 @@
 									</td>
 								</tr>
 							{/if}
+							{#if usdcWithdraw}
+								<tr>
+									<td class="icon"><Dot size="32" /></td>
+									<td class="sm-caption label">Gas not burned, back on Magi later</td>
+									<td class="content">
+										{#if usdcWithdraw.back !== null}
+											about {prettyWithDisplayUnit(new CoinAmount(usdcWithdraw.back, toCoin, true))}
+										{:else}
+											the unused part
+										{/if}
+									</td>
+								</tr>
+							{/if}
 							{#if exchangeFeePct !== null}
 								<tr>
 									<td class="icon"><Dot size="32" /></td>
@@ -1144,6 +1186,13 @@
 												true
 											)
 										)}
+									{:else if usdcWithdraw}
+										{usdcWithdraw.priced ? 'about' : 'at least'}
+										{prettyWithDisplayUnit(new CoinAmount(usdcWithdraw.arrives, toCoin, true))}
+										{#if outputInUsd}
+											<EqualApproximately size={16} />
+											{formatUsd(outputInUsd.toNumber())}
+										{/if}
 									{:else if evmArrival(netToAmount)}
 										{@const a = evmArrival(netToAmount)!}
 										{#if a.arrives != null}

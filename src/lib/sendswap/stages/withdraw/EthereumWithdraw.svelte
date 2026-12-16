@@ -12,8 +12,10 @@
 		accountBalance,
 		evmMinWithdrawal,
 		evmProofFee,
+		evmUsdcGas,
 		getBalanceAmount
 	} from '$lib/stores/currentBalance';
+	import { fetchEthBaseFee, usdcWithdrawFee } from '$lib/magiTransactions/eth/withdrawFee';
 	import {
 		belowMinimumMessage,
 		bridgeMinimum,
@@ -47,8 +49,11 @@
 	});
 
 	// The bridge charges its Ethereum gas fee in the withdrawn asset; taking it
-	// from the amount lets "max" go through.
+	// from the amount lets "max" go through. For USDC the bridge always takes it
+	// from the amount (unmapERC20 never reads deduct_fee), so there is no box to
+	// tick: the payload still says true, as before.
 	let deductFee = $state(true);
+	const isUsdc = $derived(assetCoin.value === Coin.usdc.value);
 
 	// Its proving fee is charged on top either way (prooffee.go), so max leaves
 	// room for it, as the BTC max leaves the miner fee (maxSendableSats).
@@ -72,6 +77,44 @@
 			(proofFee > 0 ? `Its proving fee (${proofFeeText}) is charged on top either way. ` : '') +
 			'It usually arrives on Ethereum within a few minutes.'
 	);
+
+	// USDC: what the bridge holds for gas, sends and gives back, from its own
+	// settings and today's Ethereum base fee (withdrawFee.ts). Review shows the
+	// same figures (txState.evmWithdrawFee).
+	let baseFee = $state<bigint | null>(null);
+	$effect(() => {
+		if (!open || !isUsdc) return;
+		let live = true;
+		const read = () =>
+			fetchEthBaseFee().then((b) => {
+				if (live && b !== null) baseFee = b;
+			});
+		read();
+		const timer = setInterval(read, 30_000);
+		return () => {
+			live = false;
+			clearInterval(timer);
+		};
+	});
+	const usdcMin = $derived($evmMinWithdrawal.usdc);
+	const usdcFee = $derived(
+		isUsdc && usdcMin
+			? usdcWithdrawFee(
+					coinAmount.amount,
+					usdcMin,
+					proofFee,
+					$evmUsdcGas.gasLimit,
+					$evmUsdcGas.rate,
+					baseFee
+				)
+			: undefined
+	);
+	const usdcText = (units: number, digits = 6) =>
+		(units / 10 ** Coin.usdc.decimalPlaces).toLocaleString(undefined, {
+			minimumFractionDigits: 2,
+			maximumFractionDigits: digits
+		}) + ' USDC';
+	const usdcAbout = (units: number) => usdcText(units, 2);
 
 	function onAddressInput(value: string) {
 		ethAddress = value;
@@ -120,6 +163,10 @@
 	const belowMinLine = $derived(
 		belowMin ? belowMinimumMessage(minimum, assetCoin, 'withdraw') : null
 	);
+	const showUsdcRows = $derived(!!usdcFee && coinAmount.amount > 0 && !belowMin);
+	$effect(() => {
+		txState.evmWithdrawFee = showUsdcRows ? usdcFee : undefined;
+	});
 
 	// Sync coinAmount -> state
 	let lastSyncedAmt = '';
@@ -185,13 +232,63 @@
 			<span class="hint">{minimumLine}</span>
 		{/if}
 	</div>
-	<div class="section fee-options">
-		<label class="checkbox-label">
-			<input type="checkbox" bind:checked={deductFee} />
-			<span>Deduct fee from amount</span>
-		</label>
-		<span class="hint">{feeHint}</span>
-	</div>
+	{#if isUsdc}
+		<div class="section fee-options" data-testid="usdc-withdraw-fees">
+			{#if showUsdcRows && usdcFee}
+				{@const f = usdcFee}
+				<dl class="fee-rows">
+					<div>
+						<dt>Ethereum gas, taken from the amount</dt>
+						<dd>
+							{#if f.priced}
+								about {usdcAbout(f.held)} <span class="dim">(at most {usdcText(f.heldMax)})</span>
+							{:else}
+								at most {usdcText(f.heldMax)}
+							{/if}
+						</dd>
+					</div>
+					<div class="strong">
+						<dt>Arrives on Ethereum</dt>
+						<dd>
+							{f.priced ? 'about ' + usdcAbout(f.arrives) : 'at least ' + usdcText(f.arrives)}
+						</dd>
+					</div>
+					<div>
+						<dt>Gas not burned, back on Magi later</dt>
+						<dd>{f.back !== null ? 'about ' + usdcAbout(f.back) : 'the unused part'}</dd>
+					</div>
+					<div>
+						<dt>Proving fee, on top</dt>
+						<dd>{usdcText(f.proofFee)}</dd>
+					</div>
+					<div>
+						<dt>Leaves your Magi balance now</dt>
+						<dd>{usdcText(f.debit)}</dd>
+					</div>
+				</dl>
+				<span class="hint"
+					>The bridge holds the gas at the most the Ethereum transaction can cost; what it does not
+					burn comes back to your Magi balance, usually within an hour of arriving. It usually
+					arrives on Ethereum within a few minutes.</span
+				>
+			{:else}
+				<span class="hint"
+					>The bridge takes the Ethereum gas out of the amount{usdcMin
+						? ` (at most ${usdcText(Math.floor(usdcMin / 2))})`
+						: ''}{proofFee > 0 ? ` and charges a ${proofFeeText} proving fee on top` : ''}. What the
+					gas does not burn comes back to your Magi balance after it arrives.</span
+				>
+			{/if}
+		</div>
+	{:else}
+		<div class="section fee-options">
+			<label class="checkbox-label">
+				<input type="checkbox" bind:checked={deductFee} />
+				<span>Deduct fee from amount</span>
+			</label>
+			<span class="hint">{feeHint}</span>
+		</div>
+	{/if}
 </div>
 
 <style lang="scss">
@@ -248,6 +345,35 @@
 	.hint {
 		font-size: 0.8rem;
 		opacity: 0.6;
+	}
+	.fee-rows {
+		margin: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.35rem;
+		font-size: 0.875rem;
+		div {
+			display: flex;
+			justify-content: space-between;
+			gap: 1rem;
+		}
+		dt {
+			opacity: 0.7;
+		}
+		dd {
+			margin: 0;
+			text-align: right;
+		}
+		.strong {
+			font-weight: 600;
+			dt {
+				opacity: 1;
+			}
+		}
+		.dim {
+			opacity: 0.6;
+			font-weight: 400;
+		}
 	}
 	.error-message {
 		color: var(--dash-accent-red);

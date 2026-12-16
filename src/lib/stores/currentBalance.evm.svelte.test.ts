@@ -21,8 +21,14 @@ vi.mock('$lib/magiTransactions/dhive', () => ({
 	}
 }));
 
-const { accountBalance, evmMinDeposit, evmProofFee, startAccountPolling, stopAccountPolling } =
-	await import('./currentBalance');
+const {
+	accountBalance,
+	evmMinDeposit,
+	evmProofFee,
+	evmUsdcGas,
+	startAccountPolling,
+	stopAccountPolling
+} = await import('./currentBalance');
 const { ETH_CHAIN_ID, USDC_TOKEN_ADDRESS } = await import('$lib/constants');
 const USDC_REGISTRY_KEY = `t-${ETH_CHAIN_ID}-${USDC_TOKEN_ADDRESS.slice(2).toLowerCase()}`;
 let registry: Record<string, string> = {};
@@ -41,7 +47,7 @@ const alice = {
 } as unknown as AuthLike;
 
 beforeEach(() => {
-	registry = { [USDC_REGISTRY_KEY]: 'usdc|6|3000000|0|200000' };
+	registry = { [USDC_REGISTRY_KEY]: 'usdc|6|3000000|0|200000', 'tgr-usdc': '1760000000' };
 	vi.stubGlobal(
 		'fetch',
 		vi.fn(
@@ -110,5 +116,19 @@ describe('EVM bridge balances', () => {
 		startAccountPolling(alice);
 		await settle();
 		expect(get(evmMinDeposit).usdc).toBeNull();
+	});
+
+	it('reads the USDC gas settings: the registry gas limit and tgr-usdc', async () => {
+		startAccountPolling(alice);
+		await settle();
+		expect(get(evmUsdcGas)).toEqual({ gasLimit: 200_000, rate: 1_760_000_000n });
+	});
+
+	it('leaves the USDC gas settings unknown when they are not on the bridge', async () => {
+		registry = {};
+		evmUsdcGas.set({ gasLimit: 1, rate: 1n }); // a stale value must not survive
+		startAccountPolling(alice);
+		await settle();
+		expect(get(evmUsdcGas)).toEqual({ gasLimit: null, rate: null });
 	});
 });

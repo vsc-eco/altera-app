@@ -97,7 +97,10 @@
 	// Same single rule as the transaction and the Review screen. This used to
 	// be a fourth copy of the old one (output must leave Magi, never HIVE/HBD,
 	// over a USD threshold), so a receipt could disagree with what was charged.
-	const alteraFeeApplies = $derived(swapPaysAlteraFee(txState.from?.network.value));
+	// Only a swap pays it (a withdrawal, deposit or transfer has no router call).
+	const alteraFeeApplies = $derived(
+		txState.kind === 'swap' && swapPaysAlteraFee(txState.from?.network.value)
+	);
 	const alteraFeeAmount = $derived.by(() => {
 		if (!alteraFeeApplies) return undefined;
 		// 25 bps of the swap's output BEFORE the fee (dex main.go:385), as
@@ -110,6 +113,9 @@
 		if (feeSmallest <= 0) return undefined;
 		return new CoinAmount(feeSmallest, toCoin, true);
 	});
+	// A USDC withdrawal to Ethereum: about what arrives (less the gas the
+	// bridge holds), as Review showed it (withdrawFee.ts).
+	const evmWithdraw = $derived(txState.kind === 'withdraw' ? txState.evmWithdrawFee : undefined);
 	let today = moment().format('MMM D, YYYY');
 
 	function redirect() {
@@ -156,10 +162,22 @@
 		<div class="amount">
 			{#if isSend}
 				<span class="sm-caption">Payment to {txState.kind === 'transfer' ? txState.toDisplayName : txState.toUsername}</span>
-				<h4>
-					{prettyWithDisplayUnit(new CoinAmount(txState.fromAmount, fromCoin))}
-					{`(${formatUsd(inUsd)})`}
-				</h4>
+				{#if evmWithdraw}
+					<h4>
+						{evmWithdraw.priced ? 'about' : 'at least'}
+						{prettyWithDisplayUnit(new CoinAmount(evmWithdraw.arrives, toCoin, true))}
+					</h4>
+					<span class="sm-caption"
+						>arrives on Ethereum: {prettyWithDisplayUnit(
+							new CoinAmount(txState.fromAmount, fromCoin)
+						)} less the gas the bridge holds</span
+					>
+				{:else}
+					<h4>
+						{prettyWithDisplayUnit(new CoinAmount(txState.fromAmount, fromCoin))}
+						{`(${formatUsd(inUsd)})`}
+					</h4>
+				{/if}
 			{:else if txState.to && txState.from}
 				<div class="swap-header">
 					<span class="from-icon">
@@ -178,7 +196,12 @@
 						<CoinNetworkIcon coin={toCoin} network={txState.to.network} size={32} />
 					</span>
 					<span class="to-amt">
-						{prettyWithDisplayUnit(new CoinAmount(txState.toAmount, toCoin))}
+						{#if evmWithdraw}
+							{evmWithdraw.priced ? 'about' : 'at least'}
+							{prettyWithDisplayUnit(new CoinAmount(evmWithdraw.arrives, toCoin, true))}
+						{:else}
+							{prettyWithDisplayUnit(new CoinAmount(txState.toAmount, toCoin))}
+						{/if}
 					</span>
 				</div>
 			{/if}

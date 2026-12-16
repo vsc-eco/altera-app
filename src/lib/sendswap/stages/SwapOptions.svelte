@@ -462,9 +462,14 @@
 				txState.swapHop1Fee = hop1;
 			}
 
-			// Display amount, so after the Altera fee like the rows below.
+			// Display amount, so after the Altera fee like the rows below: only
+			// when the fee is charged (`shownExpectedOutput`). Taken off always,
+			// the big number read 0.25% under "Expected output" with the switch
+			// off (3.231526 over 3.239626 USDC).
 			const outputAmt = new CoinAmount(
-				Number(applyAlteraFeeBig(result.expectedOutput)),
+				Number(
+					swapPaysAlteraFee() ? applyAlteraFeeBig(result.expectedOutput) : result.expectedOutput
+				),
 				toCoin.coin,
 				true
 			);
@@ -1067,17 +1072,22 @@
 		)
 	);
 	const paySideMinimumLine = $derived(minimumHint(paySideMinimum, txState.from?.coin));
-	const receiveSideMinimumLine = $derived(
-		minimumHint(
-			bridgeMinimum(
-				txState.to?.coin.value,
-				txState.to?.network.value,
-				'withdraw',
-				$evmMinWithdrawal
-			),
-			txState.to?.coin
-		)
-	);
+	const receiveSideMinimumLine = $derived.by(() => {
+		const min = bridgeMinimum(
+			txState.to?.coin.value,
+			txState.to?.network.value,
+			'withdraw',
+			$evmMinWithdrawal
+		);
+		// A BTC payout loses the miner fee before the contract's dust check, so
+		// the floor that counts is the contract's minimum plus that fee: without
+		// it the card said "Minimum 547 sats" over a 567-sat quote it refuses
+		// (FX-4, `btcPayoutBelowDust`).
+		if (isBtcPayout && btcPayoutFee && min.applies && min.amount != null) {
+			return minimumHint({ ...min, amount: min.amount + btcPayoutFee.minSats }, txState.to?.coin);
+		}
+		return minimumHint(min, txState.to?.coin);
+	});
 	/**
 	 * The amount typed is under the floor for depositing it. Checked here, on
 	 * the field, instead of only at Review: Review already refuses it
@@ -1948,9 +1958,22 @@
 		// $effect — don't set it here (preserve it).
 		txState.from = {
 			coin: prevToCoin,
-			network: resolveSourceNetwork(prevToCoin.value, prevFromNet.value)
+			network: flipSourceNetwork(prevToCoin.value, prevFromNet.value)
 		};
 		txState.to = { coin: prevFromCoin, network: txState.to.network };
+	}
+
+	/**
+	 * The source network a flip hands the incoming coin. `resolveSourceNetwork`
+	 * falls back to the coin's first network, Magi for BTC, which with Advanced
+	 * off turned Advanced back on (`magiInPlay`) on a plain HIVE <-> BTC flip
+	 * (FX-6). Off, it takes a mainnet this login can pay from, as `leaveMagi`.
+	 */
+	function flipSourceNetwork(coinValue: string, prevNetValue: string): Network {
+		const net = resolveSourceNetwork(coinValue, prevNetValue);
+		if (advanced || net.value !== Network.magi.value) return net;
+		const opt = findFromOption(coinValue);
+		return (opt && selectableNetworks(opt)[0]) || net;
 	}
 
 	const canSwapPositions = $derived(!!(txState.from && txState.to));
@@ -2061,6 +2084,24 @@
 	);
 	$effect(() => {
 		if (!advanced && magiInPlay) untrack(() => setAdvanced(true, { remember: false }));
+	});
+
+	/**
+	 * With Advanced off a payout never settles on Magi by itself (FX-6). A
+	 * flip, or picking the coin already in the other slot, changes the output
+	 * without the destination step, so a Bitcoin wallet flipped onto HBD kept
+	 * "my own wallet", which cannot be paid on Hive, and settled on Magi. The
+	 * same check as on login and on turning Advanced off runs for every output,
+	 * both ways: an address is asked for where the wallet cannot be paid, and
+	 * our own switch is undone where it can. A Magi choice is `magiInPlay`'s.
+	 * Not on the 'pending' first frame, which reads like a wallet login (as the
+	 * login reconcile below).
+	 */
+	$effect(() => {
+		const coin = txState.to?.coin.value;
+		if (auth.status === 'pending') return;
+		if (!coin || advanced || destNetworkChoice === 'magi' || toIsMagiOnly) return;
+		untrack(() => setDestNetworkChoice('mainnet', coin));
 	});
 
 	/**
@@ -2215,7 +2256,7 @@
 					// made it reachable by making Hive L1 the normal source.
 					txState.from = {
 						coin: prevToCoin,
-						network: resolveSourceNetwork(prevToCoin.value, txState.from.network.value)
+						network: flipSourceNetwork(prevToCoin.value, txState.from.network.value)
 					};
 				}
 				closeDialog();
@@ -2495,6 +2536,7 @@
 				<HiveSourceConnectNotice
 					assetLabel={coinDisplayLabel(txState.from.coin)}
 					networkLabel={txState.from.network.label}
+					magiOffered={advanced}
 				/>
 			{/if}
 
@@ -2536,6 +2578,7 @@
 				amount={toAmountInput}
 				errors={toErrors}
 				minimum={receiveSideMinimumLine}
+				arrives={payoutRows ? `Arrives on ${payoutRows.chain}: ${payoutRows.arrives}` : null}
 			/>
 
 			<!-- Who gets paid. Not gated on Advanced: the controls are expert,

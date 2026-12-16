@@ -174,6 +174,11 @@ describe('FX-11: a swap paid from Bitcoin waits for its deposit (about 6 blocks)
 			})
 		).toBe('About an hour');
 	});
+	it('a swap paid from Ethereum waits for its deposit: about 30 minutes, as the deposit page says', () => {
+		expect(
+			swapSettlementLabel({ rail: Network.magi, from: Network.ethMainnet, to: Network.hiveMainnet })
+		).toBe('About 30 minutes');
+	});
 	it('a BTC payout keeps the slowest-network label', () => {
 		expect(
 			swapSettlementLabel({ from: Network.magi, to: Network.btcMainnet, btcInvolved: true })

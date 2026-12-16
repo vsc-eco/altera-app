@@ -309,6 +309,10 @@ describe('FX-4: a BTC payout under the dust line is stopped on the card', () => 
 		expect(Number(st.minAmountOut)).toBeLessThan(2_500 + 546);
 		await waitFor(() => expect(body()).toMatch(/Too small to send on Bitcoin/));
 		expect(editStage).not.toHaveBeenLastCalledWith(true);
+		// The floor under the amount counts the miner fee: 547 + 2,500 sats,
+		// never the bare 547 that the quote above it already clears.
+		expect(body()).toMatch(/Minimum 0\.00003047 BTC/);
+		expect(body()).not.toMatch(/Minimum 0\.00000547 BTC/);
 	});
 
 	it('a payout well above dust is not blocked', async () => {
@@ -352,7 +356,97 @@ describe('FX-1: the card says what arrives on Ethereum', () => {
 		const shown = Number(((row?.textContent ?? '').match(/about ([0-9.]+)/) ?? [])[1]);
 		const want = (Number(st.expectedOutput) - 150_000 - 484_051) / 1e6;
 		expect(Math.abs(shown - want)).toBeLessThan(2e-6);
+		// And right under the big "You receive" number, not only in the rows.
+		const line = document.querySelector('.section-arrives')?.textContent ?? '';
+		expect(line).toMatch(/^Arrives on Ethereum: about /);
+		expect(Number((line.match(/about ([0-9.]+)/) ?? [])[1])).toBeCloseTo(want, 5);
 		// Review reads the same priced gas.
 		expect(st.evmPayoutGas).toBe(484_051);
+	});
+});
+
+describe('FX-6: the Hive-source notice points at Magi only where Magi is offered', () => {
+	const evmLogin = () => {
+		h.auth = {
+			status: 'authenticated',
+			value: {
+				did: 'did:pkh:eip155:1:0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045',
+				address: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045',
+				provider: 'reown'
+			}
+		};
+	};
+
+	it('Advanced off: no "pick Magi above" (the pickers list no Magi), Advanced named instead', async () => {
+		evmLogin();
+		mount(
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
+			{ coin: Coin.btc, network: Network.btcMainnet }
+		);
+		await waitFor(() => expect(body()).toMatch(/is paid from a Hive account/));
+		expect(advancedBox().checked).toBe(false);
+		expect(body()).not.toMatch(/pick Magi above/);
+		expect(body()).toMatch(/or turn on Advanced to swap the HBD you hold on Magi/);
+	});
+
+	it('Advanced on: the Magi row is in the picker, so the notice points at it', async () => {
+		evmLogin();
+		localStorage.setItem('swap-advanced', '1');
+		mount(
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
+			{ coin: Coin.btc, network: Network.btcMainnet }
+		);
+		await waitFor(() => expect(body()).toMatch(/is paid from a Hive account/));
+		expect(advancedBox().checked).toBe(true);
+		expect(body()).toMatch(/or pick Magi above to swap the HBD you hold on Magi/);
+	});
+});
+
+describe('FX-6: a flip with Advanced off never settles the payout on Magi', () => {
+	it('a Bitcoin wallet flips BTC <- HIVE: HIVE stays on Hive and asks for an address; flipping back pays the wallet', async () => {
+		h.auth = {
+			status: 'authenticated',
+			value: {
+				did: 'did:pkh:bip122:000000000019d6689c085ae165831e93:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+				address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+				provider: 'reown'
+			}
+		};
+		const { st } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.btc, network: Network.btcMainnet }
+		);
+		await new Promise((r) => setTimeout(r, 300));
+		expect(advancedBox().checked).toBe(false);
+		expect(body()).toMatch(/To bc1qar0s.*\(you\) · Mainnet/);
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Swap token positions' }));
+		await waitFor(() => expect(st.to?.coin.value).toBe(Coin.hive.value));
+		await new Promise((r) => setTimeout(r, 300));
+		expect(st.to?.network.value).toBe(Network.hiveMainnet.value);
+		expect(advancedBox().checked).toBe(false);
+		expect(body()).toMatch(/To not set yet · Mainnet/);
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Swap token positions' }));
+		await waitFor(() => expect(st.to?.coin.value).toBe(Coin.btc.value));
+		await new Promise((r) => setTimeout(r, 300));
+		expect(st.to?.network.value).toBe(Network.btcMainnet.value);
+		expect(body()).toMatch(/To bc1qar0s.*\(you\) · Mainnet/);
+	});
+});
+
+describe('FX-1: the big "You receive" number is the expected output', () => {
+	it('100 HIVE -> HBD on Hive: no Altera fee taken off while the fee is switched off', async () => {
+		const { st } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet }
+		);
+		await until(() => h.calls.length > 1);
+		await new Promise((r) => setTimeout(r, 300));
+		st.fromAmount = '100';
+		await until(() => !!st.minAmountOut);
+		await new Promise((r) => setTimeout(r, 300));
+		// HBD has 3 decimals: the big number and the row are the same figure.
+		expect(Math.round(Number(st.toAmount) * 1000)).toBe(Number(st.expectedOutput));
 	});
 });

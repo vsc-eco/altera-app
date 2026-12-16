@@ -83,9 +83,17 @@ export const BTC_DEPOSIT_TIME_SENTENCE =
 	'Deposits are credited after about 6 Bitcoin blocks: about an hour, up to two when blocks are slow.';
 
 /**
+ * How long an Ethereum deposit takes to be credited: Ethereum finality, then
+ * the bridge proves the block. The deposit page's own figure
+ * (EthereumDeposit.svelte), so the two screens say the same.
+ */
+export const EVM_DEPOSIT_TIME_LABEL = 'About 30 minutes';
+
+/**
  * A swap's settlement time: the slowest network involved, except that a swap
- * PAID from Bitcoin waits for its deposit to be credited first, which is the
- * hour above rather than one block.
+ * PAID from Bitcoin or Ethereum waits for its deposit to be credited first:
+ * the hour above rather than one block, and the half hour above rather than
+ * "about a minute" (FX-11).
  */
 export function swapSettlementLabel(args: {
 	rail?: Network;
@@ -94,6 +102,7 @@ export function swapSettlementLabel(args: {
 	btcInvolved?: boolean;
 }): string {
 	if (args.from?.value === Network.btcMainnet.value) return BTC_DEPOSIT_TIME_LABEL;
+	if (args.from?.value === Network.ethMainnet.value) return EVM_DEPOSIT_TIME_LABEL;
 	return settlementLabel([
 		args.rail,
 		args.btcInvolved ? Network.btcMainnet : undefined,

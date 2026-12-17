@@ -145,6 +145,13 @@ export const evmUsdcGas = writable<{ gasLimit: number | null; rate: bigint | nul
 });
 
 /**
+ * The gas limit the EVM bridge sends an ETH withdrawal with when it names none
+ * (its egl key, setETHGasLimit; 0 = unset, the bridge's 21,000 default). The
+ * withdraw screen names none. null = not read.
+ */
+export const evmEthGasLimit = writable<number | null>(null);
+
+/**
  * ETH and USDC held on Magi: the EVM bridge's ledger keys, stored as decimal
  * strings (wei / USDC's 6 places), under the account's canonical DID. Zero
  * when the bridge is not enabled on this network.
@@ -158,7 +165,7 @@ async function fetchEvmBalances(did: string): Promise<{ eth: number; usdc: numbe
 		const result = await queryOnce(new GetStateByKeysStore(), {
 			variables: {
 				contractId: EVM_BRIDGE_CONTRACT_ID,
-				keys: [ethKey, usdcKey, 'pf-eth', 'pf-usdc', usdcRegistryKey, 'tgr-usdc']
+				keys: [ethKey, usdcKey, 'pf-eth', 'pf-usdc', usdcRegistryKey, 'tgr-usdc', 'egl']
 			},
 			policy: 'NetworkOnly'
 		});
@@ -171,6 +178,8 @@ async function fetchEvmBalances(did: string): Promise<{ eth: number; usdc: numbe
 		const usdcMinWithdrawal = Number(usdcRegistry[2]);
 		const usdcGasLimit = Number(usdcRegistry[4]);
 		const usdcRate = state['tgr-usdc'];
+		const egl = state['egl'];
+		evmEthGasLimit.set(egl && /^\d+$/.test(egl) ? Number(egl) : 0);
 		evmUsdcGas.set({
 			gasLimit: usdcRegistry.length > 4 && Number.isFinite(usdcGasLimit) ? usdcGasLimit : null,
 			rate: usdcRate && /^\d+$/.test(usdcRate) ? BigInt(usdcRate) : null

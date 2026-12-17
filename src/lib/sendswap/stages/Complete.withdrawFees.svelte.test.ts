@@ -7,7 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/svelte';
 import { WithdrawTxState, SwapTxState } from '$lib/sendswap/utils/txState.svelte';
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
-import { usdcWithdrawFee } from '$lib/magiTransactions/eth/withdrawFee';
+import { usdcWithdrawFee, ethWithdrawFee } from '$lib/magiTransactions/eth/withdrawFee';
 
 vi.mock('$lib/auth/store', () => ({
 	getAuth: () => () => ({
@@ -64,5 +64,32 @@ describe('Complete: withdrawals', () => {
 		s.expectedOutput = '3507871';
 		render(Harness, { txState: s });
 		expect(body()).toMatch(/Altera Fee \(0\.25%\)/);
+	});
+
+	it('an ETH withdrawal: about what arrives with the box ticked, the amount without', async () => {
+		const s = withdrawal(Coin.eth, Network.ethMainnet, '0.02');
+		s.evmWithdrawFee = ethWithdrawFee(
+			20_000_000_000_000_000,
+			0,
+			250_000,
+			1_487_474_633n,
+			true,
+			true
+		);
+		const { unmount } = render(Harness, { txState: s });
+		expect(body()).toMatch(/about 0\.018756262683500000 ETH/);
+		unmount();
+		const t = withdrawal(Coin.eth, Network.ethMainnet, '0.02');
+		t.evmWithdrawFee = ethWithdrawFee(
+			20_000_000_000_000_000,
+			0,
+			250_000,
+			1_487_474_633n,
+			false,
+			true
+		);
+		render(Harness, { txState: t });
+		expect(body()).toMatch(/0\.020000000000000000 ETH/);
+		expect(body()).not.toMatch(/about 0\.0187/);
 	});
 });

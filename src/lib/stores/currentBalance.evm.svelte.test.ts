@@ -23,6 +23,7 @@ vi.mock('$lib/magiTransactions/dhive', () => ({
 
 const {
 	accountBalance,
+	evmEthGasLimit,
 	evmMinDeposit,
 	evmProofFee,
 	evmUsdcGas,
@@ -130,5 +131,17 @@ describe('EVM bridge balances', () => {
 		startAccountPolling(alice);
 		await settle();
 		expect(get(evmUsdcGas)).toEqual({ gasLimit: null, rate: null });
+	});
+
+	it("reads the bridge's ETH gas limit (egl); unset is 0, the 21,000 default", async () => {
+		registry = { ...registry, egl: '250000' };
+		startAccountPolling(alice);
+		await settle();
+		expect(get(evmEthGasLimit)).toBe(250_000);
+		stopAccountPolling();
+		registry = {};
+		startAccountPolling(alice);
+		await settle();
+		expect(get(evmEthGasLimit)).toBe(0);
 	});
 });

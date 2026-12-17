@@ -11,7 +11,8 @@ vi.mock('$lib/auth/reown', () => ({
 }));
 vi.mock('@wagmi/core', () => ({ getBlock: (...a: unknown[]) => getBlock(...a) }));
 
-const { usdcWithdrawFee, fetchEthBaseFee, resetBaseFeeCache } = await import('./withdrawFee');
+const { usdcWithdrawFee, ethWithdrawFee, describeEvmWithdraw, fetchEthBaseFee, resetBaseFeeCache } =
+	await import('./withdrawFee');
 
 /** offgridlife's withdrawal of 12-16 (Magi nonce 3): the header's base fee
  *  behind its 4,974,949,266 wei fee cap (2 x base + 2 gwei). */
@@ -77,6 +78,51 @@ describe('usdcWithdrawFee', () => {
 		});
 		const g = usdcWithdrawFee(3_000_000, 3_000_000, 150_000, 100_000, null, BASE);
 		expect(g.priced).toBe(false);
+	});
+});
+
+describe('ethWithdrawFee', () => {
+	it("matches the bridge's own test: 60,000 gas at 1 gwei, a plain transfer back", () => {
+		// payout_test.go TestPayout_OwnWithdrawalKeepsItsRefund: prepaid
+		// safeGasFee(60,000, 1 gwei, x2, 2 gwei) = 0.00024; back = that - 21,000 x 3 gwei.
+		const f = ethWithdrawFee(10_000_000_000_000_000, 0, 60_000, 1_000_000_000n, true, true);
+		expect(f.held).toBe(240_000_000_000_000);
+		expect(f.back).toBe(240_000_000_000_000 - 63_000_000_000_000);
+		expect(f.arrives).toBe(10_000_000_000_000_000 - 240_000_000_000_000);
+	});
+
+	it('no egl set: the 21,000 default', () => {
+		const f = ethWithdrawFee(10_000_000_000_000_000, 0, 0, 1_000_000_000n, true, true);
+		expect(f.held).toBe(21_000 * 4_000_000_000);
+		expect(f.back).toBe(21_000 * 1_000_000_000);
+	});
+
+	it('gas on top: the amount arrives, the exact fee is on top of what leaves Magi', () => {
+		const f = ethWithdrawFee(
+			20_000_000_000_000_000,
+			50_000_000_000_000,
+			250_000,
+			1_000_000_000n,
+			false,
+			true
+		);
+		expect(f).toMatchObject({ arrivesExact: true, arrives: 20_000_000_000_000_000 });
+		expect(f.debit).toBe(20_000_000_000_000_000 + 1_000_000_000_000_000 + 50_000_000_000_000);
+		// the whole held gas is the user's: back = held - 21,000 x (base + tip)
+		expect(f.back).toBe(1_000_000_000_000_000 - 63_000_000_000_000);
+	});
+
+	it('unknown recipient: "back" assumes the whole limit burns', () => {
+		const f = ethWithdrawFee(20_000_000_000_000_000, 0, 250_000, 1_000_000_000n, true, null);
+		expect(f.back).toBe(250_000 * 1_000_000_000);
+	});
+
+	it('not priced: no gas figure, nothing promised', () => {
+		const f = ethWithdrawFee(20_000_000_000_000_000, 0, 250_000, null, true, true);
+		expect(f).toMatchObject({ held: null, arrives: null, back: null, priced: false });
+		const d = describeEvmWithdraw(f, (n) => String(n));
+		expect(d.gas).toBe('priced when it is sent');
+		expect(d.arrives).toBe('the amount less the gas');
 	});
 });
 

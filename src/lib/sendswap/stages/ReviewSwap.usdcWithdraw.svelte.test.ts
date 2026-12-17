@@ -7,7 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
 import { WithdrawTxState } from '$lib/sendswap/utils/txState.svelte';
-import { usdcWithdrawFee } from '$lib/magiTransactions/eth/withdrawFee';
+import { usdcWithdrawFee, ethWithdrawFee } from '$lib/magiTransactions/eth/withdrawFee';
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 
 const HIVE_LOGIN = {
@@ -128,5 +128,53 @@ describe('Review: no Altera fee on a withdrawal', () => {
 		await screen.findByText(/Altera Fee/);
 		expect(body()).not.toMatch(/9\.975/);
 		expect(body()).toMatch(/Altera Fee \(0\.0%\)\s*Free/);
+	});
+});
+
+describe('Review: ETH withdrawal to Ethereum', () => {
+	function ethWithdrawal(fee: ReturnType<typeof ethWithdrawFee>, deduct: boolean) {
+		const s = new WithdrawTxState();
+		s.from = { coin: Coin.eth, network: Network.magi };
+		s.to = { coin: Coin.eth, network: Network.ethMainnet };
+		s.fromAmount = '0.02';
+		s.toAmount = '0.02';
+		s.toUsername = '0x784b14d4C61c3b3D1Ef8c1D02123D2a482e6c151';
+		s.deductFee = deduct;
+		s.evmWithdrawFee = fee;
+		return s;
+	}
+
+	it('box ticked: fees shown, about what arrives, no "No fee"', async () => {
+		const fee = ethWithdrawFee(
+			20_000_000_000_000_000,
+			50_000_000_000_000,
+			250_000,
+			BASE,
+			true,
+			true
+		);
+		render(Harness, { txState: ethWithdrawal(fee, true), next: vi.fn(), goHome: vi.fn() });
+		await screen.findByText(/Bridge fees/);
+		const b = body();
+		expect(b).not.toMatch(/No fee/);
+		expect(b).toMatch(/From ETH on Magi[^0-9]*0\.020050000000000000 ETH/);
+		expect(b).toMatch(/0\.000050000000000000 ETH \+ about 0\.001243737316500000 ETH/);
+		expect(b).toMatch(/To ETH on Ethereum[^)]*\)\s*about 0\.018756262683500000 ETH/);
+	});
+
+	it('box cleared: the full amount arrives, the gas is on top of what leaves Magi', async () => {
+		const fee = ethWithdrawFee(
+			20_000_000_000_000_000,
+			50_000_000_000_000,
+			250_000,
+			BASE,
+			false,
+			true
+		);
+		render(Harness, { txState: ethWithdrawal(fee, false), next: vi.fn(), goHome: vi.fn() });
+		await screen.findByText(/Bridge fees/);
+		const b = body();
+		expect(b).toMatch(/To ETH on Ethereum[^)]*\)\s*0\.020000000000000000 ETH/);
+		expect(b).toMatch(/From ETH on Magi[^0-9]*about 0\.021293737316500000 ETH\s*Amount/);
 	});
 });

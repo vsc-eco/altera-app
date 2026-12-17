@@ -19,6 +19,7 @@
 	import { getHiveAssetName, getHbdAssetName } from '../../../client';
 	import { swapFeeExceedsGuard, swapFeeGuardReason, swapFeeLabelPct } from '$lib/pools/swapCalc';
 	import { payoutArrival, type EvmPayoutGas } from '$lib/magiTransactions/eth/payoutFee';
+	import { describeEvmWithdraw } from '$lib/magiTransactions/eth/withdrawFee';
 	import { valueLossLevel, valueLossMessage } from '$lib/sendswap/utils/swapValue';
 	import { numberFormatLanguage } from '$lib/constants';
 	import { getUsernameFromAuth } from '$lib/getAccountName';
@@ -771,20 +772,26 @@
 	let inUsd = $state<CoinAmount<Coin>>();
 	let feeInUsd = $state<CoinAmount<Coin>>();
 	/**
-	 * A USDC withdrawal to Ethereum: the bridge takes the gas out of the amount
-	 * and the proving fee on top, and gives the unburned gas back later. The
-	 * withdraw screen priced it (withdrawFee.ts); Review shows the same figures
-	 * instead of "No fee" and the amount as if it all arrived.
+	 * An ETH or USDC withdrawal to Ethereum: the bridge holds the gas (from the
+	 * amount, or on top for ETH without the Deduct box), charges the proving fee
+	 * on top and gives the unburned gas back later. The withdraw screen priced
+	 * it (withdrawFee.ts); Review shows the same figures instead of "No fee"
+	 * and the amount as if it all arrived.
 	 */
-	const usdcWithdraw = $derived(
-		txState.kind === 'withdraw' &&
-			txState.to?.network.value === Network.ethMainnet.value &&
-			txState.to?.coin.value === Coin.usdc.value
+	const evmWithdraw = $derived(
+		txState.kind === 'withdraw' && txState.to?.network.value === Network.ethMainnet.value
 			? (txState.evmWithdrawFee ?? null)
 			: null
 	);
+	const evmWithdrawText = $derived(
+		evmWithdraw
+			? describeEvmWithdraw(evmWithdraw, (u) =>
+					prettyWithDisplayUnit(new CoinAmount(u, toCoin, true))
+				)
+			: null
+	);
 	let total = $derived.by(() => {
-		if (usdcWithdraw) return new CoinAmount(usdcWithdraw.debit, fromCoin, true);
+		if (evmWithdraw?.debit != null) return new CoinAmount(evmWithdraw.debit, fromCoin, true);
 		const gross = new CoinAmount(effectiveFromAmount, fromCoin);
 		if (!txState.fee || isLightningWithdraw) return gross;
 		return gross.add(txState.fee);
@@ -902,7 +909,11 @@
 		});
 		// What arrives on Ethereum, when the payout goes there (FX-1).
 		const a = evmArrival(netToSmallest);
-		const arrives = usdcWithdraw ? usdcWithdraw.arrives : a ? (a.arrives ?? a.sent) : netToSmallest;
+		const arrives = evmWithdraw
+			? (evmWithdraw.arrives ?? netToSmallest)
+			: a
+				? (a.arrives ?? a.sent)
+				: netToSmallest;
 		new CoinAmount(arrives, toCoin, true).convertTo(Coin.usd, Network.lightning).then((usd) => {
 			outputInUsd = usd;
 		});
@@ -1029,7 +1040,11 @@
 										? ` (${senderAddress})`
 										: ''}</td
 								>
-								<td class="content">{prettyWithDisplayUnit(total)}</td>
+								<td class="content"
+									>{evmWithdrawText && !evmWithdraw?.deductFee
+										? evmWithdrawText.debit
+										: prettyWithDisplayUnit(total)}</td
+								>
 							</tr>
 						{/if}
 						<tr>
@@ -1046,7 +1061,7 @@
 							<td class="sm-caption label"
 								>{isLightningWithdraw
 									? 'V4V Fee'
-									: usdcWithdraw
+									: evmWithdraw
 										? 'Bridge fees (proving + Ethereum gas)'
 										: 'Fee'}</td
 							>
@@ -1078,10 +1093,8 @@
 											{/if}
 										</span>
 									</div>
-								{:else if usdcWithdraw}
-									{prettyWithDisplayUnit(new CoinAmount(usdcWithdraw.proofFee, toCoin, true))}
-									+ {usdcWithdraw.priced ? 'about' : 'at most'}
-									{prettyWithDisplayUnit(new CoinAmount(usdcWithdraw.held, toCoin, true))}
+								{:else if evmWithdrawText}
+									{evmWithdrawText.proof} + {evmWithdrawText.gas}
 								{:else if txState.rail?.value === Network.magi.value}
 									No fee
 								{:else if !txState.fee || !feeInUsd}
@@ -1132,17 +1145,11 @@
 									</td>
 								</tr>
 							{/if}
-							{#if usdcWithdraw}
+							{#if evmWithdrawText}
 								<tr>
 									<td class="icon"><Dot size="32" /></td>
 									<td class="sm-caption label">Gas not burned, back on Magi later</td>
-									<td class="content">
-										{#if usdcWithdraw.back !== null}
-											about {prettyWithDisplayUnit(new CoinAmount(usdcWithdraw.back, toCoin, true))}
-										{:else}
-											the unused part
-										{/if}
-									</td>
+									<td class="content">{evmWithdrawText.back}</td>
 								</tr>
 							{/if}
 							{#if exchangeFeePct !== null}
@@ -1186,9 +1193,8 @@
 												true
 											)
 										)}
-									{:else if usdcWithdraw}
-										{usdcWithdraw.priced ? 'about' : 'at least'}
-										{prettyWithDisplayUnit(new CoinAmount(usdcWithdraw.arrives, toCoin, true))}
+									{:else if evmWithdrawText}
+										{evmWithdrawText.arrives}
 										{#if outputInUsd}
 											<EqualApproximately size={16} />
 											{formatUsd(outputInUsd.toNumber())}

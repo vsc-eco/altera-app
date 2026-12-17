@@ -2,7 +2,7 @@ import { getContext, setContext } from 'svelte';
 import type { CoinAmount } from '$lib/currency/CoinAmount';
 import type { Coin, CoinOnNetwork, Network } from './sendOptions';
 import { getIntermediaryNetwork } from './getNetwork';
-import type { UsdcWithdrawFee } from '$lib/magiTransactions/eth/withdrawFee';
+import type { EvmWithdrawFee } from '$lib/magiTransactions/eth/withdrawFee';
 
 // ─── Base (fields every flow shares) ─────────────────────────────────────────
 
@@ -97,10 +97,10 @@ export class WithdrawTxState extends TxStateBase {
 	deductFee: boolean = $state(false);
 	/** Cap on the network fee in the source coin's smallest units. */
 	maxFee: number | undefined = $state(undefined);
-	/** A USDC withdrawal to Ethereum: what the bridge takes, sends and gives
-	 *  back (withdrawFee.ts), set by EthereumWithdraw so Review shows the same
-	 *  figures. undefined for every other withdrawal. */
-	evmWithdrawFee: UsdcWithdrawFee | undefined = $state(undefined);
+	/** An ETH or USDC withdrawal to Ethereum: what the bridge takes, sends and
+	 *  gives back (withdrawFee.ts), set by EthereumWithdraw so Review and the
+	 *  receipt show the same figures. undefined for every other withdrawal. */
+	evmWithdrawFee: EvmWithdrawFee | undefined = $state(undefined);
 }
 
 // ─── sHBD stake / unstake (dashboard staking widget) ─────────────────────────

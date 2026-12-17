@@ -25,22 +25,30 @@ export const BRIDGE_GAS_TIP_WEI = 2_000_000_000n;
 export const ERC20_TRANSFER_GAS = 65_000;
 const ONE_ETH = 10n ** 18n;
 
-export type UsdcWithdrawFee = {
-	/** Gas taken from the amount now, smallest units. The cap when not priced. */
-	held: number;
-	/** The most it can be: half the minimum withdrawal. */
-	heldMax: number;
-	/** What arrives on Ethereum (amount less held). */
-	arrives: number;
+/** What a withdrawal to Ethereum costs, in the withdrawn asset's smallest units. */
+export type EvmWithdrawFee = {
+	asset: 'eth' | 'usdc';
+	/** The gas comes out of the amount (always for USDC; ETH's Deduct box). */
+	deductFee: boolean;
+	/** Gas the bridge holds for the transfer. USDC not priced: the cap. ETH not priced: null. */
+	held: number | null;
+	/** The most it can be (USDC: half the minimum withdrawal); null = no cap. */
+	heldMax: number | null;
+	/** What arrives on Ethereum; null = the amount less a gas not priced yet. */
+	arrives: number | null;
+	/** The gas is on top: the amount arrives as it is. */
+	arrivesExact: boolean;
 	/** About what comes back to the Magi balance after it settles; null when not priced. */
 	back: number | null;
 	/** The proving fee, on top. */
 	proofFee: number;
-	/** What leaves the Magi balance now: amount + proving fee. */
-	debit: number;
-	/** false: the base fee or the bridge's rate is unknown, so held/arrives are the worst case. */
+	/** What leaves the Magi balance now; null = not priced. */
+	debit: number | null;
+	/** false: the base fee or a bridge setting is unknown: worst case or "priced when sent". */
 	priced: boolean;
 };
+/** The USDC call sites' name for it. */
+export type UsdcWithdrawFee = EvmWithdrawFee;
 
 /**
  * @param amount        what the user withdraws, smallest units
@@ -60,9 +68,17 @@ export function usdcWithdrawFee(
 ): UsdcWithdrawFee {
 	const heldMax = Math.floor(minWithdrawal / 2);
 	const debit = amount + proofFee;
+	const base = {
+		asset: 'usdc' as const,
+		deductFee: true,
+		arrivesExact: false,
+		heldMax,
+		proofFee,
+		debit
+	};
 	if (rate === null || baseFeeWei === null) {
 		const held = Math.min(heldMax, amount);
-		return { held, heldMax, arrives: amount - held, back: null, proofFee, debit, priced: false };
+		return { ...base, held, arrives: amount - held, back: null, priced: false };
 	}
 	const units = BigInt(gasLimit && gasLimit > 0 ? gasLimit : ERC20_TRANSFER_GAS);
 	const maxWei = units * (2n * baseFeeWei + BRIDGE_GAS_TIP_WEI);
@@ -78,7 +94,107 @@ export function usdcWithdrawFee(
 	const realWei = realUnits * (baseFeeWei + BRIDGE_GAS_TIP_WEI);
 	const back =
 		held > 0 && maxWei > realWei ? Number((BigInt(held) * (maxWei - realWei)) / maxWei) : 0;
-	return { held, heldMax, arrives: amount - held, back, proofFee, debit, priced: true };
+	return { ...base, held, arrives: amount - held, back, priced: true };
+}
+
+/** A plain ETH transfer's gas (constants.ETHTransferGas). */
+export const ETH_TRANSFER_GAS_UNITS = 21_000;
+
+/**
+ * An ETH withdrawal of the account's own balance (handlers.go unmapETH, queue.go
+ * issueQueued): sent with the bridge's ETH gas limit (egl; the screen sends no
+ * gas_limit), priced when it is sent at twice the base fee plus the 2 gwei tip.
+ * With the Deduct box that comes out of the amount; without it the amount
+ * arrives as it is and the gas is charged on top. With its queue empty the
+ * bridge sets aside exactly that fee (immediateETHFee); a queued one first
+ * holds its fee cap and returns the rest when it is sent. Once it settles,
+ * what the transfer did not burn comes back (settleWithdrawalGas: an own
+ * withdrawal's whole held gas is the user's).
+ *
+ * @param gasLimit     egl; 0 = the bridge's 21,000 default; null = not read
+ * @param recipientEoa true: a plain address (21,000 gas); false/null: it may
+ *                     burn the whole limit, so "back" is the least that returns
+ */
+export function ethWithdrawFee(
+	amount: number,
+	proofFee: number,
+	gasLimit: number | null,
+	baseFeeWei: bigint | null,
+	deductFee: boolean,
+	recipientEoa: boolean | null
+): EvmWithdrawFee {
+	const common = {
+		asset: 'eth' as const,
+		deductFee,
+		heldMax: null,
+		proofFee,
+		arrivesExact: !deductFee
+	};
+	if (gasLimit === null || baseFeeWei === null) {
+		return {
+			...common,
+			held: null,
+			arrives: deductFee ? null : amount,
+			back: null,
+			debit: deductFee ? amount + proofFee : null,
+			priced: false
+		};
+	}
+	const units = BigInt(gasLimit > 0 ? gasLimit : ETH_TRANSFER_GAS_UNITS);
+	const held = units * (2n * baseFeeWei + BRIDGE_GAS_TIP_WEI);
+	const burnUnits = recipientEoa === true ? BigInt(ETH_TRANSFER_GAS_UNITS) : units;
+	const real = burnUnits * (baseFeeWei + BRIDGE_GAS_TIP_WEI);
+	const back = held > real ? held - real : 0n;
+	const amt = BigInt(Math.round(amount));
+	const proof = BigInt(Math.round(proofFee));
+	if (deductFee) {
+		return {
+			...common,
+			held: Number(held),
+			arrives: Number(amt > held ? amt - held : 0n),
+			back: Number(back),
+			debit: Number(amt + proof),
+			priced: true
+		};
+	}
+	return {
+		...common,
+		held: Number(held),
+		arrives: amount,
+		back: Number(back),
+		debit: Number(amt + held + proof),
+		priced: true
+	};
+}
+
+const codeCache = new Map<string, boolean>();
+
+/**
+ * Whether `address` is a plain account (no code): an ETH transfer to it burns
+ * exactly 21,000 gas. A contract, or an account delegated to one (EIP-7702),
+ * runs code and may burn more. null when it cannot be read.
+ */
+export async function fetchIsPlainAccount(address: string): Promise<boolean | null> {
+	const key = address.toLowerCase();
+	const hit = codeCache.get(key);
+	if (hit !== undefined) return hit;
+	try {
+		const reown = await import('$lib/auth/reown');
+		reown.initModal();
+		const wagmiConfig = reown.wagmiConfig;
+		if (!wagmiConfig) return null;
+		const { getBytecode } = await import('@wagmi/core');
+		const code = await getBytecode(wagmiConfig, {
+			address: address as `0x${string}`,
+			chainId: ETH_CHAIN_ID
+		});
+		const plain = !code || code === '0x';
+		codeCache.set(key, plain);
+		return plain;
+	} catch (err) {
+		console.error('Ethereum code read failed', err);
+		return null;
+	}
 }
 
 const BASE_FEE_CACHE_MS = 30_000;
@@ -113,4 +229,28 @@ export async function fetchEthBaseFee(): Promise<bigint | null> {
 /** For tests. */
 export function resetBaseFeeCache() {
 	baseFeeCache = null;
+}
+
+/** The figures as the withdraw screen, Review and the receipt word them. */
+export function describeEvmWithdraw(
+	f: EvmWithdrawFee,
+	exact: (units: number) => string,
+	about: (units: number) => string = exact
+): { gasLabel: string; gas: string; arrives: string; back: string; proof: string; debit: string } {
+	const gasLabel = f.deductFee ? 'Ethereum gas, taken from the amount' : 'Ethereum gas, on top';
+	let gas: string;
+	if (f.held === null) gas = 'priced when it is sent';
+	else if (!f.priced && f.heldMax !== null) gas = `at most ${exact(f.heldMax)}`;
+	else
+		gas = `about ${about(f.held)}` + (f.heldMax !== null ? ` (at most ${exact(f.heldMax)})` : '');
+	let arrives: string;
+	if (f.arrivesExact && f.arrives !== null) arrives = exact(f.arrives);
+	else if (f.arrives === null) arrives = 'the amount less the gas';
+	else arrives = f.priced ? `about ${about(f.arrives)}` : `at least ${exact(f.arrives)}`;
+	const back = f.back === null ? 'the unused part' : `about ${about(f.back)}`;
+	let debit: string;
+	if (f.deductFee && f.debit !== null) debit = exact(f.debit);
+	else if (f.debit === null) debit = 'the amount, the gas and the proving fee';
+	else debit = `about ${exact(f.debit)}`;
+	return { gasLabel, gas, arrives, back, proof: exact(f.proofFee), debit };
 }

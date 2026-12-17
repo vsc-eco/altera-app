@@ -18,6 +18,7 @@
 		ALTERA_FEE_BPS,
 		swapPaysAlteraFee
 	} from '$lib/magiTransactions/hive/vscOperations/swap';
+	import { describeEvmWithdraw } from '$lib/magiTransactions/eth/withdrawFee';
 
 	const txState = requireTxState();
 
@@ -113,9 +114,16 @@
 		if (feeSmallest <= 0) return undefined;
 		return new CoinAmount(feeSmallest, toCoin, true);
 	});
-	// A USDC withdrawal to Ethereum: about what arrives (less the gas the
-	// bridge holds), as Review showed it (withdrawFee.ts).
+	// An ETH or USDC withdrawal to Ethereum: what arrives (less the gas the
+	// bridge holds, unless ETH's gas went on top), as Review showed it.
 	const evmWithdraw = $derived(txState.kind === 'withdraw' ? txState.evmWithdrawFee : undefined);
+	const evmArrives = $derived(
+		evmWithdraw
+			? describeEvmWithdraw(evmWithdraw, (u) =>
+					prettyWithDisplayUnit(new CoinAmount(u, toCoin, true))
+				).arrives
+			: undefined
+	);
 	let today = moment().format('MMM D, YYYY');
 
 	function redirect() {
@@ -162,11 +170,8 @@
 		<div class="amount">
 			{#if isSend}
 				<span class="sm-caption">Payment to {txState.kind === 'transfer' ? txState.toDisplayName : txState.toUsername}</span>
-				{#if evmWithdraw}
-					<h4>
-						{evmWithdraw.priced ? 'about' : 'at least'}
-						{prettyWithDisplayUnit(new CoinAmount(evmWithdraw.arrives, toCoin, true))}
-					</h4>
+				{#if evmWithdraw && !evmWithdraw.arrivesExact}
+					<h4>{evmArrives}</h4>
 					<span class="sm-caption"
 						>arrives on Ethereum: {prettyWithDisplayUnit(
 							new CoinAmount(txState.fromAmount, fromCoin)
@@ -196,9 +201,8 @@
 						<CoinNetworkIcon coin={toCoin} network={txState.to.network} size={32} />
 					</span>
 					<span class="to-amt">
-						{#if evmWithdraw}
-							{evmWithdraw.priced ? 'about' : 'at least'}
-							{prettyWithDisplayUnit(new CoinAmount(evmWithdraw.arrives, toCoin, true))}
+						{#if evmArrives}
+							{evmArrives}
 						{:else}
 							{prettyWithDisplayUnit(new CoinAmount(txState.toAmount, toCoin))}
 						{/if}

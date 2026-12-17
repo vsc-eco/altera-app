@@ -129,14 +129,63 @@ describe('buildEvmSwapInstruction', () => {
 		});
 	});
 
-	it('refuses a Bitcoin payout: an Ethereum sender has no BTC return address', () => {
-		const r = buildEvmSwapInstruction({
+	/** Owner 12-17: ETH or USDC on Ethereum -> BTC on Bitcoin (evm-mapping
+	 *  f0668ee). The bridge takes a plain Bitcoin address for a Bitcoin payout,
+	 *  and nothing else. */
+	describe('a Bitcoin payout', () => {
+		const toBtc = {
 			...toHive,
 			toCoin: Coin.btc.value,
 			toNetwork: Network.btcMainnet.value
+		};
+		const taproot = 'bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297';
+
+		it('pays a plain Bitcoin address, named as is', () => {
+			for (const addr of [
+				'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+				taproot,
+				'1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2',
+				'3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy'
+			]) {
+				const r = buildEvmSwapInstruction({ ...toBtc, recipient: addr });
+				expect(r.ok, addr).toBe(true);
+				if (r.ok) {
+					expect(r.recipient).toBe(addr);
+					expect(r.instruction).toBe(
+						`swap_to=${addr}&asset_out=btc&min_amount_out=${toBtc.minAmountOut}&destination_chain=BTC`
+					);
+				}
+			}
 		});
-		expect(r.ok).toBe(false);
-		expect(!r.ok && r.error).toMatch(/Magi, Hive or Ethereum/);
+
+		it('refuses anything but a mainnet Bitcoin address', () => {
+			for (const recipient of [
+				'lordbutterfly',
+				'0xF434fb109Fb6467e4FC37345c48A8b23F11d329B',
+				'did:pkh:bip122:000000000019d6689c085ae165831e93:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+				'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx',
+				'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdx'
+			]) {
+				const r = buildEvmSwapInstruction({ ...toBtc, recipient });
+				expect(r.ok, recipient).toBe(false);
+				expect(!r.ok && r.error, recipient).toMatch(/Bitcoin address/);
+			}
+		});
+
+		it('USDC uses the short keys, so a taproot address fits the 128-byte deposit', () => {
+			const r = buildEvmSwapInstruction({
+				...toBtc,
+				fromCoin: Coin.usdc.value,
+				channel: 'deposit_recipient',
+				recipient: taproot,
+				minAmountOut: '123456789'
+			});
+			expect(r.ok).toBe(true);
+			if (r.ok) {
+				expect(r.instruction).toBe(`s=${taproot}&a=btc&m=123456789&c=BTC`);
+				expect(new TextEncoder().encode(r.instruction).length).toBeLessThanOrEqual(128);
+			}
+		});
 	});
 
 	/**

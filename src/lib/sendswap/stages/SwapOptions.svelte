@@ -1541,7 +1541,15 @@
 		// Where it can settle: the chain rules come before the receiver and the
 		// floor are read, so a receiver and floor that pass ask only that.
 		const onEth = to.network.value === Network.ethMainnet.value;
-		const rule = build(onEth ? '0x0000000000000000000000000000000000000001' : 'abc', '1');
+		const onBtc = to.network.value === Network.btcMainnet.value;
+		const rule = build(
+			onEth
+				? '0x0000000000000000000000000000000000000001'
+				: onBtc
+					? 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'
+					: 'abc',
+			'1'
+		);
 		if (!rule.ok) return rule.error;
 		// The rest needs the real receiver and floor. Until both are there the
 		// field and the quote say what is missing.

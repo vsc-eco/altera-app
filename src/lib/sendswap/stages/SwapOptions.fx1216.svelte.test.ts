@@ -1189,7 +1189,7 @@ describe('Owner 17.12 drive: a swap paid from Ethereum that the bridge would ref
 	});
 	afterEach(() => minDeposit.update((m) => ({ ...m, usdc: null })));
 
-	it('USDC on Ethereum -> BTC on Bitcoin: the card says where it can settle, Review stays shut', async () => {
+	it('USDC on Ethereum -> BTC on Bitcoin to a Bitcoin address: Review opens (owner 12-17)', async () => {
 		h.auth = evmLogin;
 		const { st, editStage } = mount(
 			{ coin: Coin.usdc, network: Network.ethMainnet },
@@ -1202,11 +1202,8 @@ describe('Owner 17.12 drive: a swap paid from Ethereum that the bridge would ref
 		await fireEvent.input(await recipient(), {
 			target: { value: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq' }
 		});
-		await waitFor(() =>
-			expect(body()).toMatch(/A swap paid with USDC can settle on Magi, Hive or Ethereum\./)
-		);
-		await new Promise((r) => setTimeout(r, 400));
-		expect(editStage).not.toHaveBeenLastCalledWith(true);
+		await waitFor(() => expect(editStage).toHaveBeenLastCalledWith(true));
+		expect(body()).not.toMatch(/can settle on/);
 	});
 
 	it('USDC on Ethereum -> HBD on Magi: a Bitcoin receiver is too long for the deposit, a 0x one fits', async () => {

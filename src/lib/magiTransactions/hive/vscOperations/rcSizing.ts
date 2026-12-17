@@ -39,6 +39,7 @@ export {
 	addLiquidityRcLimit,
 	maxHbdForPoolDeposit,
 	SWAP_HBD_MIN_RC,
+	SWAP_HBD_CUSTOM_MIN_RC,
 	hbdSwapRcLimit,
 	maxHbdForSwap
 } from '$lib/calc';
@@ -243,11 +244,13 @@ export function poolDepositHbdCapMessage(maxHbdMilli: number, minRc: number): st
 export async function sizeHbdSwap(
 	did: string,
 	hbdPulledFromMagi: number,
-	cap: number
+	cap: number,
+	/** SWAP_HBD_CUSTOM_MIN_RC for HBD into a custom token's pool. */
+	minRc: number = SWAP_HBD_MIN_RC
 ): Promise<RcSizing | undefined> {
 	const rc = await fetchRcAndHbd(did);
 	if (!rc) return undefined;
-	return hbdSwapRcLimit(rc.available, rc.hbdMilli, hbdPulledFromMagi, cap);
+	return hbdSwapRcLimit(rc.available, rc.hbdMilli, hbdPulledFromMagi, cap, minRc);
 }
 
 /**

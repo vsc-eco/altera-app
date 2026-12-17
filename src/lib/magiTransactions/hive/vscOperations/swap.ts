@@ -106,17 +106,20 @@ export function applyAlteraFeeBig(amountSmallestUnits: bigint): bigint {
  */
 export const SWAP_CONTRACT_ID = DEX_ROUTER_CONTRACT_ID;
 
-/** rc_limit of a swap kept on Magi signed by a Hive wallet (see getHiveSwapOp).
- *  Two hops: 1.5x the most a two-hop swap used in the 12-17 mainnet dry runs
- *  of all 56 pairs, 2,112 RC (STARPRO->LASSECASH; custom tokens and the
- *  mapped assets cost the most). The 2,400 before left a custom-to-custom
- *  swap 14% headroom, and one that runs out is charged its whole limit. */
-export const SWAP_ONE_HOP_RC_LIMIT = 1400;
+/** rc_limit of a swap signed by a Hive wallet (see getHiveSwapOp), kept on
+ *  Magi or paid out on Hive: 1.5x the most each kind used in the 12-17
+ *  mainnet dry runs (every pair, each way, kept on Magi, paid out on Hive, and
+ *  with the Hive wallet's return address). One that runs out is charged its
+ *  whole limit.
+ *  One hop: BTC->HBD paid out on Hive 975 (HBD->ETH from the Hive wallet
+ *  952), so 1,500; the 1,400 before left the first 1.44x.
+ *  Two hops: STARPRO->LASSECASH 2,112, so 3,200; the 2,400 before left a
+ *  custom-to-custom swap 14% headroom. */
+export const SWAP_ONE_HOP_RC_LIMIT = 1500;
 export const SWAP_TWO_HOP_RC_LIMIT = 3200;
-/** One hop through a custom token's pool: those used up to 1,103 RC on
- *  12-17 (LASSECASH->HBD; HBD->LASSECASH 1,081), 1.27x under the 1,400 the
- *  native pairs (940 at most) keep. 1.5x of it. */
-export const SWAP_CUSTOM_ONE_HOP_RC_LIMIT = 1700;
+/** One hop through a custom token's pool: LASSECASH->HBD paid out on Hive
+ *  1,176 (1,103 kept on Magi; HBD->LASSECASH 1,090), 1.5x of it. */
+export const SWAP_CUSTOM_ONE_HOP_RC_LIMIT = 1800;
 /** RC on top for a swap paid from the Hive wallet (return_address on HIVE). */
 export const HIVE_RETURN_EXTRA_RC = 600;
 

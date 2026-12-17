@@ -1351,6 +1351,18 @@
 		return exceedsPoolDepthForRoute(BigInt(fromAmountInt), swapRoute);
 	});
 
+	/** The amount buys nothing once the fees are off (10 3SP is worth about
+	 *  0.001 HBD): Review is held by `swapFieldsValid`, and the card said
+	 *  nothing about why (owner 17.12). */
+	const quoteGivesNothing = $derived(
+		!!swapResult &&
+			!!txState.to &&
+			!!txState.fromAmount &&
+			txState.fromAmount !== '0' &&
+			(!txState.toAmount || txState.toAmount === '0') &&
+			!exceedsPoolDepth
+	);
+
 	// Combined: enable button when swap fields valid, destination valid, not same coin, has balance,
 	// and pool-based swap calc has completed (swapResult non-null). Without swapResult the fee
 	// details aren't available and the tx would be built with stale/missing min_amount_out.
@@ -2943,6 +2955,10 @@
 		<span class="section-error-inline">Not enough pool liquidity</span>
 	{:else if exceedsPoolDepth}
 		<span class="section-error-inline">Pool can't absorb this amount</span>
+	{:else if quoteGivesNothing && txState.to}
+		<span class="section-error-inline"
+			>Too small: you would get 0 {coinDisplayLabel(txState.to.coin)}.</span
+		>
 	{:else if btcPayoutBelowDust && btcPayoutFee}
 		<!-- Short (owner 17.12), and it names the floor: the card shows no
 		     Minimum line. The floor is the contract's minimum plus the least

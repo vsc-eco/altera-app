@@ -975,6 +975,79 @@ describe('Owner 17.12: the Buy amount can be typed', () => {
 		expect(editStage).toHaveBeenLastCalledWith(false);
 	}, 20_000);
 
+	// Owner 17.12: "writing in lower number window still doesnt update the
+	// top number". An emptied box was never passed on to the other one, so
+	// the next key typed in Buy was added to a stale number (5000 typed read
+	// 16615000).
+	it('clearing Sell empties Buy, and Buy typed next is taken as typed', async () => {
+		const { st } = mount(
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet }
+		);
+		await until(() => h.calls.length > 1);
+		await new Promise((r) => setTimeout(r, 300));
+		await typeInto(sellInput(), '0.5');
+		await until(() => !!st.expectedOutput);
+		await waitFor(() => expect(buyInput().value).not.toBe(''));
+		await typeInto(sellInput(), '');
+		await waitFor(() => expect(buyInput().value).toBe(''));
+		await typeInto(buyInput(), '7');
+		await until(() => !!st.fromAmount && st.fromAmount !== '0');
+		await new Promise((r) => setTimeout(r, 300));
+		expect(buyInput().value).toBe('7');
+		expect(Number(st.toAmount)).toBeGreaterThanOrEqual(7);
+		expect(sellInput().value).toBe(st.fromAmount);
+	});
+
+	it('after Buy was typed and cleared, clearing Sell still empties Buy', async () => {
+		const { st } = mount(
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet }
+		);
+		await until(() => h.calls.length > 1);
+		await new Promise((r) => setTimeout(r, 300));
+		await typeInto(buyInput(), '20');
+		await until(() => !!st.fromAmount && st.fromAmount !== '0');
+		await typeInto(buyInput(), '');
+		await waitFor(() => expect(sellInput().value).toBe(''));
+		await typeInto(sellInput(), '0.5');
+		await until(() => st.fromAmount === '0.5' && !!st.expectedOutput);
+		await waitFor(() => expect(buyInput().value).not.toBe(''));
+		await typeInto(sellInput(), '');
+		await waitFor(() => expect(buyInput().value).toBe(''));
+	});
+
+	it('clearing Buy empties Sell', async () => {
+		const { st } = mount(
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet }
+		);
+		await until(() => h.calls.length > 1);
+		await new Promise((r) => setTimeout(r, 300));
+		await typeInto(buyInput(), '20');
+		await until(() => !!st.fromAmount && st.fromAmount !== '0');
+		await waitFor(() => expect(sellInput().value).toBe(st.fromAmount));
+		await typeInto(buyInput(), '');
+		await waitFor(() => expect(sellInput().value).toBe(''));
+		expect(st.fromAmount === '' || st.fromAmount === '0').toBe(true);
+	});
+
+	// Owner 17.12: 10 3SP (about 0.001 HBD) held Review with nothing said.
+	it('an amount that buys nothing says so', async () => {
+		const { st, editStage } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet }
+		);
+		await until(() => h.calls.length > 1);
+		await new Promise((r) => setTimeout(r, 300));
+		await typeInto(sellInput(), '0.001');
+		await waitFor(() => expect(body()).toMatch(/Too small: you would get 0 HBD\./));
+		expect(st.toAmount === '' || st.toAmount === '0').toBe(true);
+		expect(editStage).not.toHaveBeenLastCalledWith(true);
+		await typeInto(sellInput(), '10');
+		await waitFor(() => expect(body()).not.toMatch(/you would get 0/));
+	});
+
 	it('the Buy box cannot be typed in before there is a route', async () => {
 		mount(
 			{ coin: Coin.hive, network: Network.hiveMainnet },

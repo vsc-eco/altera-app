@@ -151,8 +151,19 @@
 		const defaultFrom = isReownBtc ? btcFromOption : isHive ? hiveFromOption : btcFromOption;
 		const defaultTo = isReownBtc ? hiveToOption : isHive ? btcToOption : hiveToOption;
 
-		const fromOpt = isReownBtc ? btcFromOption : (findFromOpt(stored?.fromCoin) ?? defaultFrom);
-		const toOpt = isReownBtc ? hiveToOption : (findToOpt(stored?.toCoin) ?? defaultTo);
+		// A saved source this login cannot pay from is not restored (owner,
+		// 17.12): a Hive login that once picked BTC opens on HIVE again.
+		const storedFrom = findFromOpt(stored?.fromCoin);
+		const fromOpt = isReownBtc
+			? btcFromOption
+			: storedFrom && isFromTokenAllowed(storedFrom.coin.value)
+				? storedFrom
+				: defaultFrom;
+		const storedTo = isReownBtc ? hiveToOption : (findToOpt(stored?.toCoin) ?? defaultTo);
+		// The source fell back to the default and now matches the saved target
+		// (BTC -> HIVE saved, HIVE restored): take the default target instead.
+		const toOpt =
+			storedTo && fromOpt && storedTo.coin.value === fromOpt.coin.value ? defaultTo : storedTo;
 		const fromNet = fromOpt ? nativeNetworkFor(fromOpt.coin.value) : undefined;
 		const toNet = toOpt ? nativeNetworkFor(toOpt.coin.value) : undefined;
 
@@ -188,43 +199,8 @@
 		}
 	});
 
-	/**
-	 * Track the last value we auto-filled into toUsername from the
-	 * connected wallet. We only overwrite toUsername when its current
-	 * value matches what we last wrote — that way a user-typed value is
-	 * never clobbered, but a previously-auto-filled value gets cleared
-	 * once the target chain no longer matches the wallet's chain.
-	 */
-	let lastAutofilledReceiver = $state<string | null>(null);
-
-	$effect(() => {
-		if (!auth.value) return;
-		const provider = auth.value.provider;
-		const toValue = txState.to?.coin.value;
-
-		const walletMatchesTo =
-			(provider === 'aioha' && (toValue === Coin.hive.value || toValue === Coin.hbd.value)) ||
-			(provider === 'reown' && toValue === Coin.btc.value);
-
-		const walletReceiver = getUsernameFromAuth(auth) ?? auth.value.address ?? '';
-
-		// Reads of and writes to toUsername must stay untracked — otherwise
-		// writing re-fires the effect and we hit effect_update_depth_exceeded.
-		untrack(() => {
-			const current = txState.toUsername;
-			if (walletMatchesTo && walletReceiver) {
-				if (!current || current === lastAutofilledReceiver) {
-					if (current !== walletReceiver) {
-						txState.toUsername = walletReceiver;
-					}
-					lastAutofilledReceiver = walletReceiver;
-				}
-			} else if (current === lastAutofilledReceiver && current) {
-				txState.toUsername = '';
-				lastAutofilledReceiver = null;
-			}
-		});
-	});
+	// The receiver is never filled in from the login: the field opens empty
+	// and the swap waits for an address (owner, 17.12).
 
 	let { assetOptions, networkOptions } = $state<ReturnType<typeof solveNetworkConstraints>>({
 		assetOptions: [],
@@ -889,22 +865,28 @@
 		// the user can actually pay from on its native chain. Aioha = Hive L1 →
 		// HIVE/HBD; reown BTC (Leather/Xverse via BitcoinAdapter) → BTC.
 		//
-		// BTC is offered to EVERY login, which it was not before. Paying with BTC
-		// does not need a Bitcoin wallet login: the mapping bot issues a deposit
-		// address and the user pays it from any wallet or exchange, by hand or by
-		// scanning the QR. Only SENDING it from the app needs the login
-		// (btcWalletLogin below). A failed swap goes back to the address that sent
-		// the BTC — proven by the bot, not taken from the login — so a Hive or EVM
-		// login costs nothing here. Showing BTC as "Not supported by your wallet"
-		// hid a route that works.
-		const btc = new Set([Coin.btc.value]);
-		if (provider === 'aioha') return new Set([Coin.hive.value, Coin.hbd.value, ...btc]);
-		if (provider === 'reown') return btc;
+		// The owner's rule (17.12): the asset paid must be in the connected
+		// wallet. BTC is paid by a Bitcoin wallet login only, not by a Hive or EVM
+		// login paying a deposit address by hand; the picker says which wallet to
+		// connect (`blockedReason`).
+		if (provider === 'aioha') return new Set([Coin.hive.value, Coin.hbd.value]);
+		if (provider === 'reown' && did.startsWith('did:pkh:bip122:')) {
+			return new Set([Coin.btc.value]);
+		}
 		return new Set<string>();
 	});
 
 	function isFromTokenAllowed(value: string): boolean {
 		return fromAllowedValues.has(value);
+	}
+
+	/** What a refused source needs, for the picker's tooltip. */
+	function blockedReason(value: string): string {
+		if (value === Coin.btc.value) return 'Connect a Bitcoin wallet to pay with BTC';
+		if (value === Coin.hive.value || value === Coin.hbd.value) {
+			return `Log in with Hive to pay with ${value.toUpperCase()}`;
+		}
+		return 'Not supported by your wallet';
 	}
 
 	/**
@@ -1205,6 +1187,11 @@
 		}
 		if (isReownEvm && isBtcAsset) {
 			setError('Your EVM wallet cannot sign BTC — connect a Bitcoin wallet instead');
+			return false;
+		}
+		// Any other source the login cannot pay from (a Hive login and BTC).
+		if (!isFromTokenAllowed(fromCoinDef.value)) {
+			setError(blockedReason(fromCoinDef.value));
 			return false;
 		}
 		return true;
@@ -2077,7 +2064,7 @@
 							<span class="chip-role-badge">{isFrom ? 'FROM' : 'TO'}</span>
 						{/if}
 						{#if walletBlocked}
-							<Tooltip>Not supported by your wallet</Tooltip>
+							<Tooltip>{blockedReason(token.value)}</Tooltip>
 						{/if}
 					</button>
 				{/each}

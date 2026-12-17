@@ -277,20 +277,24 @@ describe('FX-6: turning Advanced off lands on a mainnet the login can use', () =
 });
 
 describe('FX-5: a custom token can be paid to someone else', () => {
-	it('"Send to address" is enabled for a Magi-only output', async () => {
-		mount(
+	it('a Magi-only output is paid to the address typed, and only that', async () => {
+		const { st } = mount(
 			{ coin: Coin.hbd, network: Network.magi },
 			{ coin: customTokenCoin(token), network: Network.magi }
 		);
 		await ensureAdvanced();
-		await waitFor(() => expect(body()).toMatch(/Send to address/));
-		const card = [...document.querySelectorAll('button.dest-card')].find((b) =>
-			/Send to address/.test(b.textContent ?? '')
-		) as HTMLButtonElement;
-		expect(card.disabled).toBe(false);
-		await fireEvent.click(card);
-		await waitFor(() => expect(card.classList.contains('selected')).toBe(true));
-		expect(body()).toMatch(/Pay someone else on Magi/);
+		// No "my own wallet" card: the field is the only way to name a receiver.
+		expect(document.querySelector('button.dest-card')).toBeNull();
+		const box = (await waitFor(() => {
+			const t = document.querySelector('.dest-address-section textarea');
+			expect(t).not.toBeNull();
+			return t;
+		})) as HTMLTextAreaElement;
+		expect(box.value).toBe('');
+		expect(box.disabled).toBe(false);
+		expect(st.toUsername).toBe('');
+		await fireEvent.input(box, { target: { value: 'bob' } });
+		await waitFor(() => expect(st.toUsername).toBe('bob'));
 	});
 });
 
@@ -407,7 +411,7 @@ describe('FX-6: the Hive-source notice points at Magi only where Magi is offered
 });
 
 describe('FX-6: a flip with Advanced off never settles the payout on Magi', () => {
-	it('a Bitcoin wallet flips BTC <- HIVE: HIVE stays on Hive and asks for an address; flipping back pays the wallet', async () => {
+	it('a Bitcoin wallet flips BTC <- HIVE: both payouts stay on mainnet, the receiver is never the wallet', async () => {
 		h.auth = {
 			status: 'authenticated',
 			value: {
@@ -422,7 +426,9 @@ describe('FX-6: a flip with Advanced off never settles the payout on Magi', () =
 		);
 		await new Promise((r) => setTimeout(r, 300));
 		expect(advancedBox().checked).toBe(false);
-		expect(body()).toMatch(/To bc1qar0s.*\(you\) · Mainnet/);
+		expect(body()).toMatch(/To not set yet · Mainnet/);
+		expect(body()).not.toMatch(/\(you\)/);
+		expect(st.toUsername).toBe('');
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Swap token positions' }));
 		await waitFor(() => expect(st.to?.coin.value).toBe(Coin.hive.value));
@@ -435,7 +441,8 @@ describe('FX-6: a flip with Advanced off never settles the payout on Magi', () =
 		await waitFor(() => expect(st.to?.coin.value).toBe(Coin.btc.value));
 		await new Promise((r) => setTimeout(r, 300));
 		expect(st.to?.network.value).toBe(Network.btcMainnet.value);
-		expect(body()).toMatch(/To bc1qar0s.*\(you\) · Mainnet/);
+		expect(body()).toMatch(/To not set yet · Mainnet/);
+		expect(st.toUsername).toBe('');
 	});
 });
 
@@ -484,8 +491,6 @@ describe('FX-1: the big "You receive" number is the expected output', () => {
  * brings in Magi. The field is now on the card.
  */
 describe('the simple card has an address field', () => {
-	const field = () => screen.queryByRole('textbox', { name: 'Recipient address' });
-
 	it('Hive login, HIVE on Hive -> BTC on Bitcoin: the field is on the card, Advanced stays off', async () => {
 		const { st } = mount(
 			{ coin: Coin.hive, network: Network.hiveMainnet },
@@ -510,22 +515,46 @@ describe('the simple card has an address field', () => {
 		expect(st.to?.network.value).toBe(Network.btcMainnet.value);
 	});
 
-	it('Hive login, HIVE -> HBD on Hive: own wallet by default, the field on request, and back', async () => {
-		mount(
+	it('Hive login, HIVE -> HBD on Hive: the field is there and empty, the login is never filled in', async () => {
+		const { st, editStage } = mount(
 			{ coin: Coin.hive, network: Network.hiveMainnet },
-			{ coin: Coin.hbd, network: Network.hiveMainnet }
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
+			'10'
 		);
+		const box = (await screen.findByRole('textbox', {
+			name: 'Recipient address'
+		})) as HTMLTextAreaElement;
 		await new Promise((r) => setTimeout(r, 300));
-		expect(field()).toBeNull();
-		expect(body()).toMatch(/To alice \(you\)/);
+		expect(box.value).toBe('');
+		expect(body()).not.toMatch(/\(you\)/);
+		expect(body()).toMatch(/To not set yet/);
+		expect(st.toUsername).toBe('');
+		expect(screen.queryByRole('button', { name: 'Send to another address' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Send to my wallet' })).toBeNull();
+		expect(editStage).not.toHaveBeenLastCalledWith(true);
 
-		await fireEvent.click(screen.getByRole('button', { name: 'Send to another address' }));
-		expect(await screen.findByRole('textbox', { name: 'Recipient address' })).toBeTruthy();
+		await fireEvent.input(box, { target: { value: 'alice' } });
+		await waitFor(() => expect(st.toUsername).toBe('alice'));
+		expect(body()).toMatch(/To alice/);
 		expect(advancedBox().checked).toBe(false);
+	});
 
-		await fireEvent.click(screen.getByRole('button', { name: 'Send to my wallet' }));
-		await waitFor(() => expect(field()).toBeNull());
-		expect(body()).toMatch(/To alice \(you\)/);
+	it('Hive login, HIVE -> HBD on Hive: "@alice" is refused, only the bare name is accepted', async () => {
+		const { st, editStage } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
+			'10'
+		);
+		const box = await screen.findByRole('textbox', { name: 'Recipient address' });
+		await fireEvent.input(box, { target: { value: '@alice' } });
+		await waitFor(() =>
+			expect(document.querySelector('.recipient-field .dest-error')?.textContent).toMatch(
+				/Type the name without the @: alice/
+			)
+		);
+		await new Promise((r) => setTimeout(r, 600));
+		expect(editStage).not.toHaveBeenLastCalledWith(true);
+		expect(st.toUsername).toBe('@alice');
 	});
 });
 
@@ -576,5 +605,83 @@ describe('the simple card says why a payout under the bridge minimum cannot go',
 				/A payout on Ethereum needs at least 3 USDC after the bridge's proving fee/
 			)
 		);
+	});
+});
+
+/**
+ * The owner's rule (17.12): the asset paid must be in the connected wallet. Any
+ * other pairing says which wallet to connect, shows no balance, and holds Review.
+ */
+describe('a source the connected wallet cannot pay from asks for that wallet', () => {
+	const evmLogin = {
+		status: 'authenticated',
+		value: {
+			did: 'did:pkh:eip155:1:0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045',
+			address: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045',
+			provider: 'reown'
+		}
+	};
+	const notice = () => document.querySelector('.wallet-connect-notice');
+
+	it('Hive login, ETH on Ethereum: "Connect an EVM wallet", the sign-out said, Review held', async () => {
+		const { editStage } = mount(
+			{ coin: Coin.eth, network: Network.ethMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			'0.01'
+		);
+		await waitFor(() => expect(notice()).not.toBeNull());
+		expect(notice()!.textContent).toMatch(/Connect an EVM wallet to pay with ETH on Ethereum/);
+		expect(screen.getByRole('button', { name: 'Connect EVM wallet' })).toBeTruthy();
+		expect(notice()!.textContent).toMatch(/This signs you out of @alice/);
+		expect(body()).not.toMatch(/paid by your own Ethereum wallet/);
+		await new Promise((r) => setTimeout(r, 400));
+		expect(editStage).not.toHaveBeenLastCalledWith(true);
+	});
+
+	it('Hive login, USDC on Ethereum: the same instruction', async () => {
+		mount(
+			{ coin: Coin.usdc, network: Network.ethMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
+			'5'
+		);
+		await waitFor(() => expect(notice()).not.toBeNull());
+		expect(notice()!.textContent).toMatch(/Connect an EVM wallet to pay with USDC on Ethereum/);
+	});
+
+	it('EVM login, BTC on Bitcoin: "Connect a Bitcoin wallet", Review held, nothing about Hive', async () => {
+		h.auth = evmLogin;
+		const { editStage } = mount(
+			{ coin: Coin.btc, network: Network.btcMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			'0.001'
+		);
+		await waitFor(() => expect(notice()).not.toBeNull());
+		expect(notice()!.textContent).toMatch(/Connect a Bitcoin wallet to pay with BTC on Bitcoin/);
+		expect(screen.getByRole('button', { name: 'Connect Bitcoin wallet' })).toBeTruthy();
+		expect(notice()!.textContent).not.toMatch(/signs you out/);
+		await new Promise((r) => setTimeout(r, 400));
+		expect(editStage).not.toHaveBeenLastCalledWith(true);
+	});
+
+	it('EVM login, ETH on Ethereum: no notice, the wallet pays', async () => {
+		h.auth = evmLogin;
+		mount(
+			{ coin: Coin.eth, network: Network.ethMainnet },
+			{ coin: Coin.usdc, network: Network.ethMainnet },
+			'0.01'
+		);
+		await new Promise((r) => setTimeout(r, 400));
+		expect(notice()).toBeNull();
+	});
+
+	it('EVM login, HIVE on Hive: the Hive notice, unchanged', async () => {
+		h.auth = evmLogin;
+		mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
+			'10'
+		);
+		await waitFor(() => expect(document.querySelector('.hive-connect-notice')).not.toBeNull());
+		expect(notice()).toBeNull();
 	});
 });

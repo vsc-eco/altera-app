@@ -2,7 +2,7 @@
 	import SwapFees from './SwapFees.svelte';
 	import SwapAmountField from './SwapAmountField.svelte';
 	import { getAuth } from '$lib/auth/store';
-	import { getAccountNameFromAddress, getUsernameFromAuth } from '$lib/getAccountName';
+	import { getAccountNameFromAddress } from '$lib/getAccountName';
 	import {
 		getFee,
 		getTxSessionId,
@@ -27,7 +27,7 @@
 	} from '$lib/sendswap/utils/sendOptions';
 	import AmountInput from '$lib/currency/AmountInput.svelte';
 	import PillButton from '$lib/PillButton.svelte';
-	import { ArrowDown, ArrowUpDown, ChevronRight, Search, Send, Wallet, X } from '@lucide/svelte';
+	import { ArrowDown, ArrowUpDown, ChevronRight, Search, X } from '@lucide/svelte';
 	import { CoinAmount, formatUsd, formatUsdCost } from '$lib/currency/CoinAmount';
 	import { usdPerUnit } from '$lib/currency/convert';
 	import Dialog from '$lib/zag/Dialog.svelte';
@@ -41,12 +41,12 @@
 	import { bridgeMinimum, isBelowMinimum, minimumHint } from '$lib/sendswap/utils/bridgeMinimums';
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
 	import HiveSourceConnectNotice from '$lib/sendswap/components/HiveSourceConnectNotice.svelte';
-	import EvmSourceWalletNotice from '$lib/sendswap/components/EvmSourceWalletNotice.svelte';
+	import WalletSourceConnectNotice from '$lib/sendswap/components/WalletSourceConnectNotice.svelte';
 	import {
 		isSourceOffered,
 		mustMoveSourceToMagi,
-		needsEvmWallet,
-		needsHiveConnection
+		needsHiveConnection,
+		walletNeededToPay
 	} from '$lib/sendswap/utils/sourceNetworks';
 	import { checkReceiverFormat } from '$lib/sendswap/utils/receiverFormat';
 	import { isAddress } from 'viem';
@@ -83,7 +83,6 @@
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
 	import { browser } from '$app/environment';
 	import {
-		canUseMainnetSelf,
 		recipientHint,
 		resolveDestNetwork,
 		validateRecipient,
@@ -621,19 +620,20 @@
 	);
 
 	/**
-	 * Paying from Ethereum with a login that cannot sign there — a Hive one.
+	 * Paying from Ethereum or Bitcoin with a login that is not that wallet.
 	 *
-	 * NOT the Hive case's twin in what it does. There the signature has to be
-	 * obtained before the swap can be built, so the card asks for it and holds
-	 * Review. Here it is obtained AT Review, from a wallet installed in this
-	 * browser (the Ethereum deposit page's own route, `withSideWallet`), so
-	 * nothing is held back: this only names the step and explains why no
-	 * balance is shown. Gating Review on it would refuse a swap the wallet can
-	 * plainly make.
+	 * The owner's rule (17.12): the asset paid must be in the connected wallet.
+	 * The card says to connect it (WalletSourceConnectNotice), shows no balance
+	 * it cannot read, and holds Review, the same way it does for Hive above.
 	 */
-	const evmSourceUsesBrowserWallet = $derived(
-		!!txState.from && needsEvmWallet(txState.from.network.value, auth)
-	);
+	const sourceNeedsWallet = $derived.by<'evm' | 'btc' | undefined>(() => {
+		if (!txState.from) return undefined;
+		const w = walletNeededToPay(txState.from.network.value, auth);
+		return w === 'evm' || w === 'btc' ? w : undefined;
+	});
+
+	/** Any wallet the source still needs connected: every Review gate reads this. */
+	const sourceBlocked = $derived(hiveSourceNeedsConnect || !!sourceNeedsWallet);
 
 	// Custom-token balances live outside the native balance poller, so refresh
 	// them here — and on every account switch, or the picker would keep showing
@@ -685,15 +685,12 @@
 	}
 	let advanced = $state(getStoredAdvanced());
 
-	let destChoice: 'wallet' | 'address' = $state('wallet');
-
 	/**
-	 * True while "Send to address" is OUR doing rather than the user's: a chain
-	 * was picked that the login cannot be paid on, so an address is the only
-	 * way to finish. Cleared the moment the user picks a destination card
-	 * themselves, after which neither card is ever changed for them again.
+	 * Who is paid is always the address typed into the recipient field. The
+	 * field opens empty and nothing fills it in: the owner's rule (17.12), after
+	 * the card defaulted every payout to the login's own address. Review waits
+	 * for a valid one (`reviewBlocker`, `destValid`).
 	 */
-	let destChoiceForcedByChain = $state(false);
 
 	/** True when the selected TO asset exists only on Magi — i.e. a custom
 	 *  token. There is no mainnet form of it to settle to, so it always settles
@@ -722,9 +719,7 @@
 		// `advanced` changes — an effect would also write it back on mount.
 		if (browser && remember) localStorage.setItem(ADVANCED_KEY, on ? '1' : '0');
 		if (on) return;
-		destChoice = 'wallet';
-		destChoiceForcedByChain = false;
-		destAddress = '';
+		// The typed recipient stays: the field is on the card in both layouts.
 		slippageBps = DEFAULT_SLIPPAGE_BPS;
 		leaveMagi();
 		// The opening default for this login, as the page load reaches it: a
@@ -778,13 +773,9 @@
 	/**
 	 * Where the output settles.
 	 *
-	 * `destChoice` decides WHO is paid — the signed-in account or a typed
-	 * address — and `destNetworkChoice` decides WHERE. The two are orthogonal,
-	 * which the old code could not express: its wallet branch pinned
-	 * `Network.magi`, so paying yourself always meant staying on Magi and the
-	 * normal swap defaulted to a Magi-to-Magi trade. The owner's rule (M9) is
-	 * that the normal swap is mainnet-to-mainnet and the Magi options are
-	 * expert controls, so both destinations now read the same network choice.
+	 * The typed address decides WHO is paid and `destNetworkChoice` decides
+	 * WHERE. The owner's rule (M9) is that the normal swap is mainnet-to-mainnet
+	 * and the Magi options are expert controls.
 	 *
 	 * A Magi-only asset — a custom token, sHBD — has no mainnet form to settle
 	 * to, so it resolves to Magi whatever is selected, and the mainnet button
@@ -796,7 +787,7 @@
 		resolveDestNetwork({
 			toCoin: txState.to?.coin.value,
 			choice: destNetworkChoice === 'magi' ? 'magi' : 'mainnet',
-			recipient: destChoice,
+			recipient: 'address',
 			did: auth.value?.did,
 			provider: auth.value?.provider
 		})
@@ -849,12 +840,9 @@
 	 * rather than ignored, so the reset is what makes that safe.
 	 */
 	$effect(() => {
-		const own = getUsernameFromAuth(auth);
-		if (destChoice === 'address' && destAddress.trim()) {
-			txState.toUsername = destAddress.trim();
-		} else if (own) {
-			txState.toUsername = own;
-		}
+		// Only ever the typed address, never the login as a fallback: an empty
+		// field holds Review, so nothing is paid to an account nobody named.
+		txState.toUsername = destAddress.trim();
 	});
 
 	// ── Combined editStage: swap fields valid AND destination valid ──
@@ -904,9 +892,7 @@
 	 * transaction on chain and spends the RC for nothing.
 	 */
 	const destCheck = $derived(
-		destChoice === 'wallet'
-			? ({ ok: true } as const)
-			: validateRecipient(destAddress, recipientTarget, { testnet: isVscTestnet() })
+		validateRecipient(destAddress, recipientTarget, { testnet: isVscTestnet() })
 	);
 	/**
 	 * Does the typed Hive account actually exist?
@@ -926,7 +912,7 @@
 
 	$effect(() => {
 		const raw = destAddress.trim();
-		const needed = destChoice === 'address' && recipientTarget === 'hive' && destCheck.ok && !!raw;
+		const needed = recipientTarget === 'hive' && destCheck.ok && !!raw && !raw.startsWith('@');
 		if (!needed) {
 			hiveNameCheck = undefined;
 			return;
@@ -955,9 +941,13 @@
 	 * unknown string used to fail on chain or quietly pay the sender.
 	 */
 	const recipientError = $derived.by<string | null>(() => {
-		if (destChoice !== 'address') return null;
 		const addr = destAddress.trim();
 		if (!addr) return null;
+		// A Hive name is typed bare. "@name" was quietly read as "name", so the
+		// field accepted two spellings of one account (owner, 17.12).
+		if (addr.startsWith('@')) {
+			return `Type the name without the @: ${addr.replace(/^@+/, '')}`;
+		}
 		const to = txState.to;
 		if (!to) return null;
 		// The RESOLVED network, not `destNetworkChoice`: settlement also falls
@@ -1297,10 +1287,9 @@
 				destValid &&
 				!sameCoinError &&
 				!insufficientBalance &&
-				// The Hive signature the source needs does not exist yet. `send()`
-				// refuses this combination too, so without the gate here the user
-				// reaches Review and presses Confirm to be told no.
-				!hiveSourceNeedsConnect &&
+				// The wallet the source is paid from is not the login yet (Hive,
+				// EVM or Bitcoin). The card says to connect it; Review waits.
+				!sourceBlocked &&
 				!exceedsPoolDepth &&
 				!evmPayout?.belowMin &&
 				!btcPayoutBelowDust &&
@@ -1424,7 +1413,7 @@
 		// account), so gating on it would print "insufficient balance" about an
 		// account the user has not chosen — over the prompt asking them to choose
 		// one. The Hive-connect blocker holds Review instead.
-		if (hiveSourceNeedsConnect) return false;
+		if (sourceBlocked) return false;
 		const bal = customTokens.some((t) => t.symbol === from.coin.value)
 			? ($customTokenBalances.bal[from.coin.value] ?? 0)
 			: getBalanceSmallestUnits($accountBalance, from.coin, from.network);
@@ -1628,7 +1617,7 @@
 		// has no Hive account yet, and `connectedBal.hive` is a hardcoded 0 for
 		// one — showing "Balance: 0 HIVE" and a Max button that fills in nothing
 		// states a fact about an account that has not been named.
-		if (hiveSourceNeedsConnect) return undefined;
+		if (sourceBlocked) return undefined;
 		const coinValue = from.coin.value;
 		// BTC on Bitcoin is the wallet's on-chain balance (connectedBal), as for
 		// Hive L1; reading the Magi-mapped balance here showed one balance and
@@ -1719,9 +1708,8 @@
 		// Already explained inline, on the field that caused it. The Hive-connect
 		// prompt sits under "You pay" and names its own way out, so it belongs in
 		// this list rather than being restated under the button.
-		if (sameCoinError || insufficientBalance || exceedsPoolDepth || hiveSourceNeedsConnect)
-			return undefined;
-		if (destChoice === 'address' && !destAddress.trim()) {
+		if (sameCoinError || insufficientBalance || exceedsPoolDepth || sourceBlocked) return undefined;
+		if (!destAddress.trim()) {
 			// The field is on the card in both layouts, so this is said next to
 			// it rather than left to the press of Review.
 			// Named for the chain it will settle on, not "an address": the
@@ -1757,7 +1745,7 @@
 	const advancedInputNeeded = $derived.by<'recipient' | undefined>(() => {
 		if (advanced) return undefined;
 		if (!swapFieldsValid || !swapResult) return undefined;
-		if (sameCoinError || insufficientBalance || exceedsPoolDepth || hiveSourceNeedsConnect) {
+		if (sameCoinError || insufficientBalance || exceedsPoolDepth || sourceBlocked) {
 			return undefined;
 		}
 		if (evmPayout?.belowMin || btcPayoutBelowDust) return undefined;
@@ -1770,30 +1758,6 @@
 	 *  the card in the simple layout too, so this no longer opens Advanced: a
 	 *  basic swap to an address is not an expert one. */
 	function revealAdvancedInput() {
-		requestAnimationFrame(() => destAddressInput?.focus());
-	}
-
-	/**
-	 * Can the login itself be paid where this output settles on mainnet? Picks
-	 * which of the simple layout's two recipient links is offered: "Send to
-	 * another address" from the wallet, and back to the wallet only where it
-	 * can be paid (otherwise the payout would fall back to Magi, which the
-	 * simple layout does not show).
-	 */
-	const ownWalletPayable = $derived(
-		auth.status === 'authenticated' &&
-			!!txState.to &&
-			canUseMainnetSelf(
-				mainnetSwapDest(txState.to.coin.value).value,
-				auth.value?.did,
-				auth.value?.provider
-			)
-	);
-
-	/** The simple layout's "Send to another address": the field opens on the
-	 *  card, Advanced stays as it is. */
-	function sendToAddress() {
-		setDestChoice('address');
 		requestAnimationFrame(() => destAddressInput?.focus());
 	}
 
@@ -1822,23 +1786,7 @@
 	const recipientSummary = $derived.by(() => {
 		const where = destNetwork.value === Network.magi.value ? 'Magi' : chainLabel;
 		const typed = destAddress.trim();
-		if (destChoice === 'address') {
-			// Nothing typed yet is its own answer, and the only honest one. It
-			// used to fall through to the login below, so "Send to address" with
-			// an empty field read "To bc1qw508…8f3t4 (you)" — the login's Bitcoin
-			// address, named as the recipient of a HIVE payout that will not go
-			// there. Harmless while this state was reached only by hand; the
-			// mainnet-to-mainnet default opens in it for every wallet login.
-			return typed
-				? { who: getAccountNameFromAddress(typed), where, mine: false }
-				: { who: 'not set yet', where, mine: false };
-		}
-		const own = getUsernameFromAuth(auth);
-		return {
-			who: own ? getAccountNameFromAddress(own) : 'your wallet',
-			where,
-			mine: true
-		};
+		return typed ? { who: getAccountNameFromAddress(typed), where } : { who: 'not set yet', where };
 	});
 
 	let dialogOpen = $state(false);
@@ -1966,7 +1914,7 @@
 		// those two from a Hive account and nothing else does), so this card was
 		// the one mainnet that DID print a confident zero — about an account the
 		// user has not named yet.
-		if (needsHiveConnection(networkValue, auth)) return undefined;
+		if (walletNeededToPay(networkValue, auth)) return undefined;
 		const bal =
 			$accountBalance.connectedBal?.[coinValue as keyof typeof $accountBalance.connectedBal];
 		if (typeof bal !== 'number') return undefined;
@@ -1984,7 +1932,7 @@
 	 * Swap FROM ↔ TO via the arrow button.
 	 * Only tokens swap — FROM gets the old TO token and keeps its own
 	 * network source (user must re-pick via the dialog if they want a
-	 * different source). TO network is owned by the destChoice effect.
+	 * different source). TO network is owned by the destination effect.
 	 */
 	function swapPositions() {
 		if (!txState.from || !txState.to) return;
@@ -1995,7 +1943,7 @@
 		// can be on it. It used to keep it unconditionally, which turned
 		// BTC/Bitcoin -> HIVE into "HIVE on the Bitcoin network" — a pair
 		// `send()` cannot classify as a swap, so Review signed a plain BTC
-		// transfer instead (H1). TO network is managed by the destChoice
+		// transfer instead (H1). TO network is managed by the destination
 		// $effect — don't set it here (preserve it).
 		txState.from = {
 			coin: prevToCoin,
@@ -2128,24 +2076,6 @@
 	});
 
 	/**
-	 * With Advanced off a payout never settles on Magi by itself (FX-6). A
-	 * flip, or picking the coin already in the other slot, changes the output
-	 * without the destination step, so a Bitcoin wallet flipped onto HBD kept
-	 * "my own wallet", which cannot be paid on Hive, and settled on Magi. The
-	 * same check as on login and on turning Advanced off runs for every output,
-	 * both ways: an address is asked for where the wallet cannot be paid, and
-	 * our own switch is undone where it can. A Magi choice is `magiInPlay`'s.
-	 * Not on the 'pending' first frame, which reads like a wallet login (as the
-	 * login reconcile below).
-	 */
-	$effect(() => {
-		const coin = txState.to?.coin.value;
-		if (auth.status === 'pending') return;
-		if (!coin || advanced || destNetworkChoice === 'magi' || toIsMagiOnly) return;
-		untrack(() => setDestNetworkChoice('mainnet', coin));
-	});
-
-	/**
 	 * The destination step, mirroring `pickSourceNetwork`.
 	 *
 	 * The picker used to pin every output to Magi and leave the chain to the
@@ -2186,84 +2116,14 @@
 	 * back to Magi with the reason hidden behind Advanced.
 	 */
 	function chooseDestNetwork(coinOpt: AssetOption, net: Network) {
-		setDestNetworkChoice(net.value === Network.magi.value ? 'magi' : 'mainnet', coinOpt.coin.value);
+		setDestNetworkChoice(net.value === Network.magi.value ? 'magi' : 'mainnet');
 		confirmToSelection(coinOpt, net);
 	}
 
-	/**
-	 * Change the settlement chain, from the picker or from the toggle, and keep
-	 * the recipient cards honest about it.
-	 *
-	 * The two directions are symmetric on purpose. Moving to a chain the login
-	 * cannot be paid on switches to "Send to address", because otherwise the
-	 * choice resolves back to Magi. Moving back to one it CAN be paid on — Magi
-	 * above all — undoes exactly that, so the card does not keep asking for an
-	 * address the swap no longer needs.
-	 *
-	 * It does NOT open Advanced. The box holding the address field appears when
-	 * the reader asks for it (the checkbox, or "Change" on the recipient bar)
-	 * or when they press Review and it is what the swap is waiting for — never
-	 * because a chain was selected. The recipient bar is outside Advanced and
-	 * says "To not set yet" meanwhile, so the state is visible either way.
-	 *
-	 * Only our own switch is undone. A user who chose "Send to address" to pay
-	 * somebody else keeps it, on Magi as anywhere: paying another account on
-	 * Magi is an ordinary thing to want, and silently redirecting the swap back
-	 * to the sender would be the worst kind of helpful. Anything typed stays in
-	 * the field either way — flipping the card hides it, never clears it.
-	 */
-	function setDestNetworkChoice(choice: 'magi' | 'mainnet', toCoinValue?: string) {
+	/** Change the settlement chain, from the picker or from the toggle. Who is
+	 *  paid does not change with it: always the typed address. */
+	function setDestNetworkChoice(choice: 'magi' | 'mainnet') {
 		destNetworkChoice = choice;
-		const target =
-			choice === 'magi' ? Network.magi : mainnetSwapDest(toCoinValue ?? txState.to?.coin.value);
-		const payableToSelf = canUseMainnetSelf(target.value, auth.value?.did, auth.value?.provider);
-		if (!payableToSelf && destChoice === 'wallet') {
-			destChoice = 'address';
-			destChoiceForcedByChain = true;
-		} else if (payableToSelf && destChoiceForcedByChain) {
-			destChoice = 'wallet';
-			destChoiceForcedByChain = false;
-		}
-	}
-
-	/**
-	 * Make the opening settlement chain reachable for the login that lands.
-	 *
-	 * The card opens mainnet-to-mainnet (M9) — BTC on Bitcoin to HIVE on Hive
-	 * for a first-time visitor — but `resolveDestNetwork` drops a mainnet
-	 * payout back to Magi whenever the login cannot be PAID on that chain, and
-	 * only says so behind Advanced. So the default read "settles on Magi" for
-	 * every BTC, EVM and logged-out visitor, which is not the swap the two
-	 * pickers above were showing. `setDestNetworkChoice` already resolves this
-	 * exactly — switch to "Send to address", which is the one destination a
-	 * login that cannot be paid on the chain can use — but only when the user
-	 * operates the toggle; the default never went through it. This runs it for
-	 * them, once per login. The box holding that field stays shut: it opens
-	 * when they ask for it or when they press Review.
-	 *
-	 * Keyed on the login rather than fired once, because the answer changes
-	 * with it: connect a Hive account afterwards and the same call undoes the
-	 * switch (that is the function's symmetric half), so the card stops asking
-	 * for an address the swap no longer needs. A destination the USER picked is
-	 * never touched — `destChoiceForcedByChain` is cleared the moment they
-	 * click a recipient card, and the undo branch is the only one that reads it.
-	 */
-	let reconciledDestFor = $state<string | undefined>();
-	$effect(() => {
-		// 'pending' is the first frame of every page load and reads like a
-		// wallet login, which would force an address on a Hive account.
-		if (auth.status === 'pending') return;
-		const key = `${auth.status}:${auth.value?.did ?? ''}`;
-		if (reconciledDestFor === key || !txState.to) return;
-		reconciledDestFor = key;
-		if (destNetworkChoice === 'magi') return;
-		untrack(() => setDestNetworkChoice('mainnet', txState.to?.coin.value));
-	});
-
-	/** The user picking a recipient card: their choice from here on. */
-	function setDestChoice(choice: 'wallet' | 'address') {
-		destChoice = choice;
-		destChoiceForcedByChain = false;
 	}
 
 	function selectToken(token: AssetObject) {
@@ -2505,9 +2365,7 @@
 									<span class="network-card-note sm-caption">
 										{magi
 											? 'Stays on Magi — instant, no withdrawal'
-											: !canUseMainnetSelf(net.value, auth.value?.did, auth.value?.provider)
-												? 'Needs an address to pay'
-												: 'Paid to your wallet'}
+											: 'Paid to the address you enter'}
 									</span>
 								{/if}
 							</div>
@@ -2581,11 +2439,13 @@
 				/>
 			{/if}
 
-			<!-- Paying from Ethereum without an EVM login: the browser's own
-			     wallet signs that transfer at Review. Review is NOT held back —
-			     unlike Hive there is nothing to connect first. -->
-			{#if evmSourceUsesBrowserWallet && txState.from}
-				<EvmSourceWalletNotice assetLabel={coinDisplayLabel(txState.from.coin)} />
+			<!-- Paying from Ethereum or Bitcoin with a login that is not that
+			     wallet: connect it. Review is held until it is. -->
+			{#if sourceNeedsWallet && txState.from}
+				<WalletSourceConnectNotice
+					wallet={sourceNeedsWallet}
+					assetLabel={coinDisplayLabel(txState.from.coin)}
+				/>
 			{/if}
 
 			<!-- Swap Arrow -->
@@ -2627,26 +2487,14 @@
 			<div class="recipient-bar">
 				<span class="recipient-label">To</span>
 				<span class="recipient-who">{recipientSummary.who}</span>
-				{#if recipientSummary.mine}<span class="recipient-mine sm-caption">(you)</span>{/if}
 				<span class="tag-sep">&middot;</span>
 				<span class="recipient-where sm-caption">{recipientSummary.where}</span>
-				{#if !advanced}
-					{#if destChoice === 'wallet'}
-						<button type="button" class="recipient-change" onclick={sendToAddress}>
-							Send to another address
-						</button>
-					{:else if ownWalletPayable}
-						<button type="button" class="recipient-change" onclick={() => setDestChoice('wallet')}>
-							Send to my wallet
-						</button>
-					{/if}
-				{/if}
 			</div>
 
 			<!-- The address, on the card. The simple layout had no field at all: a
 			     payout the login cannot receive read "To not set yet" and the only
 			     way in was Advanced, which also brings in Magi. -->
-			{#if !advanced && destChoice === 'address'}
+			{#if !advanced}
 				<div class="recipient-field">
 					<textarea
 						bind:this={destAddressInput}
@@ -2703,7 +2551,7 @@
 						type="button"
 						class="deliver-hide"
 						onclick={() => setAdvanced(false)}
-						title="Back to the simple layout: pay to your own wallet, default slippage"
+						title="Back to the simple layout: mainnet only, default slippage"
 					>
 						Hide
 					</button>
@@ -2743,69 +2591,8 @@
 					<p class="dest-hint sm-caption">{mainnetDestBlocked}</p>
 				{/if}
 
-				<div class="dest-options">
-					<button
-						class="dest-card"
-						class:selected={destChoice === 'wallet'}
-						onclick={() => setDestChoice('wallet')}
-					>
-						<div class="dest-card-icon"><Wallet size={18} /></div>
-						<div class="dest-card-info">
-							<span class="dest-card-name">My own wallet</span>
-							<span class="dest-card-desc sm-caption"
-								>Swap to yourself &middot; Settles on {destNetwork.value === Network.magi.value
-									? 'Magi'
-									: chainLabel}.</span
-							>
-						</div>
-						<div class="dest-radio" class:checked={destChoice === 'wallet'}></div>
-					</button>
-
-					{#if destChoice === 'wallet'}
-						<!-- Logged out there is no wallet to name, and the label fell
-						     through to "EVM" and stated it as fact (L9). -->
-						{@const connectedWalletLabel =
-							auth.value?.provider === 'aioha'
-								? 'HIVE'
-								: auth.value?.did?.startsWith('did:pkh:bip122:')
-									? 'BTC'
-									: 'EVM'}
-						{@const settleOn = destNetwork.value === Network.magi.value ? 'Magi' : chainLabel}
-						<div class="wallet-settle-info">
-							<span class="settle-dot"></span>
-							<span class="settle-text">
-								{#if auth.status === 'authenticated'}
-									{coinDisplayLabel(toCoin)} will settle in your {connectedWalletLabel} wallet on
-									{settleOn}.
-								{:else}
-									Connect a wallet to receive {coinDisplayLabel(toCoin)} on {settleOn}.
-								{/if}
-							</span>
-						</div>
-					{/if}
-
-					<button
-						class="dest-card"
-						class:selected={destChoice === 'address'}
-						onclick={() => setDestChoice('address')}
-					>
-						<div class="dest-card-icon"><Send size={18} /></div>
-						<div class="dest-card-info">
-							<span class="dest-card-name">Send to address</span>
-							<span class="dest-card-desc sm-caption">
-								{#if toIsMagiOnly}
-									Pay someone else on Magi &middot; a Hive account, 0x or Bitcoin address
-								{:else}
-									Pay someone else &middot; Settles on the network chosen above
-								{/if}
-							</span>
-						</div>
-						<div class="dest-radio" class:checked={destChoice === 'address'}></div>
-					</button>
-				</div>
-
 				<!-- Address Section -->
-				<div class="dest-address-section" class:hidden={destChoice !== 'address'}>
+				<div class="dest-address-section">
 					<textarea
 						bind:this={destAddressInput}
 						bind:value={destAddress}
@@ -2814,9 +2601,8 @@
 						spellcheck="false"
 						autocapitalize="off"
 						aria-invalid={!!destError}
-						class:empty-required={destChoice === 'address' && !destAddress?.trim()}
+						class:empty-required={!destAddress?.trim()}
 						class:invalid={!!destError}
-						disabled={destChoice !== 'address'}
 					></textarea>
 					{#if destError}
 						<p class="dest-error sm-caption">{destError}</p>
@@ -2849,7 +2635,7 @@
 								Ethereum gas is more than a tenth of this payout: a larger swap loses less to it.
 							</p>
 						{/if}
-						{#if destChoice === 'address' && destAddress.trim() && !destValid}
+						{#if destAddress.trim() && !destValid}
 							<p class="dest-error sm-caption">
 								Not a valid Ethereum address: 0x and 40 hex characters (a mixed-case address must
 								match its checksum).
@@ -3033,20 +2819,8 @@
 		color: var(--dash-text-primary);
 		overflow-wrap: anywhere;
 	}
-	.recipient-mine,
 	.recipient-where {
 		color: var(--dash-text-muted);
-	}
-	.recipient-change {
-		margin-left: auto;
-		border: none;
-		background: transparent;
-		padding: 0 0.25rem;
-		font: inherit;
-		font-size: var(--text-sm);
-		color: var(--dash-accent-purple);
-		cursor: pointer;
-		text-decoration: underline;
 	}
 
 	.recipient-field {
@@ -3319,125 +3093,11 @@
 		}
 	}
 
-	/* ── Destination Options ── */
-	.dest-options {
-		display: flex;
-		flex-direction: column;
-		gap: 0.625rem;
-	}
-	.dest-card {
-		display: flex;
-		align-items: center;
-		gap: 0.625rem;
-		padding: 0.875rem 1rem;
-		border: 1px solid var(--dash-card-border);
-		border-radius: 16px;
-		background-color: var(--dash-swap-field-bg);
-		cursor: pointer;
-		color: var(--dash-text-primary);
-		font: inherit;
-		text-align: left;
-		transition:
-			border-color 0.15s ease,
-			background-color 0.15s ease;
-		&.selected {
-			border-color: var(--dash-accent-purple);
-			background: var(--dash-card-bg);
-		}
-		&:hover:not(.selected):not(:disabled) {
-			border-color: var(--dash-card-border);
-			background-color: var(--dash-surface);
-		}
-		/* Magi-only target asset: mainnet settlement doesn't exist for it. */
-		&:disabled {
-			cursor: not-allowed;
-			opacity: 0.45;
-		}
-		.dest-card-icon {
-			width: 2rem;
-			height: 2rem;
-			display: flex;
-			align-items: center;
-			justify-content: center;
-			border-radius: 12px;
-			background-color: var(--dash-surface);
-			flex-shrink: 0;
-			color: var(--dash-text-secondary);
-		}
-		.dest-card-info {
-			flex: 1;
-			display: flex;
-			flex-direction: column;
-			gap: 0.125rem;
-			min-width: 0;
-		}
-		.dest-card-name {
-			font-weight: 600;
-			font-size: 0.875rem;
-		}
-		.dest-card-desc {
-			color: var(--dash-text-muted);
-		}
-	}
-	.dest-radio {
-		width: 1.125rem;
-		height: 1.125rem;
-		border: 2px solid var(--dash-card-border);
-		border-radius: 50%;
-		flex-shrink: 0;
-		position: relative;
-		transition: border-color 0.15s ease;
-		&.checked {
-			border-color: var(--dash-accent-purple);
-			&::after {
-				content: '';
-				position: absolute;
-				top: 3px;
-				left: 3px;
-				width: calc(100% - 6px);
-				height: calc(100% - 6px);
-				border-radius: 50%;
-				background-color: var(--dash-accent-purple);
-			}
-		}
-	}
-	.wallet-settle-info {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.625rem 0.875rem;
-		background-color: rgba(108, 92, 231, 0.08);
-		border: 1px solid rgba(108, 92, 231, 0.2);
-		border-radius: 12px;
-		margin-top: -0.25rem;
-	}
-	.settle-dot {
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background-color: var(--dash-accent-green);
-		flex-shrink: 0;
-	}
-	.settle-text {
-		color: var(--dash-accent-green);
-		font-size: 0.75rem;
-		font-family: 'Noto Sans Mono Variable', monospace;
-	}
-
 	/* ── Address Section ── */
 	.dest-address-section {
 		display: flex;
 		flex-direction: column;
 		gap: 0.625rem;
-		transition: opacity 0.15s ease;
-		&.hidden {
-			opacity: 0;
-			pointer-events: none;
-			max-height: 0;
-			overflow: hidden;
-			margin: 0;
-			gap: 0;
-		}
 		textarea {
 			width: 100%;
 			box-sizing: border-box;
@@ -3752,10 +3412,6 @@
 		}
 		.dest-header h3 {
 			font-size: var(--text-lg);
-		}
-		.dest-card {
-			padding: 0.75rem;
-			gap: 0.5rem;
 		}
 		.dest-network-toggle button {
 			padding: 0.375rem 0.5rem;

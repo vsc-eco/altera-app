@@ -6,7 +6,8 @@ import {
 	isSourceOffered,
 	mustMoveSourceToMagi,
 	needsEvmWallet,
-	needsHiveConnection
+	needsHiveConnection,
+	walletNeededToPay
 } from './sourceNetworks';
 import { Network } from './sendOptions';
 
@@ -364,35 +365,60 @@ describe('needsEvmWallet: when a browser wallet signs beside the login', () => {
 });
 
 /**
- * Drift guard for the card's half, in the style of the one above: the rule is
- * only worth anything while SwapOptions actually routes through it, and the
- * difference from the Hive case is the part that will be "tidied up" by
- * someone making the two symmetrical.
- *
- * `hiveSourceNeedsConnect` belongs in the Review blockers — the swap cannot be
- * built without that signature. `needsEvmWallet` must NOT: the Ethereum
- * signature is taken at Review from a browser wallet, so blocking on it here
- * would refuse a swap the wallet can plainly make, which is the dead end this
- * whole change exists to remove.
+ * The owner's rule (17.12): the asset paid must be in the connected wallet.
+ * Each source chain names the one wallet that pays it; a login that is not that
+ * wallet is told to connect it.
  */
-describe('SwapOptions asks for the Ethereum wallet without blocking on it', () => {
+describe('walletNeededToPay: the wallet each source chain is paid from', () => {
+	const authed = (value: object) => ({ status: 'authenticated' as const, value });
+
+	it('Hive is paid by a Hive login only', () => {
+		expect(walletNeededToPay(Network.hiveMainnet.value, authed(hive))).toBeUndefined();
+		expect(walletNeededToPay(Network.hiveMainnet.value, authed(evm))).toBe('hive');
+		expect(walletNeededToPay(Network.hiveMainnet.value, authed(btc))).toBe('hive');
+	});
+
+	it('Ethereum is paid by an EVM wallet login only', () => {
+		expect(walletNeededToPay(Network.ethMainnet.value, authed(evm))).toBeUndefined();
+		expect(walletNeededToPay(Network.ethMainnet.value, authed(hive))).toBe('evm');
+		expect(walletNeededToPay(Network.ethMainnet.value, authed(btc))).toBe('evm');
+	});
+
+	it('Bitcoin is paid by a Bitcoin wallet login only', () => {
+		expect(walletNeededToPay(Network.btcMainnet.value, authed(btc))).toBeUndefined();
+		expect(walletNeededToPay(Network.btcMainnet.value, authed(hive))).toBe('btc');
+		expect(walletNeededToPay(Network.btcMainnet.value, authed(evm))).toBe('btc');
+	});
+
+	it('Magi needs nothing: any login pays from its Magi balance', () => {
+		for (const a of [hive, evm, btc]) {
+			expect(walletNeededToPay(Network.magi.value, authed(a))).toBeUndefined();
+		}
+	});
+
+	it('says nothing before a login has resolved', () => {
+		for (const auth of [{ status: 'pending' }, { status: 'none' }, undefined]) {
+			for (const net of [Network.hiveMainnet, Network.ethMainnet, Network.btcMainnet]) {
+				expect(walletNeededToPay(net.value, auth)).toBeUndefined();
+			}
+		}
+	});
+});
+
+/** Drift guard: the card routes every Review gate through the rule. */
+describe('SwapOptions holds Review until the paying wallet is connected', () => {
 	const rel = 'src/lib/sendswap/stages/SwapOptions.svelte';
 	const src = readFileSync(resolve(process.cwd(), rel), 'utf-8');
 
-	it('reads the rule and renders the notice', () => {
-		expect(src).toMatch(/\bneedsEvmWallet\(/);
-		expect(src).toMatch(/<EvmSourceWalletNotice/);
+	it('reads the rule and renders the connect notice', () => {
+		expect(src).toMatch(/\bwalletNeededToPay\(/);
+		expect(src).toMatch(/<WalletSourceConnectNotice/);
+		expect(src).not.toMatch(/EvmSourceWalletNotice/);
 	});
 
-	it('never lists the EVM wallet step among the gates that hold Review back', () => {
-		// Every condition list that mentions the Hive prompt is a Review gate.
-		const gates = [...src.matchAll(/hiveSourceNeedsConnect\s*\)/g)];
-		expect(gates.length, 'the Hive gate is still there to compare against').toBeGreaterThan(0);
-		for (const m of gates) {
-			const list = src.slice(Math.max(0, m.index - 300), m.index);
-			expect(list, 'the EVM wallet step must not gate Review').not.toMatch(
-				/evmSourceUsesBrowserWallet|needsEvmWallet/
-			);
-		}
+	it('every gate that held Review for Hive now holds it for any missing wallet', () => {
+		expect(src).not.toMatch(/hiveSourceNeedsConnect\s*\)/);
+		const gates = [...src.matchAll(/\bsourceBlocked\b/g)];
+		expect(gates.length).toBeGreaterThanOrEqual(5);
 	});
 });

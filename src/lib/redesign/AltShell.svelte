@@ -269,15 +269,18 @@
 
 	/**
 	 * Coins drifting behind the swap card. Decorative, but they sit directly
-	 * behind a swap form, so they read as a list of what it can swap: DASH and
-	 * ETH were advertising pairs the card does not offer. Only swappable
-	 * assets here — positions and motion unchanged.
+	 * behind a swap form, so they read as a list of what it can swap — so only
+	 * assets the card actually offers belong here. DASH still does not, and is
+	 * still out; ETH and USDC do now (the EVM bridge), and take back the two
+	 * mid slots that were holding a repeated BTC and HBD in their place. Icons
+	 * are the same files the picker uses, `Coin.eth.icon` / `Coin.usdc.icon`.
+	 * Positions, sizes and motion unchanged.
 	 */
 	const coins = [
 		{ src: '/hive/hive.svg', size: 76, left: '11%', top: '29%', blur: 0, op: 1, dur: 9, delay: -2 },
 		{ src: '/btc/btc.svg', size: 88, left: '84%', top: '37%', blur: 0, op: 1, dur: 11, delay: -5 },
 		{
-			src: '/hive/hbd.svg',
+			src: '/usdc/usdc.svg',
 			size: 52,
 			left: '78%',
 			top: '12%',
@@ -287,7 +290,7 @@
 			delay: -1
 		},
 		{
-			src: '/btc/btc.svg',
+			src: '/eth/eth.svg',
 			size: 56,
 			left: '7%',
 			top: '70%',

@@ -549,7 +549,29 @@
 <style lang="scss">
 	.coins {
 		position: absolute;
-		inset: 0;
+		top: 0;
+		left: 0;
+		right: 0;
+		/**
+		 * A viewport-tall box, NOT `inset: 0`.
+		 *
+		 * Every coin is placed at a `top` percentage, so with `inset: 0` the
+		 * layer was as tall as the whole document and each position was a
+		 * percentage of however much content happened to be below the fold.
+		 * On a logged-in reload that changes under you: the auth store starts
+		 * `pending` with no value, so `/` renders the logged-out landing
+		 * sections (~2000px) for the second it takes the session to restore,
+		 * then drops them — and the coins jumped up by as much as 1400px as
+		 * the page collapsed. The same thing happens, smaller, whenever
+		 * anything below the card changes height.
+		 *
+		 * Bound to the viewport the layer cannot hear about any of it, and
+		 * the coins stay where the design put them: behind the swap card.
+		 * `svh` rather than `dvh` so a phone hiding its URL bar mid-scroll
+		 * does not start the drift all over again.
+		 */
+		height: 100vh;
+		height: 100svh;
 		pointer-events: none;
 		z-index: 0;
 		overflow: hidden;

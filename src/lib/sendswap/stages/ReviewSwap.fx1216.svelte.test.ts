@@ -137,6 +137,74 @@ describe('FX-1: an Ethereum payout shows what arrives', () => {
 	});
 });
 
+describe("Owner 17.12: Review shows the card's fee rows, as amounts, and their total", () => {
+	const rowsOf = () =>
+		[...document.querySelectorAll('.swap-layout .row')].map((r) => ({
+			label: text(r.querySelector('.row-label') as HTMLElement),
+			value: text(r.querySelector('.row-value') as HTMLElement)
+		}));
+
+	it('USDC on Ethereum: protocol, slip, Altera, ETH network fee, total = their sum', async () => {
+		const s = usdcPayout(484_051);
+		s.swapFees = { protocol: '5', slip: '141' };
+		render(Harness, { txState: s, next: vi.fn(), goHome: vi.fn() });
+		await screen.findByText('Total fee');
+		const rows = rowsOf();
+		const get = (l: string) => rows.find((r) => r.label === l)?.value;
+		expect(get('Protocol fee')).toBe('0.000005 USDC');
+		expect(get('Slip fee')).toBe('0.000141 USDC');
+		// floor(3,507,871 x 25 / 10,000), as the pool takes it
+		expect(get('Altera fee (0.25%)')).toBe('0.008769 USDC');
+		// 0.15 ZK proof + 0.484051 gas, one fee
+		expect(get('ETH network fee')).toBe('0.634051 USDC');
+		// 5 + 141 + 8,769 + 634,051
+		expect(get('Total fee')).toBe('0.642966 USDC');
+		expect(dialogText()).not.toMatch(/Bridge fees|Swap fee|Altera Fee/);
+		// The rows sit in the card's order, the total last.
+		const labels = rows.map((r) => r.label);
+		const i = labels.indexOf('Protocol fee');
+		expect(labels.slice(i, i + 5)).toEqual([
+			'Protocol fee',
+			'Slip fee',
+			'Altera fee (0.25%)',
+			'ETH network fee',
+			'Total fee'
+		]);
+		// What arrives is unchanged: 3.499102 - 0.634051.
+		expect(text(document.querySelectorAll('.leg-amount')[1] as HTMLElement)).toBe(
+			'about 2.865051 USDC'
+		);
+	});
+
+	it('a Bitcoin payout whose fee rate is not read yet says so in the total', async () => {
+		const s = new SwapTxState();
+		s.from = { coin: Coin.hive, network: Network.hiveMainnet };
+		s.to = { coin: Coin.btc, network: Network.btcMainnet };
+		s.fromAmount = '300';
+		s.toAmount = '0.00016723';
+		s.expectedOutput = '16723';
+		s.minAmountOut = '16555';
+		s.slippageBps = 100;
+		s.toUsername = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
+		s.swapTotalFee = '160';
+		s.swapBaseFee = '27';
+		s.swapClpFee = '133';
+		s.swapFees = { protocol: '54', slip: '133' };
+		render(Harness, { txState: s, next: vi.fn(), goHome: vi.fn() });
+		await screen.findByText('Total fee');
+		const get = (l: string) => rowsOf().find((r) => r.label === l)?.value;
+		expect(get('BTC network fee')).toBe('-');
+		// 54 + 133 + 41, and the miner fee still to come
+		expect(get('Total fee')).toBe('0.00000228 BTC + miner fee');
+	});
+
+	it("without the card's fee figures (the older dashboard card) the old rows stay", async () => {
+		render(Harness, { txState: usdcPayout(484_051), next: vi.fn(), goHome: vi.fn() });
+		await screen.findByText(/Bridge fees/);
+		expect(dialogText()).not.toMatch(/Total fee/);
+	});
+});
+
 describe('FX-3: the fee label is the rate actually charged', () => {
 	it('names the quote rate (4.01%), as the card does, not the 0.08% tier', async () => {
 		render(Harness, { txState: usdcPayout(484_051), next: vi.fn(), goHome: vi.fn() });

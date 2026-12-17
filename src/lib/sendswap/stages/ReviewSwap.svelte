@@ -64,6 +64,7 @@
 	import { canPayFrom, needsEvmWallet } from '$lib/sendswap/utils/sourceNetworks';
 	import { evmMinDeposit, evmProofFee } from '$lib/stores/currentBalance';
 	import {
+		ALTERA_FEE_ACTIVE,
 		ALTERA_FEE_BPS,
 		alteraFeePct,
 		applyAlteraFee,
@@ -73,6 +74,8 @@
 		computeNetToAmountSmallest,
 		isLightningWithdrawFlow
 	} from '$lib/sendswap/utils/reviewSwapFees';
+	import { swapFeeRows, type PayoutNetworkFee } from '$lib/sendswap/utils/swapFeeRows';
+	import { usdPerUnit } from '$lib/currency/convert';
 
 	const auth = $derived(getAuth()());
 	let {
@@ -1081,6 +1084,74 @@
 		return { text: bigAmount(netToAmount), note: null };
 	});
 
+	/** The output's name as the card shows it. */
+	const toUnit = $derived(
+		toCoin.value === Coin.hive.value
+			? getHiveAssetName()
+			: toCoin.value === Coin.hbd.value
+				? getHbdAssetName()
+				: toCoin.label
+	);
+	/** `raw` less the BTC miner fee range, in dollars ("$7.56 - $7.64"), as
+	 *  the card's "Arrives on Bitcoin": the swap's output in dollars was the
+	 *  value before the fee. Null without a fee estimate or a price. */
+	function btcUsdRange(raw: number): string | null {
+		if (!btcFeeEstimate || toUsdPerUnit <= 0) return null;
+		const usd = (sats: number) => formatUsd((Math.max(0, sats) / 1e8) * toUsdPerUnit);
+		const lo = usd(raw - btcFeeEstimate.maxSats);
+		const hi = usd(raw - btcFeeEstimate.minSats);
+		return lo === hi ? lo : `${lo} - ${hi}`;
+	}
+	/** USD per whole output coin, from the price feed the card reads. */
+	let toUsdPerUnit = $state(0);
+	$effect(() => {
+		const coin = toCoin;
+		let live = true;
+		usdPerUnit(coin)
+			.then((usd) => {
+				if (live) toUsdPerUnit = usd;
+			})
+			.catch(() => {});
+		return () => {
+			live = false;
+		};
+	});
+	/**
+	 * The swap's fee rows, the card's own (owner 17.12; swapFeeRows): protocol,
+	 * slip, Altera and network fee as amounts, and their total. Null when the
+	 * card did not hand over its pool fees (`swapFees`): the dashboard's older
+	 * swap card does not, and keeps its rows.
+	 */
+	const reviewFeeRows = $derived.by(() => {
+		const fees = asSwap?.swapFees;
+		const out = asSwap?.expectedOutput;
+		if (!isSwapReview || !fees || !out || !txState.to) return null;
+		let network: PayoutNetworkFee | null = null;
+		if (evmPayoutReview) {
+			const g = evmPayoutReview.gas;
+			network = {
+				kind: 'eth',
+				proof: evmPayoutReview.proofFee,
+				gas: g.status === 'priced' ? g.fee : null
+			};
+		} else if (isToBtcMainnet) {
+			network = btcFeeEstimate
+				? { kind: 'btc', low: btcFeeEstimate.minSats, high: btcFeeEstimate.maxSats }
+				: { kind: 'btc-pending' };
+		}
+		return swapFeeRows({
+			protocol: BigInt(fees.protocol),
+			slip: BigInt(fees.slip),
+			poolOutput: BigInt(out),
+			alteraFeeBps: alteraFeeApplies ? effectiveAlteraFeeBps : 0,
+			alteraFeeSwitchedOff: !ALTERA_FEE_ACTIVE,
+			network,
+			decimals: toCoin.decimalPlaces,
+			unit: toUnit,
+			usdPerUnit: toUsdPerUnit
+		});
+	});
+
 	/**
 	 * Shrinks a one-line amount until all of it shows, as the swap card does:
 	 * an ETH amount carries 18 decimals and a BTC payout is a range. Re-fits
@@ -1223,6 +1294,10 @@
 					new CoinAmount(Math.max(0, minRaw - btcFeeEstimate.maxSats), toCoin, true),
 					new CoinAmount(Math.max(0, minRaw - btcFeeEstimate.minSats), toCoin, true)
 				)}
+				{#if btcUsdRange(minRaw)}
+					<EqualApproximately size={16} />
+					{btcUsdRange(minRaw)}
+				{/if}
 			{:else if evmArrival(minRaw)}
 				{@const a = evmArrival(minRaw)!}
 				{#if a.arrives != null}
@@ -1405,7 +1480,9 @@
 				<span class="leg-amount" use:fitText>{toBig?.text}</span>
 				<span class="leg-sub">
 					{#if toBig?.note}{toBig.note} ·{/if}
-					{#if outputInUsd}
+					{#if btcFeeEstimate && btcUsdRange(netToAmount)}
+						≈ {btcUsdRange(netToAmount)} on {txState.to.network.label}
+					{:else if outputInUsd}
 						≈ {formatUsd(outputInUsd.toNumber())} on {txState.to.network.label}
 					{:else}
 						On {txState.to.network.label}
@@ -1440,18 +1517,37 @@
 				</span>
 			</div>
 		{/if}
-		<div class="row">
-			<span class="row-label">{feeRowLabel}</span>
-			<span class="row-value">{@render feeValue(true)}</span>
-		</div>
+		{#if reviewFeeRows}
+			{#each reviewFeeRows as row (row.key)}
+				<div class={['row', { total: row.key === 'total' }]}>
+					<span class="row-label">{row.label}</span>
+					<span class="row-value">
+						{row.value}
+						{#if row.usd}
+							<!-- "≈ $0.07 - $0.15" moves to a new line whole on a phone,
+							     never the sign alone. -->
+							<span class="usd-part">
+								{#if !row.usd.startsWith('<')}<EqualApproximately size={12} />{/if}
+								{row.usd}
+							</span>
+						{/if}
+					</span>
+				</div>
+			{/each}
+		{:else}
+			<div class="row">
+				<span class="row-label">{feeRowLabel}</span>
+				<span class="row-value">{@render feeValue(true)}</span>
+			</div>
+		{/if}
 		{#if txState.to}
-			{#if isToBtcMainnet && btcFeeEstimate}
+			{#if !reviewFeeRows && isToBtcMainnet && btcFeeEstimate}
 				<div class="row">
 					<span class="row-label">BTC Network Fee</span>
 					<span class="row-value">{@render btcNetworkFeeValue(btcFeeEstimate)}</span>
 				</div>
 			{/if}
-			{#if evmPayoutReview}
+			{#if !reviewFeeRows && evmPayoutReview}
 				<div class="row">
 					<span class="row-label">Bridge fees (proving + Ethereum gas)</span>
 					<span class="row-value">{@render bridgeFeeValue(evmPayoutReview)}</span>
@@ -1463,7 +1559,7 @@
 					<span class="row-value">{evmWithdrawText.back}</span>
 				</div>
 			{/if}
-			{#if exchangeFeePct !== null}
+			{#if !reviewFeeRows && exchangeFeePct !== null}
 				<div class="row">
 					<span class="row-label">Altera Fee ({alteraFeeLabelPct}%)</span>
 					<span class="row-value">{@render alteraFeeValue()}</span>
@@ -1872,6 +1968,17 @@
 		color: var(--dash-text-secondary);
 		flex-shrink: 0;
 		max-width: 55%;
+	}
+	.swap-layout .usd-part {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		white-space: nowrap;
+	}
+	/* The total closes the fee rows: a hairline over it, as a sum. */
+	.swap-layout .row.total {
+		padding-top: 10px;
+		border-top: 1px solid var(--dash-card-border);
 	}
 	.swap-layout .row-value {
 		display: inline-flex;

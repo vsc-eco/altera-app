@@ -30,7 +30,7 @@
 	import { ChevronDown, TriangleAlert } from '@lucide/svelte';
 	import { Hint, Spinner, StatRow } from '$lib/ui';
 	import { impactLevel } from '$lib/calc';
-	import { ALTERA_FEE_ACTIVE } from '$lib/magiTransactions/hive/vscOperations/swap';
+	import type { FeeRow } from '$lib/sendswap/utils/swapFeeRows';
 	import { valueLossLevel, valueLossMessage } from '$lib/sendswap/utils/swapValue';
 	import { bpsToPct } from '$lib/calc';
 
@@ -44,10 +44,7 @@
 		expectedOutputUsd,
 		minAmountOut,
 		minAmountOutUsd,
-		protocolFeeUsd,
-		swapFeePct = null,
-		twoHop = false,
-		exchangeFeePct,
+		feeRows = null,
 		hasQuote,
 		poolLoadFailed = false,
 		poolLoadingRetry = false,
@@ -69,29 +66,20 @@
 		expectedOutputUsd?: string | null;
 		minAmountOut?: string;
 		minAmountOutUsd?: string | null;
-		protocolFeeUsd?: string | null;
-		/** The quote's own fee rate, e.g. "0.12%". The fee stopped being a flat
-		 *  tier with the slip-parity rule — it is max(slip fee, tier), so it
-		 *  rises with the trade's size against the pool and cannot be stated
-		 *  from the route alone. null falls back to naming the tier. */
-		swapFeePct?: string | null;
-		/** Two-hop routes pay the protocol tier twice. */
-		twoHop?: boolean;
-		/** null hides the row; 0 renders as "Free". */
-		exchangeFeePct?: number | null;
+		/** Protocol, slip, Altera and network fee, then their total, as amounts
+		 *  (swapFeeRows): the same rows Review shows. */
+		feeRows?: FeeRow[] | null;
 		/** False while there is no quote to show. */
 		hasQuote: boolean;
 		poolLoadFailed?: boolean;
 		poolLoadingRetry?: boolean;
 		onRetry?: () => void;
-		/** A swap paid out on another chain, whose bridge takes fees out of the
-		 *  output: what arrives replaces the output as the strong row (FX-1).
-		 *  All strings already formatted; `arrives`/`minArrives` say "less gas"
-		 *  themselves when the gas is not priced yet. */
+		/** A swap paid out on Ethereum or Bitcoin, whose network fee comes out
+		 *  of the output: what arrives replaces the output as the strong row
+		 *  (FX-1). All strings already formatted; `arrives`/`minArrives` say
+		 *  "less gas" themselves when the gas is not priced yet. */
 		payout?: {
 			chain: string;
-			fees: string;
-			feesHint: string;
 			arrives: string;
 			arrivesUsd?: string | null;
 			minArrives: string;
@@ -227,35 +215,29 @@
 					</span>
 				</StatRow>
 
-				<StatRow
-					label={swapFeePct ? `Swap fee (${swapFeePct})` : 'Protocol fee'}
-					value={protocolFeeUsd ?? '-'}
-					hint={swapFeePct
-						? 'The network charges the larger of its 0.08% tier (per pool) and this trade\u2019s own slip fee, which grows with how much of the pool the trade moves. Already taken out of the expected output above.'
-						: twoHop
-							? 'The Magi network charges 0.08% per pool. This route goes through two pools, so 0.16% in total.'
-							: 'The Magi network charges 0.08% of the swap. It is already taken out of the expected output above.'}
-				/>
-
-				{#if exchangeFeePct != null}
-					<StatRow
-						label="Exchange fee"
-						tone={exchangeFeePct === 0 ? 'good' : 'warn'}
-						value={exchangeFeePct === 0 ? 'Free' : `${exchangeFeePct}%`}
-						hint={exchangeFeePct === 0
-							? ALTERA_FEE_ACTIVE
-								? "Altera's own fee is not charged on a swap paid straight from Bitcoin or Ethereum: the bridge starts that swap, not Altera."
-								: "Altera's own fee for running the swap. It is currently switched off, so every pair is free."
-							: `Altera's own fee for running the swap: ${exchangeFeePct}% of what you receive, taken once by the pool. Already taken out of the expected output above.`}
-					/>
+				{#if feeRows}
+					{#each feeRows as row (row.key)}
+						<div class={['fee-row', { total: row.key === 'total' }]}>
+							<StatRow label={row.label} hint={row.hint}>
+								<span class="stack">
+									<span>{row.value}</span>
+									{#if row.usd}<span class="usd-approx"
+											>{row.usd.startsWith('<') ? row.usd : `≈ ${row.usd}`}</span
+										>{/if}
+								</span>
+							</StatRow>
+						</div>
+					{/each}
 				{/if}
 
 				{#if payout}
-					<StatRow label="Bridge fees" value={payout.fees} hint={payout.feesHint} />
 					<StatRow
 						label="Arrives on {payout.chain}"
 						strong
-						hint="What reaches the address on {payout.chain}: the swap's output less the bridge's fees. The swap itself is what the rows above describe."
+						hint="What reaches the address on {payout.chain}: the expected output less the {payout.chain ===
+						'Bitcoin'
+							? 'BTC'
+							: 'ETH'} network fee above."
 					>
 						<span class="stack">
 							<span>{payout.arrives}</span>
@@ -264,7 +246,9 @@
 					</StatRow>
 					<StatRow
 						label="Min received"
-						hint="The swap's floor less the bridge's fees at today's {payout.chain} gas. If the swap cannot deliver its floor it is cancelled on chain and you keep your funds; the gas is set when the bridge sends, so it can move a little."
+						hint="The swap's floor less the {payout.chain === 'Bitcoin'
+							? 'BTC'
+							: 'ETH'} network fee. If the swap cannot deliver its floor it is cancelled on chain and you keep your funds; the network fee is set when the bridge sends, so it can move a little."
 					>
 						<span class="stack">
 							<span>{payout.minArrives}</span>
@@ -433,6 +417,12 @@
 		flex-direction: column;
 		gap: 0.125rem;
 		padding: 0.5rem 1rem 0.75rem;
+		border-top: 1px solid var(--swap-buy-border, rgba(255, 255, 255, 0.06));
+	}
+	/* The total closes the fee rows: a hairline over it, as a sum. */
+	.fee-row.total {
+		margin-top: 0.125rem;
+		padding-top: 0.25rem;
 		border-top: 1px solid var(--swap-buy-border, rgba(255, 255, 255, 0.06));
 	}
 	.stack {

@@ -151,6 +151,40 @@ async function typeInto(input: HTMLInputElement, value: string) {
 }
 /** A pair with Magi in it is picked with Advanced on, as a user does: the
  *  card always opens with Advanced off and off Magi (owner 17.12). */
+/** The card's fee rows (owner 17.12), as label, amount and dollars. */
+function feeRows() {
+	return [...document.querySelectorAll('.swap-fees .fee-row')].map((r) => {
+		const spans = r.querySelectorAll('.stack > span');
+		return {
+			label: (r.querySelector('.label')?.textContent ?? '').replace(/\?.*$/s, '').trim(),
+			value: (spans[0]?.textContent ?? '').trim(),
+			usd: spans[1]?.textContent?.trim() ?? null
+		};
+	});
+}
+const feeRow = (label: string) => feeRows().find((r) => r.label === label);
+/** The shown fee rows add up to the shown total, to the last digit. */
+function expectRowsAddUp(decimals: number) {
+	const rows = feeRows();
+	const total = rows.find((r) => r.label === 'Total fee');
+	expect(total, 'a Total fee row').toBeTruthy();
+	const n = (v: string, i = 0) =>
+		BigInt(((v.match(/[0-9,]+\.[0-9]+/g) ?? [])[i] ?? '0').replace(/[,.]/g, ''));
+	const fees = rows.filter((r) => r !== total && r.value !== 'Free' && r.value !== '-');
+	expect(fees.length).toBeGreaterThanOrEqual(2);
+	const lo = fees.reduce((a, r) => a + n(r.value), 0n);
+	expect(n(total!.value), 'low or only total').toBe(lo);
+	if (total!.value.startsWith('~')) {
+		const hi = fees.reduce((a, r) => a + n(r.value, r.value.startsWith('~') ? 1 : 0), 0n);
+		expect(n(total!.value, 1), 'high total').toBe(hi);
+	}
+	for (const r of rows) {
+		if (r.value === 'Free' || r.value === '-') continue;
+		const frac = (r.value.match(/\.([0-9]+)/) ?? [])[1] ?? '';
+		expect(frac.length, `${r.label} decimals`).toBe(decimals);
+	}
+}
+
 async function pickWithAdvanced(st: { from?: unknown; to?: unknown }, from?: Side, to?: Side) {
 	await ensureAdvanced();
 	if (from) st.from = from as never;
@@ -348,14 +382,13 @@ describe('FX-4: a BTC payout under the dust line is stopped on the card', () => 
 		await until(() => !!st.minAmountOut);
 		// 10 HIVE ~ 2.5 HBD ~ 2,750 sats; less the 2,500-sat fee is under 546.
 		expect(Number(st.minAmountOut)).toBeLessThan(2_500 + 546);
-		await waitFor(() =>
-			expect(body()).toMatch(/Too small to send on Bitcoin after the miner fee\./)
-		);
+		// The warning names the floor, and it counts the miner fee: 547 +
+		// 2,500 sats, never the bare 547 that the quote above it clears. The
+		// card has no Minimum line (owner 17.12): the warning is where it shows.
+		await waitFor(() => expect(body()).toMatch(/Too small: at least 0\.00003047 BTC\./));
 		expect(editStage).not.toHaveBeenLastCalledWith(true);
-		// The floor under the amount counts the miner fee: 547 + 2,500 sats,
-		// never the bare 547 that the quote above it already clears.
-		expect(body()).toMatch(/Minimum 0\.00003047 BTC/);
-		expect(body()).not.toMatch(/Minimum 0\.00000547 BTC/);
+		expect(body()).not.toMatch(/Minimum 0\./);
+		expect(document.querySelector('.section-minimum')).toBeNull();
 	});
 
 	it('a payout well above dust is not blocked', async () => {
@@ -369,7 +402,39 @@ describe('FX-4: a BTC payout under the dust line is stopped on the card', () => 
 		await until(() => !!st.minAmountOut);
 		await new Promise((r) => setTimeout(r, 300));
 		expect(Number(st.minAmountOut)).toBeGreaterThan(2_500 + 546);
-		expect(body()).not.toMatch(/Too small to send on Bitcoin/);
+		expect(body()).not.toMatch(/Too small/);
+		// The miner fee is a row, the rows add up, and what arrives and the
+		// minimum are after it, as Review says (owner 17.12).
+		await waitFor(() =>
+			expect(feeRow('BTC network fee')?.value).toMatch(/^~0\.\d{8} - 0\.\d{8} BTC$/)
+		);
+		expectRowsAddUp(8);
+		expect(document.querySelector('.section-arrives')?.textContent).toMatch(
+			/^Arrives on Bitcoin: ~0\.\d{8} - 0\.\d{8} BTC$/
+		);
+		const minRow = [...document.querySelectorAll('.swap-fees .row')].find((r) =>
+			/^Min received/.test(r.textContent?.trim() ?? '')
+		);
+		expect(minRow?.textContent).toMatch(/~0\.\d{8} - 0\.\d{8} BTC/);
+	});
+});
+
+describe('Owner 17.12: no Minimum line on the card, the warning names the floor', () => {
+	it('BTC paid on Bitcoin under the swap floor: Sell says so, with the figure', async () => {
+		const { st, editStage } = mount(
+			{ coin: Coin.btc, network: Network.btcMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet }
+		);
+		await until(() => h.calls.length > 1);
+		await typeInto(sellInput(), '0.00005');
+		await waitFor(() => expect(body()).toMatch(/Too small: at least 0\.0001(0000)? BTC\./));
+		expect(body()).not.toMatch(/Minimum 0\./);
+		expect(document.querySelector('.section-minimum')).toBeNull();
+		expect(editStage).not.toHaveBeenLastCalledWith(true);
+		// At the floor the warning goes.
+		await typeInto(sellInput(), '0.0001');
+		await waitFor(() => expect(body()).not.toMatch(/Too small/));
+		void st;
 	});
 });
 
@@ -391,7 +456,9 @@ describe('FX-1: the card says what arrives on Ethereum', () => {
 		await typeInto(sellInput(), '6');
 		await until(() => !!st.minAmountOut && !!st.expectedOutput);
 		await waitFor(() => expect(body()).toMatch(/Arrives on Ethereum/));
-		expect(body()).toMatch(/Bridge fees/);
+		// One ETH network fee: the 0.15 ZK proof fee and the 0.484051 gas.
+		await waitFor(() => expect(feeRow('ETH network fee')?.value).toBe('0.634051 USDC'));
+		expect(body()).not.toMatch(/Bridge fees/);
 		const row = [...document.querySelectorAll('*')].find(
 			(e) => e.children.length > 0 && /^Arrives on Ethereum/.test((e.textContent ?? '').trim())
 		);
@@ -408,6 +475,11 @@ describe('FX-1: the card says what arrives on Ethereum', () => {
 		expect(Number((line.match(/about ([0-9.]+)/) ?? [])[1])).toBeCloseTo(want, 5);
 		// Review reads the same priced gas.
 		expect(st.evmPayoutGas).toBe(484_051);
+		// Advanced's address hint says the same arrival, not a second figure
+		// (it read the minimum before the Altera fee: 5.296091 against 5.341017).
+		const hint = document.querySelector('.recipient-field .dest-hint')?.textContent ?? '';
+		expect(Number((hint.match(/Arrives: about ([0-9.]+)/) ?? [])[1])).toBeCloseTo(want, 5);
+		expectRowsAddUp(6);
 	});
 });
 
@@ -504,7 +576,13 @@ describe('FX-1: the big "You receive" number is the expected output', () => {
 		const e = BigInt(st.expectedOutput!);
 		const afterFee = e - (e * 25n) / 10000n;
 		expect(BigInt(Math.round(Number(st.toAmount) * 1000))).toBe(afterFee);
-		await waitFor(() => expect(body()).toMatch(/Exchange fee[^%]*0\.25%/i));
+		// The Altera fee as an amount: the pool's floored 25 bps of its output.
+		await waitFor(() =>
+			expect(feeRow('Altera fee (0.25%)')?.value).toBe(
+				`${(Number((e * 25n) / 10000n) / 1000).toFixed(3)} HBD`
+			)
+		);
+		expectRowsAddUp(3);
 	});
 
 	/**
@@ -523,7 +601,9 @@ describe('FX-1: the big "You receive" number is the expected output', () => {
 		await until(() => !!st.minAmountOut);
 		await new Promise((r) => setTimeout(r, 300));
 		expect(BigInt(Math.round(Number(st.toAmount) * 1000))).toBe(BigInt(st.expectedOutput!));
-		expect(body()).not.toMatch(/Exchange fee[^%]*0\.25%/i);
+		expect(feeRow('Altera fee')?.value).toBe('Free');
+		expect(body()).not.toMatch(/Altera fee \(0\.25%\)/);
+		expectRowsAddUp(3);
 	});
 });
 
@@ -644,9 +724,7 @@ describe('the simple card says why a payout under the bridge minimum cannot go',
 		expect(advancedBox().checked).toBe(false);
 		st.fromAmount = '1';
 		await until(() => !!st.minAmountOut);
-		await waitFor(() =>
-			expect(body()).toMatch(/Too small to send on Ethereum: at least 3 USDC after fees\./)
-		);
+		await waitFor(() => expect(body()).toMatch(/Too small: at least 3 USDC after fees\./));
 	});
 });
 
@@ -818,7 +896,8 @@ describe('Owner 17.12 redesign: one card', () => {
 		expect(details.hidden).toBe(false);
 		expect(details.textContent).toMatch(/Max slippage/);
 		expect(details.textContent).toMatch(/Min received/);
-		expect(details.textContent).toMatch(/Exchange fee[^%]*0\.25%/);
+		expect(details.textContent).toMatch(/Altera fee \(0\.25%\)/);
+		expect(details.textContent).toMatch(/Total fee/);
 	});
 });
 

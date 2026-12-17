@@ -38,7 +38,7 @@
 	import { Hint } from '$lib/ui';
 	import { bpsToPct } from '$lib/calc';
 	import { swapSettlementLabel } from '$lib/sendswap/utils/getNetwork';
-	import { CoinAmount, formatUsd, formatUsdCost } from '$lib/currency/CoinAmount';
+	import { CoinAmount, formatUsd } from '$lib/currency/CoinAmount';
 	import { usdPerUnit } from '$lib/currency/convert';
 	import Dialog from '$lib/zag/Dialog.svelte';
 	import {
@@ -48,7 +48,12 @@
 		evmProofFee,
 		getBalanceSmallestUnits
 	} from '$lib/stores/currentBalance';
-	import { bridgeMinimum, isBelowMinimum, minimumHint } from '$lib/sendswap/utils/bridgeMinimums';
+	import { bridgeMinimum, isBelowMinimum, minimumText } from '$lib/sendswap/utils/bridgeMinimums';
+	import {
+		poolFeesInOutput,
+		swapFeeRows,
+		type PayoutNetworkFee
+	} from '$lib/sendswap/utils/swapFeeRows';
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
 	import HiveSourceConnectNotice from '$lib/sendswap/components/HiveSourceConnectNotice.svelte';
 	import WalletSourceConnectNotice from '$lib/sendswap/components/WalletSourceConnectNotice.svelte';
@@ -77,7 +82,6 @@
 		calculateRouteSwap,
 		exceedsPoolDepthForRoute,
 		priceImpactForRoute,
-		swapFeeLabelPct,
 		DEX_BASE_ASSET,
 		type TypedPoolDepths,
 		type SwapHop,
@@ -99,7 +103,8 @@
 	} from '$lib/sendswap/utils/recipientValidation';
 	import { isVscTestnet } from '../../../client';
 	import {
-		alteraFeePct,
+		ALTERA_FEE_ACTIVE,
+		ALTERA_FEE_BPS,
 		applyAlteraFeeBig,
 		swapPaysAlteraFee
 	} from '$lib/magiTransactions/hive/vscOperations/swap';
@@ -551,7 +556,7 @@
 		const toCoinDef = txState.to;
 		if (!swapResult || swapResult.minAmountOut <= 0n || toPriceUsdRaw <= 0 || !toCoinDef)
 			return null;
-		return (Number(swapResult.minAmountOut) / 10 ** toCoinDef.coin.decimalPlaces) * toPriceUsdRaw;
+		return (Number(shownMinAmountOut) / 10 ** toCoinDef.coin.decimalPlaces) * toPriceUsdRaw;
 	});
 
 	let inputAmountUsd = $derived.by(() => {
@@ -589,31 +594,21 @@
 		if (txState.valueLossPct !== v) txState.valueLossPct = v;
 	});
 
-	let exchangeFeePct = $derived(alteraFeePct(txState.from?.network.value));
-
 	/**
-	 * Total swap fee across all hops in USD: the protocol tier AND the slip
-	 * fee, which is what the pool actually charges. It used to read `baseFee`,
-	 * the protocol leg alone, so the slip leg was never shown — small while
-	 * that leg was scaled to 1/16, but under THORChain's rule
-	 * (`SLIP_FEE_RULE`) the slip fee is the larger of the two on any sizeable
-	 * trade, and the label would have understated the cost by most of it.
-	 * For two-hop routes (BTC↔HIVE), the intermediate hop fee is denominated in
-	 * HBD (≈ $1 pegged). Final-hop fee is in the output coin.
+	 * Both pools' fees in the output asset, for the fee rows here and on
+	 * Review (txState.swapFees): Review has no route to value a two-pool
+	 * route's first fees with, so the card hands them over already valued.
 	 */
-	let totalSwapFeeUsd = $derived.by(() => {
-		const toCoinDef = txState.to;
-		if (!swapResult || toPriceUsdRaw <= 0 || !toCoinDef) return null;
-		const finalHopUsd =
-			(Number(swapResult.totalFee) / 10 ** toCoinDef.coin.decimalPlaces) * toPriceUsdRaw;
-		if (!swapResult.hop1Fee) return finalHopUsd;
-		// hop1 intermediate is always HBD for BTC↔HIVE routes; HBD ≈ $1 pegged
-		const hop1Usd = Number(swapResult.hop1Fee.totalFee) / 10 ** Coin.hbd.decimalPlaces;
-		return hop1Usd + finalHopUsd;
+	const poolFees = $derived.by(() => (swapResult ? poolFeesInOutput(swapResult, swapRoute) : null));
+	$effect(() => {
+		const f = poolFees
+			? { protocol: poolFees.protocol.toString(), slip: poolFees.slip.toString() }
+			: undefined;
+		untrack(() => {
+			const prev = txState.swapFees;
+			if (prev?.protocol !== f?.protocol || prev?.slip !== f?.slip) txState.swapFees = f;
+		});
 	});
-
-	/** The modelled effective rate for the fee label (both hops summed). */
-	let swapFeePct = $derived.by(() => swapFeeLabelPct(swapResult?.feeBps));
 
 	/**
 	 * "1 HIVE ≈ 0.0000058 BTC": the rate the two panels show, the Buy amount
@@ -1074,7 +1069,10 @@
 		const isUsdc = to.coin.value === Coin.usdc.value;
 		const proofFee = isUsdc ? $evmProofFee.usdc : $evmProofFee.eth;
 		const min = isUsdc ? $evmMinWithdrawal.usdc : $evmMinWithdrawal.eth;
-		const minOut = swapResult ? Number(swapResult.minAmountOut) : null;
+		// The floor after the Altera fee: what the router is held to and sends.
+		// The quote's own minimum, before the fee, let through a swap whose
+		// payout falls under the bridge minimum once the fee is off.
+		const minOut = swapResult ? Number(shownMinAmountOut) : null;
 		return {
 			coin: to.coin,
 			proofFee,
@@ -1111,8 +1109,10 @@
 			{ swap: txState.kind === 'swap' }
 		)
 	);
-	const paySideMinimumLine = $derived(minimumHint(paySideMinimum, txState.from?.coin));
-	const receiveSideMinimumLine = $derived.by(() => {
+	/** The floors as text, for the warnings under the two amounts (the card
+	 *  shows no Minimum line: owner 17.12, the warning names the figure). */
+	const paySideMinimumText = $derived(minimumText(paySideMinimum, txState.from?.coin));
+	const btcPayoutMinimumText = $derived.by(() => {
 		const min = bridgeMinimum(
 			txState.to?.coin.value,
 			txState.to?.network.value,
@@ -1123,10 +1123,8 @@
 		// the floor that counts is the contract's minimum plus that fee: without
 		// it the card said "Minimum 547 sats" over a 567-sat quote it refuses
 		// (FX-4, `btcPayoutBelowDust`).
-		if (isBtcPayout && btcPayoutFee && min.applies && min.amount != null) {
-			return minimumHint({ ...min, amount: min.amount + btcPayoutFee.minSats }, txState.to?.coin);
-		}
-		return minimumHint(min, txState.to?.coin);
+		if (!isBtcPayout || !btcPayoutFee || !min.applies || min.amount == null) return null;
+		return minimumText({ ...min, amount: min.amount + btcPayoutFee.minSats }, txState.to?.coin);
 	});
 	/**
 	 * The amount typed is under the floor for depositing it. Checked here, on
@@ -1218,7 +1216,7 @@
 	/** The card's rows for `payoutView`, formatted (SwapFees `payout`). */
 	const payoutRows = $derived.by(() => {
 		const to = txState.to;
-		if (!payoutView || !to) return null;
+		if (!to || !swapResult) return null;
 		const dec = to.coin.decimalPlaces;
 		const unit = coinDisplayLabel(to.coin);
 		const amt = (raw: number) => `${shortUnits(raw, dec)} ${unit}`;
@@ -1226,19 +1224,66 @@
 			raw != null && toPriceUsdRaw > 0
 				? `\u2248 ${formatUsd((raw / 10 ** dec) * toPriceUsdRaw)}`
 				: null;
-		const v = payoutView;
-		return {
-			chain: 'Ethereum',
-			fees: v.gas != null ? `\u2212${amt(v.proofFee + v.gas)}` : `\u2212${amt(v.proofFee)} + gas`,
-			feesHint:
-				v.gas != null
-					? `The bridge's proving fee (${amt(v.proofFee)}) and the Ethereum gas at today's price (${amt(v.gas)}), both taken out of what it sends. The gas is the bridge's expected cost and is not refunded.`
-					: `The bridge's proving fee (${amt(v.proofFee)}) and the Ethereum gas, priced when the bridge sends. Both come out of what it sends.`,
-			arrives: v.arrives != null ? `about ${amt(v.arrives)}` : `${amt(v.sent)} less Ethereum gas`,
-			arrivesUsd: usd(v.arrives),
-			minArrives: v.minArrives != null ? amt(v.minArrives) : `${amt(v.minSent)} less Ethereum gas`,
-			minArrivesUsd: usd(v.minArrives)
-		};
+		if (payoutView) {
+			const v = payoutView;
+			return {
+				chain: 'Ethereum',
+				arrives: v.arrives != null ? `about ${amt(v.arrives)}` : `${amt(v.sent)} less Ethereum gas`,
+				arrivesUsd: usd(v.arrives),
+				minArrives:
+					v.minArrives != null ? amt(v.minArrives) : `${amt(v.minSent)} less Ethereum gas`,
+				minArrivesUsd: usd(v.minArrives)
+			};
+		}
+		// A Bitcoin payout loses the miner fee on the way out, as Review says:
+		// the card's output and minimum were the swap's, before it.
+		if (isBtcPayout && btcPayoutFee) {
+			const fee = btcPayoutFee;
+			const range = (raw: number) => {
+				const lo = Math.max(0, raw - fee.maxSats);
+				const hi = Math.max(0, raw - fee.minSats);
+				const text = `~${formatSmallUnits(BigInt(lo), dec)} - ${formatSmallUnits(BigInt(hi), dec)} ${unit}`;
+				const ul = usd(lo);
+				const uh = usd(hi);
+				return { text, usd: ul && uh ? (ul === uh ? ul : `${ul} - ${uh.slice(2)}`) : null };
+			};
+			const exp = range(Number(shownExpectedOutput));
+			const min = range(Number(shownMinAmountOut));
+			return {
+				chain: 'Bitcoin',
+				arrives: exp.text,
+				arrivesUsd: exp.usd,
+				minArrives: min.text,
+				minArrivesUsd: min.usd
+			};
+		}
+		return null;
+	});
+	/**
+	 * The fee rows under the expected output, as amounts in the payout asset
+	 * and their total (owner 17.12; swapFeeRows). Review draws the same rows
+	 * from the same figures.
+	 */
+	const feeRows = $derived.by(() => {
+		const to = txState.to;
+		if (!swapResult || !poolFees || !to) return null;
+		let network: PayoutNetworkFee | null = null;
+		if (payoutView) network = { kind: 'eth', proof: payoutView.proofFee, gas: payoutView.gas };
+		else if (isBtcPayout)
+			network = btcPayoutFee
+				? { kind: 'btc', low: btcPayoutFee.minSats, high: btcPayoutFee.maxSats }
+				: { kind: 'btc-pending' };
+		return swapFeeRows({
+			protocol: poolFees.protocol,
+			slip: poolFees.slip,
+			poolOutput: swapResult.expectedOutput,
+			alteraFeeBps: swapPaysAlteraFee(txState.from?.network.value) ? ALTERA_FEE_BPS : 0,
+			alteraFeeSwitchedOff: !ALTERA_FEE_ACTIVE,
+			network,
+			decimals: to.coin.decimalPlaces,
+			unit: coinDisplayLabel(to.coin),
+			usdPerUnit: toPriceUsdRaw
+		});
 	});
 	/**
 	 * FX-4: a Bitcoin payout the bridge cannot send. The BTC mapping contract
@@ -2606,7 +2651,6 @@
 				amount={fromAmountInput}
 				amountText={txState.fromAmount}
 				errors={fromErrors}
-				minimum={paySideMinimumLine}
 				notice={hiveSourceNeedsConnect || sourceNeedsWallet ? sourceNotice : undefined}
 			/>
 
@@ -2642,8 +2686,9 @@
 				amount={toAmountInput}
 				amountText={buyShown.toAmountString()}
 				errors={toErrors}
-				minimum={receiveSideMinimumLine}
-				arrives={payoutRows ? `Arrives on ${payoutRows.chain}: ${payoutRows.arrives}` : null}
+				arrives={payoutRows && !btcPayoutBelowDust
+					? `Arrives on ${payoutRows.chain}: ${payoutRows.arrives}`
+					: null}
 			/>
 		</div>
 
@@ -2714,9 +2759,11 @@
 						{unit} is sent to this address on {ETH_NETWORK} by the bridge. {ETH_PAYOUT_NOTE} Its proving
 						fee ({shortUnits(evmPayout.proofFee, dec)}
 						{unit}) and the Ethereum gas come out of the amount.
-						{#if payoutLine?.arrives != null && payoutLine.gas != null}
-							Ethereum gas now: {shortUnits(payoutLine.gas, dec)}
-							{unit}. Arrives: about {shortUnits(payoutLine.arrives, dec)}
+						{#if payoutView?.arrives != null && payoutView.gas != null}
+							<!-- The expected arrival, as the rows say: it read the
+							     minimum before the Altera fee, a second figure. -->
+							Ethereum gas now: {shortUnits(payoutView.gas, dec)}
+							{unit}. Arrives: about {shortUnits(payoutView.arrives, dec)}
 							{unit}.
 						{:else if payoutGas.status === 'legacy'}
 							The bridge takes the most the Ethereum gas can cost{evmPayout.coin.value ===
@@ -2768,10 +2815,7 @@
 					? `${formatSmallUnits(shownMinAmountOut, toDec)} ${toUnit}`
 					: undefined}
 				minAmountOutUsd={minAmountOutUsd !== null ? `≈ ${formatUsd(minAmountOutUsd)}` : null}
-				protocolFeeUsd={totalSwapFeeUsd !== null ? `≈ ${formatUsdCost(totalSwapFeeUsd)}` : null}
-				{swapFeePct}
-				twoHop={!!swapResult?.hop1Fee}
-				{exchangeFeePct}
+				{feeRows}
 				hasQuote={!!swapResult}
 				{poolLoadFailed}
 				{poolLoadingRetry}
@@ -2868,6 +2912,17 @@
 {#snippet fromErrors()}
 	{#if sameCoinError}
 		<span class="section-error-inline">Select a different token</span>
+	{:else if paySideBelowMin && txState.from}
+		<!-- The card shows no Minimum line (owner 17.12): this names the floor
+		     when the amount is under it. Short, to stay on one line on a
+		     phone; the panel already says which chain. -->
+		<span class="section-error-inline">
+			{#if paySideMinimumText}
+				Too small: at least {paySideMinimumText}.
+			{:else}
+				Loading the {chainName(txState.from.network)} minimum&hellip;
+			{/if}
+		</span>
 	{:else if insufficientBalance && txState.from}
 		<span class="section-error-inline"
 			>{paysBitcoinFee
@@ -2889,10 +2944,14 @@
 	{:else if exceedsPoolDepth}
 		<span class="section-error-inline">Pool can't absorb this amount</span>
 	{:else if btcPayoutBelowDust && btcPayoutFee}
-		<!-- Short (owner 17.12): the Minimum line right under it gives the
-		     amount; the miner fee is at least {btcPayoutFee.minSats} sats and the
-		     dust line {BTC_DUST_SATS} sats. -->
-		<span class="section-error-inline">Too small to send on Bitcoin after the miner fee.</span>
+		<!-- Short (owner 17.12), and it names the floor: the card shows no
+		     Minimum line. The floor is the contract's minimum plus the least
+		     miner fee ({btcPayoutFee.minSats} sats now). -->
+		<span class="section-error-inline">
+			{btcPayoutMinimumText
+				? `Too small: at least ${btcPayoutMinimumText}.`
+				: 'Too small to send on Bitcoin after the miner fee.'}
+		</span>
 	{:else if evmPayout?.belowMin && evmPayout.minOut != null}
 		<!-- It used to be said only inside Advanced, and only for a typed
 		     address: the simple card (and a wallet paid to itself) greyed out
@@ -2901,10 +2960,7 @@
 			{#if evmPayout.min == null}
 				Loading the Ethereum minimum&hellip;
 			{:else}
-				Too small to send on Ethereum: at least {shortUnits(
-					evmPayout.min,
-					evmPayout.coin.decimalPlaces
-				)}
+				Too small: at least {shortUnits(evmPayout.min, evmPayout.coin.decimalPlaces)}
 				{coinDisplayLabel(evmPayout.coin)} after fees.
 			{/if}
 		</span>

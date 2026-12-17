@@ -269,9 +269,11 @@
 
 	/**
 	 * Coins drifting behind the swap card. Decorative, but they sit directly
-	 * behind a swap form, so they read as a list of what it can swap: DASH and
-	 * ETH were advertising pairs the card does not offer. Only swappable
-	 * assets here — positions and motion unchanged.
+	 * behind a swap form, so they read as a list of what it can swap: only
+	 * swappable assets here (DASH is not). The five sharp coins are the five
+	 * assets, each once (owner 17.12: BTC and HBD showed three times, ETH and
+	 * USDC not at all); the three small blurred ones in the back are colour,
+	 * not icons a reader picks out. Positions and motion unchanged.
 	 */
 	const coins = [
 		{ src: '/hive/hive.svg', size: 76, left: '11%', top: '29%', blur: 0, op: 1, dur: 9, delay: -2 },
@@ -287,7 +289,7 @@
 			delay: -1
 		},
 		{
-			src: '/btc/btc.svg',
+			src: '/eth/eth.svg',
 			size: 56,
 			left: '7%',
 			top: '70%',
@@ -297,7 +299,7 @@
 			delay: -6
 		},
 		{
-			src: '/coins/hbd-coin.svg',
+			src: '/usdc/usdc.svg',
 			size: 46,
 			left: '21%',
 			top: '58%',
@@ -307,7 +309,7 @@
 			delay: -3
 		},
 		{
-			src: '/coins/hive-coin.svg',
+			src: '/usdc/usdc.svg',
 			size: 34,
 			left: '93%',
 			top: '72%',
@@ -317,7 +319,7 @@
 			delay: -4
 		},
 		{
-			src: '/btc/btc.svg',
+			src: '/coins/eth-coin.svg',
 			size: 30,
 			left: '5%',
 			top: '13%',
@@ -327,7 +329,7 @@
 			delay: -7
 		},
 		{
-			src: '/hive/hbd.svg',
+			src: '/coins/hive-coin.svg',
 			size: 26,
 			left: '66%',
 			top: '82%',

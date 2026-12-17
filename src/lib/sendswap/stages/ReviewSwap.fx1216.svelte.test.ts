@@ -137,6 +137,21 @@ describe('FX-1: an Ethereum payout shows what arrives', () => {
 	});
 });
 
+describe('Owner 17.12: no price, no dollar figure', () => {
+	// The prices here are mocked away (getExchangeRates -> null), as when the
+	// feed is down: the drive showed "0.02000000 ETH ≈ $0.00".
+	it('says no "$0.00" for an amount that is worth something', async () => {
+		const s = usdcPayout(484_051);
+		s.to = { coin: Coin.usdc, network: Network.magi };
+		render(Harness, { txState: s, next: vi.fn(), goHome: vi.fn() });
+		await screen.findByText(/Min amount received/);
+		await new Promise((r) => setTimeout(r, 200));
+		expect(dialogText()).not.toMatch(/\$0\.00/);
+		const subs = document.querySelectorAll('.leg-sub');
+		expect(text(subs[0] as HTMLElement)).toBe('On Magi');
+	});
+});
+
 describe("Owner 17.12: Review shows the card's fee rows, as amounts, and their total", () => {
 	const rowsOf = () =>
 		[...document.querySelectorAll('.swap-layout .row')].map((r) => ({

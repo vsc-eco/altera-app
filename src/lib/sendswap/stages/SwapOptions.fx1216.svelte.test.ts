@@ -179,7 +179,8 @@ function expectRowsAddUp(decimals: number) {
 		expect(n(total!.value, 1), 'high total').toBe(hi);
 	}
 	for (const r of rows) {
-		if (r.value === 'Free' || r.value === '-') continue;
+		// A fee of nothing reads "0 HBD", not "0.000 HBD" (owner 17.12).
+		if (r.value === 'Free' || r.value === '-' || /^0 /.test(r.value)) continue;
 		const frac = (r.value.match(/\.([0-9]+)/) ?? [])[1] ?? '';
 		expect(frac.length, `${r.label} decimals`).toBe(decimals);
 	}
@@ -310,7 +311,7 @@ describe('FX-6: Magi is behind Advanced', () => {
 });
 
 describe('FX-6: turning Advanced off lands on a mainnet the login can use', () => {
-	it('a Bitcoin-wallet login with ETH on Magi: the source goes to BTC on Bitcoin, Advanced stays off', async () => {
+	it('a Bitcoin-wallet login with ETH on Magi: the source goes to ETH on Ethereum, which says to connect an EVM wallet; Advanced stays off', async () => {
 		h.auth = {
 			status: 'authenticated',
 			value: {
@@ -327,8 +328,9 @@ describe('FX-6: turning Advanced off lands on a mainnet the login can use', () =
 		expect(st.from?.network.value).toBe(Network.magi.value);
 		await fireEvent.click(advancedBox());
 		await new Promise((r) => setTimeout(r, 300));
-		expect(st.from?.network.value).toBe(Network.btcMainnet.value);
-		expect(st.from?.coin.value).toBe('btc');
+		expect(st.from?.network.value).toBe(Network.ethMainnet.value);
+		expect(st.from?.coin.value).toBe('eth');
+		await waitFor(() => expect(body()).toMatch(/Connect an EVM wallet to swap ETH\./));
 		expect(advancedBox().checked).toBe(false);
 	});
 
@@ -522,6 +524,30 @@ describe('Owner 17.12: the Hive-source notice is one sentence, Advanced on or of
 	});
 });
 
+describe('Owner 17.12: a Bitcoin-wallet login picking ETH or USDC to sell', () => {
+	it('is offered Ethereum, told to connect an EVM wallet, and Review stays shut', async () => {
+		h.auth = {
+			status: 'authenticated',
+			value: {
+				did: 'did:pkh:bip122:000000000019d6689c085ae165831e93:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+				address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+				provider: 'reown'
+			}
+		};
+		const { st, editStage } = mount(
+			{ coin: Coin.btc, network: Network.btcMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet }
+		);
+		await new Promise((r) => setTimeout(r, 300));
+		st.from = { coin: Coin.usdc, network: Network.ethMainnet } as typeof st.from;
+		await new Promise((r) => setTimeout(r, 300));
+		// Kept on Ethereum, not moved to Magi.
+		expect(st.from?.network.value).toBe(Network.ethMainnet.value);
+		await waitFor(() => expect(body()).toMatch(/Connect an EVM wallet to swap USDC\./));
+		expect(editStage).not.toHaveBeenLastCalledWith(true);
+	});
+});
+
 describe('FX-6: a flip with Advanced off never settles the payout on Magi', () => {
 	it('a Bitcoin wallet flips BTC <- HIVE: both payouts stay on mainnet, the receiver is never the wallet', async () => {
 		h.auth = {
@@ -613,6 +639,82 @@ describe('FX-1: the big "You receive" number is the expected output', () => {
  * set yet" and the only way to type an address was Advanced, which also
  * brings in Magi. The field is now on the card.
  */
+describe('Owner 17.12 drive: a wallet balance not read yet is not "Not enough"', () => {
+	it('BTC on Bitcoin from a Bitcoin wallet: no claim until the balance is known, then the real check', async () => {
+		h.auth = {
+			status: 'authenticated',
+			value: {
+				did: 'did:pkh:bip122:000000000019d6689c085ae165831e93:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+				address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+				provider: 'reown'
+			}
+		};
+		const { accountBalance, getDefaultBalance } = await import('$lib/stores/currentBalance');
+		accountBalance.set({ bal: getDefaultBalance(), connectedBal: undefined, loading: true });
+		mount(
+			{ coin: Coin.btc, network: Network.btcMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet }
+		);
+		await until(() => h.calls.length > 1);
+		await new Promise((r) => setTimeout(r, 300));
+		await typeInto(sellInput(), '0.001');
+		await new Promise((r) => setTimeout(r, 500));
+		expect(body()).not.toMatch(/Not enough BTC/);
+		// Read, and short: now it is said.
+		accountBalance.set({
+			bal: getDefaultBalance(),
+			connectedBal: { hive: 0, hbd: 0, btc: 50_000 },
+			loading: false
+		});
+		await waitFor(() => expect(body()).toMatch(/Not enough BTC for amount/));
+		accountBalance.set({ bal: getDefaultBalance(), connectedBal: undefined, loading: true });
+	});
+});
+
+describe('Owner 17.12 drive: a wrong address leaves no live Review button', () => {
+	it('Advanced off: a typed address that is wrong shuts Review; an empty one points at the field', async () => {
+		const st = new SwapTxState();
+		st.from = { coin: Coin.hive, network: Network.hiveMainnet } as never;
+		st.to = { coin: Coin.hbd, network: Network.hiveMainnet } as never;
+		st.fromAmount = '10';
+		h.state = st;
+		// 1,000 HIVE on Hive, so only the address can hold Review.
+		const { accountBalance, getDefaultBalance } = await import('$lib/stores/currentBalance');
+		accountBalance.set({
+			bal: getDefaultBalance(),
+			connectedBal: { hive: 1_000_000, hbd: 0 } as never,
+			loading: false
+		});
+		const editStage = vi.fn();
+		let buttons: { fwd?: { label?: string } } | undefined;
+		render(SwapOptions, {
+			props: {
+				editStage,
+				get customButtons() {
+					return buttons;
+				},
+				set customButtons(v: typeof buttons) {
+					buttons = v;
+				}
+			} as never
+		});
+		await until(() => h.calls.length > 1);
+		await new Promise((r) => setTimeout(r, 300));
+		await typeInto(sellInput(), '10');
+		await until(() => !!st.toAmount && st.toAmount !== '0');
+		const box = await screen.findByRole('textbox', { name: 'Recipient address' });
+		// Empty: the press is the way to the field.
+		await waitFor(() => expect(buttons?.fwd?.label).toBe('Review Swap'));
+		for (const bad of ['@alice', 'bc1qnotarealaddress', 'x']) {
+			await fireEvent.input(box, { target: { value: bad } });
+			await waitFor(() => expect(buttons).toBeUndefined());
+			expect(editStage).not.toHaveBeenLastCalledWith(true);
+			expect(document.querySelector('.recipient-field .dest-error')).not.toBeNull();
+		}
+		accountBalance.set({ bal: getDefaultBalance(), connectedBal: undefined, loading: true });
+	});
+});
+
 describe('the simple card has an address field', () => {
 	it('Hive login, HIVE on Hive -> BTC on Bitcoin: the field is on the card, Advanced stays off', async () => {
 		const { st } = mount(
@@ -1032,8 +1134,11 @@ describe('Owner 17.12: the Buy amount can be typed', () => {
 		expect(st.fromAmount === '' || st.fromAmount === '0').toBe(true);
 	});
 
-	// Owner 17.12: 10 3SP (about 0.001 HBD) held Review with nothing said.
-	it('an amount that buys nothing says so', async () => {
+	// Owner 17.12: 10 3SP (about 0.001 HBD) held Review with nothing said;
+	// then 1 3SP into LASSECASH showed "Expected output 0.00000000 LASSECASH"
+	// and a row of zero fees. The card names the least that buys something,
+	// and that amount does.
+	it('an amount that buys nothing names the least that does, and shows no zero rows', async () => {
 		const { st, editStage } = mount(
 			{ coin: Coin.hive, network: Network.hiveMainnet },
 			{ coin: Coin.hbd, network: Network.hiveMainnet }
@@ -1041,11 +1146,18 @@ describe('Owner 17.12: the Buy amount can be typed', () => {
 		await until(() => h.calls.length > 1);
 		await new Promise((r) => setTimeout(r, 300));
 		await typeInto(sellInput(), '0.001');
-		await waitFor(() => expect(body()).toMatch(/Too small: you would get 0 HBD\./));
+		await waitFor(() => expect(body()).toMatch(/Too small: at least [\d.,]+ HIVE\./));
 		expect(st.toAmount === '' || st.toAmount === '0').toBe(true);
 		expect(editStage).not.toHaveBeenLastCalledWith(true);
-		await typeInto(sellInput(), '10');
-		await waitFor(() => expect(body()).not.toMatch(/you would get 0/));
+		expect(body()).not.toMatch(/Expected output|Protocol fee|0\.000 HBD/);
+		const least = body().match(/Too small: at least ([\d.,]+) HIVE\./)![1];
+		await typeInto(sellInput(), least);
+		await waitFor(() => expect(body()).not.toMatch(/Too small/));
+		expect(Number(st.toAmount)).toBeGreaterThan(0);
+		// One step under it still buys nothing: it is the least, not just enough.
+		const under = (Number(least) - 0.001).toFixed(3);
+		await typeInto(sellInput(), under);
+		await waitFor(() => expect(body()).toMatch(/Too small: at least [\d.,]+ HIVE\./));
 	});
 
 	it('the Buy box cannot be typed in before there is a route', async () => {
@@ -1055,5 +1167,118 @@ describe('Owner 17.12: the Buy amount can be typed', () => {
 		);
 		await new Promise((r) => setTimeout(r, 300));
 		expect(buyInput().disabled).toBe(true);
+	});
+});
+
+describe('Owner 17.12 drive: a swap paid from Ethereum that the bridge would refuse', () => {
+	const evmLogin = {
+		status: 'authenticated',
+		value: {
+			did: 'did:pkh:eip155:1:0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045',
+			address: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045',
+			provider: 'reown'
+		}
+	};
+	const recipient = () => screen.findByRole('textbox', { name: 'Recipient address' });
+	// The USDC deposit floor known (0.1 USDC), so only the bridge's rule can
+	// hold Review.
+	let minDeposit: typeof import('$lib/stores/currentBalance').evmMinDeposit;
+	beforeEach(async () => {
+		minDeposit = (await import('$lib/stores/currentBalance')).evmMinDeposit;
+		minDeposit.update((m) => ({ ...m, usdc: 100_000 }));
+	});
+	afterEach(() => minDeposit.update((m) => ({ ...m, usdc: null })));
+
+	it('USDC on Ethereum -> BTC on Bitcoin: the card says where it can settle, Review stays shut', async () => {
+		h.auth = evmLogin;
+		const { st, editStage } = mount(
+			{ coin: Coin.usdc, network: Network.ethMainnet },
+			{ coin: Coin.btc, network: Network.btcMainnet }
+		);
+		await until(() => h.calls.length > 1);
+		await new Promise((r) => setTimeout(r, 300));
+		await typeInto(sellInput(), '5');
+		await until(() => !!st.toAmount && st.toAmount !== '0');
+		await fireEvent.input(await recipient(), {
+			target: { value: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq' }
+		});
+		await waitFor(() =>
+			expect(body()).toMatch(/A swap paid with USDC can settle on Magi, Hive or Ethereum\./)
+		);
+		await new Promise((r) => setTimeout(r, 400));
+		expect(editStage).not.toHaveBeenLastCalledWith(true);
+	});
+
+	it('USDC on Ethereum -> HBD on Magi: a Bitcoin receiver is too long for the deposit, a 0x one fits', async () => {
+		h.auth = evmLogin;
+		const { st, editStage } = mount(
+			{ coin: Coin.usdc, network: Network.ethMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet }
+		);
+		await ensureAdvanced();
+		// Settled on Magi with the card's own button, as a user does.
+		await fireEvent.click(await screen.findByRole('button', { name: 'Magi Network' }));
+		await waitFor(() => expect(buyChain()).toMatch(/on Magi/));
+		await until(() => h.calls.length > 0);
+		await typeInto(sellInput(), '5');
+		await until(() => !!st.toAmount && st.toAmount !== '0');
+		const box = await recipient();
+		await fireEvent.input(box, { target: { value: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq' } });
+		await waitFor(() =>
+			expect(body()).toMatch(
+				/Too long for a USDC deposit \(\d+ of 128 bytes\)\. Send to a Hive username instead\./
+			)
+		);
+		await new Promise((r) => setTimeout(r, 400));
+		expect(editStage).not.toHaveBeenLastCalledWith(true);
+		// A 0x receiver fits an HBD payout's instruction: the refusal goes and
+		// Review opens.
+		await fireEvent.input(box, {
+			target: { value: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045' }
+		});
+		await waitFor(() => expect(body()).not.toMatch(/Too long for a USDC deposit/));
+		await waitFor(() => expect(editStage).toHaveBeenLastCalledWith(true));
+	});
+});
+
+describe('Owner 17.12 drive: ETH amounts on the card show 8 places, as the fee rows', () => {
+	it('10 HBD -> ETH on Magi: Expected output and Min received have 8 decimals, not 18', async () => {
+		const pool = {
+			contractId: 'pool-hbd-eth',
+			asset0: 'hbd',
+			asset1: 'eth',
+			reserve0: 100_000_000n,
+			reserve1: 50_000_000_000_000_000_000n
+		};
+		h.pools['HBD/ETH'] = pool;
+		h.pools['ETH/HBD'] = {
+			...pool,
+			asset0: 'eth',
+			asset1: 'hbd',
+			reserve0: pool.reserve1,
+			reserve1: pool.reserve0
+		};
+		try {
+			const { st } = mount(
+				{ coin: Coin.hbd, network: Network.hiveMainnet },
+				{ coin: Coin.hive, network: Network.hiveMainnet }
+			);
+			await pickWithAdvanced(st, undefined, { coin: Coin.eth, network: Network.magi });
+			await typeInto(sellInput(), '10');
+			await until(() => !!st.toAmount && st.toAmount !== '0');
+			// The two StatRows around the fee rows, read by their label.
+			const stat = (label: string) =>
+				[...document.querySelectorAll('.fee-details > *')]
+					.find((e) => (e.textContent ?? '').trim().startsWith(label))
+					?.querySelector('.stack > span')
+					?.textContent?.trim();
+			await waitFor(() => expect(stat('Expected output')).toMatch(/ ETH$/));
+			for (const label of ['Expected output', 'Min received']) {
+				expect(stat(label), label).toMatch(/^0\.\d{8} ETH$/);
+			}
+		} finally {
+			delete h.pools['HBD/ETH'];
+			delete h.pools['ETH/HBD'];
+		}
 	});
 });

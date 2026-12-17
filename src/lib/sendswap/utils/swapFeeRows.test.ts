@@ -123,7 +123,8 @@ describe('swapFeeRows: the rows', () => {
 			network: { kind: 'eth', proof: 50_000_000_000_000, gas: 12_345_678_901 }
 		});
 		expect(byKey(r, 'protocol').value).toBe('0.00000001 ETH');
-		expect(byKey(r, 'slip').value).toBe('0.00000000 ETH');
+		expect(byKey(r, 'slip').value).toBe('0 ETH');
+		expect(byKey(r, 'slip').usd).toBeNull();
 		expect(byKey(r, 'altera').value).toBe('0.00000500 ETH');
 		// 0.00005 proof + 0.00000002 gas (12,345,678,901 wei, rounded up)
 		expect(byKey(r, 'network').value).toBe('0.00005002 ETH');
@@ -133,7 +134,8 @@ describe('swapFeeRows: the rows', () => {
 	it('a fee under a cent reads "< $0.01", never "$0.00"', () => {
 		const r = rows({ ...usdc, protocol: 4000n, poolOutput: 1000n });
 		expect(byKey(r, 'protocol').usd).toBe('< $0.01');
-		expect(byKey(r, 'slip').usd).toBe('$0.00');
+		// Nothing charged: no dollar figure at all.
+		expect(byKey(r, 'slip').usd).toBeNull();
 	});
 
 	it('no price: no dollar figures, the amounts still add up', () => {

@@ -157,9 +157,9 @@ describe('Review: ETH withdrawal to Ethereum', () => {
 		await screen.findByText(/Bridge fees/);
 		const b = body();
 		expect(b).not.toMatch(/No fee/);
-		expect(b).toMatch(/From ETH on Magi[^0-9]*0\.020050000000000000 ETH/);
-		expect(b).toMatch(/0\.000050000000000000 ETH \+ about 0\.001243737316500000 ETH/);
-		expect(b).toMatch(/To ETH on Ethereum[^)]*\)\s*about 0\.018756262683500000 ETH/);
+		expect(b).toMatch(/From ETH on Magi[^0-9]*0\.02005000 ETH/);
+		expect(b).toMatch(/0\.00005000 ETH \+ about 0\.00124373 ETH/);
+		expect(b).toMatch(/To ETH on Ethereum[^)]*\)\s*about 0\.01875626 ETH/);
 	});
 
 	it('box cleared: the full amount arrives, the gas is on top of what leaves Magi', async () => {
@@ -174,7 +174,7 @@ describe('Review: ETH withdrawal to Ethereum', () => {
 		render(Harness, { txState: ethWithdrawal(fee, false), next: vi.fn(), goHome: vi.fn() });
 		await screen.findByText(/Bridge fees/);
 		const b = body();
-		expect(b).toMatch(/To ETH on Ethereum[^)]*\)\s*0\.020000000000000000 ETH/);
-		expect(b).toMatch(/From ETH on Magi[^0-9]*about 0\.021293737316500000 ETH\s*Amount/);
+		expect(b).toMatch(/To ETH on Ethereum[^)]*\)\s*0\.02000000 ETH/);
+		expect(b).toMatch(/From ETH on Magi[^0-9]*about 0\.02129373 ETH\s*Amount/);
 	});
 });

@@ -2,7 +2,8 @@
 	import { untrack } from 'svelte';
 	import { Coin, Network, type CoinOnNetwork } from '../sendswap/utils/sendOptions';
 	import CoinNetworkIcon from './CoinNetworkIcon.svelte';
-	import { CoinAmount } from './CoinAmount';
+	import { CoinAmount, formatUsd } from './CoinAmount';
+	import { usdPerUnit } from './convert';
 	import PillButton from '$lib/PillButton.svelte';
 	import { DollarSign } from '@lucide/svelte';
 	import NumberInput from '$lib/zag/NumberInput.svelte';
@@ -54,7 +55,13 @@
 
 	let inputAmt: string = $state(coinAmount?.amount !== 0 ? coinAmount.toAmountString() : '');
 
-	let inUsd = $state('0');
+	/** USD value of the typed amount, from the unrounded price: converting to
+	 *  USD (2 places) showed "$0.00" for any custom-token amount under a cent
+	 *  (17.12 drive). 0 = no amount or no price. */
+	let inUsd = $state(0);
+	const usdText = $derived(
+		inUsd > 0 && inUsd < 0.01 ? '< $0.01' : inUsd > 0 ? formatUsd(inUsd) : ''
+	);
 	let error = $state('');
 	const initialFirstOption = untrack(() => coinOpts[0]);
 	let selected = $state.raw(initialFirstOption ?? { coin: Coin.unk, network: Network.unknown });
@@ -259,13 +266,16 @@
 			lastModification = new CoinAmount(inputAmt, selected.coin);
 			onAmountChange?.(lastModification);
 			if (!inputAmt) {
-				inUsd = '0';
+				inUsd = 0;
 				return;
 			}
-			new CoinAmount(inputAmt, selected.coin)
-				.convertTo(Coin.usd, Network.lightning)
-				.then((amount) => {
-					inUsd = amount.toAmountString(true);
+			const amount = new CoinAmount(inputAmt, selected.coin).toNumber();
+			usdPerUnit(selected.coin)
+				.then((price) => {
+					inUsd = amount * price;
+				})
+				.catch(() => {
+					inUsd = 0;
 				});
 		});
 	});
@@ -299,10 +309,15 @@
 	const balanceDisplay = $derived(
 		shownBalance && selected.coin.value === shownBalance.coin.value
 			? (() => {
-					const n = Math.abs(shownBalance.amount) / 10 ** shownBalance.coin.decimalPlaces;
+					// At most 8 places, rounded down: an ETH balance printed all 18
+					// ("0.017525370000000000 ETH" on the withdraw form, 17.12 drive).
+					const dp = shownBalance.coin.decimalPlaces;
+					const shown = Math.min(dp, 8);
+					const n = Math.floor(Math.abs(shownBalance.amount) / 10 ** (dp - shown)) / 10 ** shown;
 					const formatter = new Intl.NumberFormat(undefined, {
 						useGrouping: true,
-						minimumFractionDigits: shownBalance.coin.decimalPlaces
+						minimumFractionDigits: shown,
+						maximumFractionDigits: shown
 					});
 					return `${formatter.format(n)} ${displayUnit}`;
 				})()
@@ -403,11 +418,11 @@
 				<span class="error">
 					{error}
 				</span>
-			{:else if showUsd && coinOpts && inputAmt !== '0'}
+			{:else if showUsd && coinOpts && inputAmt !== '0' && (usdText || !inputAmt || selected.coin.value == Coin.unk.value)}
 				<span class="approx-usd">
 					Approx. USD value:
 					{#if selected.coin.value != Coin.unk.value}
-						${inUsd}
+						{usdText || formatUsd(0)}
 					{:else}
 						Unknown
 					{/if}
@@ -420,8 +435,8 @@
 		{#key [selected, debouncedMax, min]}
 			<NumberInput bind:amount={inputAmt} bind:inputId={id} {max} {decimals} {min} {disabled} />
 		{/key}
-		{#if showUsd && inputAmt && inputAmt !== '0'}
-			<span class="simple-usd">≈ ${inUsd}</span>
+		{#if showUsd && inputAmt && inputAmt !== '0' && usdText}
+			<span class="simple-usd">{usdText.startsWith('<') ? usdText : `≈ ${usdText}`}</span>
 		{/if}
 	</div>
 {:else}

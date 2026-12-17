@@ -72,7 +72,11 @@
 		magiSettlementMismatch
 	} from '$lib/sendswap/utils/magiRecipient';
 	import { btcSendFeeReserve, maxSendableSats } from '$lib/stores/btcSpendable';
-	import { maxHbdForSwap } from '$lib/magiTransactions/hive/vscOperations/rcSizing';
+	import {
+		maxHbdForSwap,
+		SWAP_HBD_MIN_RC,
+		SWAP_HBD_CUSTOM_MIN_RC
+	} from '$lib/magiTransactions/hive/vscOperations/rcSizing';
 	import type { AccountBalance } from '$lib/stores/currentBalance';
 	import { EVM_BRIDGE_ENABLED, numberFormatLanguage } from '$lib/constants';
 	import { getHiveAssetName, getHbdAssetName, vscNetworkId } from '$lib/../client';
@@ -121,6 +125,7 @@
 		payoutArrival,
 		type EvmPayoutGas
 	} from '$lib/magiTransactions/eth/payoutFee';
+	import { buildEvmSwapInstruction } from '$lib/magiTransactions/eth/evmSwapDeposit';
 
 	let {
 		editStage,
@@ -498,6 +503,12 @@
 		});
 	});
 
+	/** "≈ $1.23", or "< $0.01" for a value under a cent, as the fee rows say
+	 *  it: "≈ $0.00" over 1.9 LASSECASH read as worthless (owner 17.12). */
+	function usdApprox(v: number): string {
+		return v > 0 && v < 0.01 ? '< $0.01' : `\u2248 ${formatUsd(v)}`;
+	}
+
 	/** Smallest units as a short amount (no trailing zeros, at most 8 places):
 	 *  0.15 USDC, 0.00005 ETH. */
 	function shortUnits(raw: number, decimalPlaces: number): string {
@@ -506,12 +517,16 @@
 		});
 	}
 
+	/** At most 8 places, rounded down, as the fee rows: an ETH output printed
+	 *  all 18 ("0.004305645912874075 ETH"), and a minimum never reads higher
+	 *  than it is. */
 	function formatSmallUnits(raw: bigint, decimalPlaces: number): string {
-		const n = Number(raw) / 10 ** decimalPlaces;
+		const shown = Math.min(decimalPlaces, 8);
+		const n = Number(raw / 10n ** BigInt(decimalPlaces - shown)) / 10 ** shown;
 		return n.toLocaleString(numberFormatLanguage, {
 			useGrouping: true,
-			minimumFractionDigits: decimalPlaces,
-			maximumFractionDigits: decimalPlaces
+			minimumFractionDigits: shown,
+			maximumFractionDigits: shown
 		});
 	}
 
@@ -765,9 +780,9 @@
 	function leaveMagi() {
 		const from = txState.from;
 		if (from && from.network.value === Network.magi.value) {
-			// A chain this login can pay from (`selectableNetworks`, with Magi now
-			// out): ETH on Ethereum is not one for a Bitcoin wallet, and moving it
-			// there would bounce it back to Magi and Advanced back on.
+			// The coin's mainnet (`selectableNetworks`, with Magi now out). One
+			// another wallet pays says to connect it, as when picked directly:
+			// ETH on Ethereum for a Bitcoin wallet (owner 17.12).
 			const opt = findFromOption(from.coin.value);
 			const net = opt ? selectableNetworks(opt)[0] : undefined;
 			if (net) {
@@ -1153,7 +1168,9 @@
 		const to = destAddress?.trim() ?? '';
 		const isEth = payoutCoinValue === Coin.eth.value;
 		payoutGasLimitEst = null;
-		if (!did || !isEth || !/^0x[0-9a-fA-F]{40}$/.test(to)) return;
+		// A refused address (a bad checksum passes the shape test) is not asked
+		// about: the estimate only threw on it.
+		if (!did || !isEth || !destValid || !/^0x[0-9a-fA-F]{40}$/.test(to)) return;
 		let live = true;
 		const t = setTimeout(() => {
 			const value = BigInt(untrack(() => evmPayout?.minOut) || 1);
@@ -1221,9 +1238,7 @@
 		const unit = coinDisplayLabel(to.coin);
 		const amt = (raw: number) => `${shortUnits(raw, dec)} ${unit}`;
 		const usd = (raw: number | null) =>
-			raw != null && toPriceUsdRaw > 0
-				? `\u2248 ${formatUsd((raw / 10 ** dec) * toPriceUsdRaw)}`
-				: null;
+			raw != null && toPriceUsdRaw > 0 ? usdApprox((raw / 10 ** dec) * toPriceUsdRaw) : null;
 		if (payoutView) {
 			const v = payoutView;
 			return {
@@ -1362,6 +1377,35 @@
 			(!txState.toAmount || txState.toAmount === '0') &&
 			!exceedsPoolDepth
 	);
+	/** The least Sell that gets something once every fee is off, through the
+	 *  same pool math as the quote: 1 3SP into LASSECASH is 0.0001 HBD after
+	 *  the first hop, so the card showed "Expected output 0.00000000
+	 *  LASSECASH" and a row of zero fees (owner 17.12). Null when the pool
+	 *  would run out first. */
+	const smallestPayingInput = $derived.by(() => {
+		const route = swapRoute;
+		const from = txState.from;
+		if (!quoteGivesNothing || !route || !from) return null;
+		const paysFee = swapPaysAlteraFee(from.network.value);
+		const out = (x: bigint) => {
+			const r = calculateRouteSwap(x, route, slippageBps).expectedOutput;
+			return paysFee ? applyAlteraFeeBig(r) : r;
+		};
+		const start = new CoinAmount(txState.fromAmount, from.coin).amount;
+		let lo = BigInt(Number.isFinite(start) && start > 0 ? Math.floor(start) : 0);
+		let hi = lo > 0n ? lo * 2n : 1n;
+		for (let i = 0; out(hi) <= 0n; i++) {
+			if (i > 64 || exceedsPoolDepthForRoute(hi, route)) return null;
+			lo = hi;
+			hi *= 2n;
+		}
+		while (hi - lo > 1n) {
+			const mid = (lo + hi) / 2n;
+			if (out(mid) > 0n) hi = mid;
+			else lo = mid;
+		}
+		return new CoinAmount(Number(hi), from.coin, true);
+	});
 
 	// Combined: enable button when swap fields valid, destination valid, not same coin, has balance,
 	// and pool-based swap calc has completed (swapResult non-null). Without swapResult the fee
@@ -1380,6 +1424,8 @@
 				!evmPayout?.belowMin &&
 				!btcPayoutBelowDust &&
 				!paySideBelowMin &&
+				// The bridge would refuse it; the Buy side says why.
+				!evmDepositRefusal &&
 				// A Buy amount the pools cannot give leaves Sell where it was:
 				// Review would sign that older swap, not what Buy shows.
 				!(drivenBy === 'buy' && buyUnreachable) &&
@@ -1466,6 +1512,44 @@
 		txState.from && txState.to ? txState.from.coin.value === txState.to.coin.value : false
 	);
 
+	/**
+	 * A swap paid from an Ethereum wallet that the bridge would refuse: where it
+	 * can settle, and whether a USDC deposit's 128 bytes hold its instruction.
+	 * The same builder Review signs with (`buildEvmSwapInstruction`), asked on
+	 * the card. The 17.12 drive opened Review on ETH from Ethereum to BTC on
+	 * Bitcoin, and on USDC to ETH on Magi for a 0x receiver, and only the Swap
+	 * button there was shut.
+	 */
+	const evmDepositRefusal = $derived.by(() => {
+		const from = txState.from;
+		const to = txState.to;
+		if (!from || !to || from.network.value !== Network.ethMainnet.value) return undefined;
+		if (from.coin.value !== Coin.eth.value && from.coin.value !== Coin.usdc.value) {
+			return undefined;
+		}
+		// Said already, on the field that caused it.
+		if (sameCoinError || sourceBlocked) return undefined;
+		const build = (recipient: string, minAmountOut: string) =>
+			buildEvmSwapInstruction({
+				recipient,
+				fromCoin: from.coin.value,
+				channel: from.coin.value === Coin.usdc.value ? 'deposit_recipient' : 'calldata',
+				toCoin: to.coin.value,
+				toNetwork: to.network.value,
+				minAmountOut
+			});
+		// Where it can settle: the chain rules come before the receiver and the
+		// floor are read, so a receiver and floor that pass ask only that.
+		const onEth = to.network.value === Network.ethMainnet.value;
+		const rule = build(onEth ? '0x0000000000000000000000000000000000000001' : 'abc', '1');
+		if (!rule.ok) return rule.error;
+		// The rest needs the real receiver and floor. Until both are there the
+		// field and the quote say what is missing.
+		if (!destValid || !txState.minAmountOut) return undefined;
+		const real = build(destAddress.trim(), txState.minAmountOut);
+		return real.ok ? undefined : real.error;
+	});
+
 	// Insufficient balance: check if from amount exceeds available balance.
 	// Custom tokens aren't in `accountBalance` (a fixed struct of native
 	// assets), so read them from their own store — the same source as
@@ -1503,7 +1587,20 @@
 		// account the user has not chosen — over the prompt asking them to choose
 		// one. The Hive-connect blocker holds Review instead.
 		if (sourceBlocked) return false;
-		const bal = customTokens.some((t) => t.symbol === from.coin.value)
+		const isCustom = customTokens.some((t) => t.symbol === from.coin.value);
+		// A wallet balance that has not loaded, or whose read failed, is not
+		// known, and unknown is not 0: the card said "Not enough BTC for amount
+		// + 2000 sats fee" over a Bitcoin wallet holding 0.0397 BTC whose
+		// on-chain read had not come back (17.12 drive). The store keeps a
+		// failed read absent for this (currentBalance); the wallet itself
+		// refuses an amount it cannot pay, before anything is signed.
+		if (!isCustom && from.network.value !== Network.magi.value) {
+			const known = (
+				$accountBalance.connectedBal as Record<string, number | undefined> | undefined
+			)?.[from.coin.value];
+			if (typeof known !== 'number') return false;
+		}
+		const bal = isCustom
 			? ($customTokenBalances.bal[from.coin.value] ?? 0)
 			: getBalanceSmallestUnits($accountBalance, from.coin, from.network);
 		if (bal <= 0) return true;
@@ -1896,7 +1993,13 @@
 			// No RC reading yet: offer the balance, as before. The send path sizes
 			// the call again against fresh numbers and refuses with a figure.
 			if (!bal || bal.resource_credits == null) return maxAmount;
-			const cap = maxHbdForSwap(Number(bal.resource_credits), Number(bal.hbd ?? 0));
+			const cap = maxHbdForSwap(
+				Number(bal.resource_credits),
+				Number(bal.hbd ?? 0),
+				txState.to && !isNativeAsset(txState.to.coin.value)
+					? SWAP_HBD_CUSTOM_MIN_RC
+					: SWAP_HBD_MIN_RC
+			);
 			return new CoinAmount(Math.max(0, Math.min(maxAmount.amount, cap)), maxAmount.coin, true);
 		}
 		if (!paysBitcoinFee) return maxAmount;
@@ -1925,6 +2028,7 @@
 			insufficientBalance ||
 			exceedsPoolDepth ||
 			sourceBlocked ||
+			evmDepositRefusal ||
 			(drivenBy === 'buy' && buyUnreachable)
 		)
 			return undefined;
@@ -1967,8 +2071,12 @@
 		if (sameCoinError || insufficientBalance || exceedsPoolDepth || sourceBlocked) {
 			return undefined;
 		}
-		if (evmPayout?.belowMin || btcPayoutBelowDust) return undefined;
-		return destValid ? undefined : 'recipient';
+		if (evmPayout?.belowMin || btcPayoutBelowDust || evmDepositRefusal) return undefined;
+		// Only an EMPTY field. The field is on the card now, so a typed address
+		// that is wrong is visible and says why: the button kept live over it
+		// opened nothing (the 17.12 drive: "@lordbutterfly", a broken bc1 and a
+		// bad 0x checksum all left "Review Swap" pressable).
+		return destValid || destAddress.trim() ? undefined : 'recipient';
 	});
 
 	let destAddressInput = $state<HTMLTextAreaElement | undefined>();
@@ -2210,7 +2318,11 @@
 		return opt.networks.filter(
 			(n) =>
 				isOfferableSwapSource(opt.coin.value, n.value) &&
-				isSourceOffered(n.value, auth) &&
+				// A source another wallet pays is offered too, and says to
+				// connect that wallet (owner 17.12). A Bitcoin-wallet login was
+				// not offered ETH or USDC on Ethereum at all: the pick went
+				// straight to Magi, where it holds nothing, with no word why.
+				(isSourceOffered(n.value, auth) || !!walletNeededToPay(n.value, auth)) &&
 				// Magi only with Advanced on (FX-6).
 				(advanced || n.value !== Network.magi.value)
 		);
@@ -2226,7 +2338,12 @@
 	// that way. See sourceNetworks.ts.
 	$effect(() => {
 		const from = txState.from;
-		if (from && mustMoveSourceToMagi(from.network.value, auth)) {
+		// Not one that says to connect its wallet (above): that is the answer.
+		if (
+			from &&
+			mustMoveSourceToMagi(from.network.value, auth) &&
+			!walletNeededToPay(from.network.value, auth)
+		) {
 			untrack(() => {
 				txState.from = ownWalletSource() ?? { coin: from.coin, network: Network.magi };
 			});
@@ -2655,7 +2772,7 @@
 				coinIcon={txState.from?.coin.icon}
 				coinLabel={txState.from ? coinDisplayLabel(txState.from.coin) : undefined}
 				onPickToken={() => openDialog('from')}
-				usd={inputAmountUsd !== null ? `≈ ${formatUsd(inputAmountUsd)}` : null}
+				usd={inputAmountUsd !== null ? usdApprox(inputAmountUsd) : null}
 				priceUnavailable={pricesFailed &&
 					!!txState.from &&
 					!!txState.fromAmount &&
@@ -2689,7 +2806,7 @@
 				coinLabel={txState.to ? coinDisplayLabel(txState.to.coin) : undefined}
 				onPickToken={() => openDialog('to')}
 				usd={expectedOutputUsd !== null && !(drivenBy === 'buy' && buyUnreachable)
-					? `≈ ${formatUsd(expectedOutputUsd)}`
+					? usdApprox(expectedOutputUsd)
 					: null}
 				priceUnavailable={pricesFailed &&
 					!!txState.to &&
@@ -2743,6 +2860,7 @@
 					autocapitalize="off"
 					aria-invalid={!!destError}
 					class:invalid={!!destError}
+					class:long={destAddress.trim().length > 34}
 				></textarea>
 				{#if destAddress.trim() && destValid}
 					<svg
@@ -2822,13 +2940,13 @@
 				expectedOutput={swapResult
 					? `${formatSmallUnits(shownExpectedOutput, toDec)} ${toUnit}`
 					: undefined}
-				expectedOutputUsd={expectedOutputUsd !== null ? `≈ ${formatUsd(expectedOutputUsd)}` : null}
+				expectedOutputUsd={expectedOutputUsd !== null ? usdApprox(expectedOutputUsd) : null}
 				minAmountOut={swapResult
 					? `${formatSmallUnits(shownMinAmountOut, toDec)} ${toUnit}`
 					: undefined}
-				minAmountOutUsd={minAmountOutUsd !== null ? `≈ ${formatUsd(minAmountOutUsd)}` : null}
+				minAmountOutUsd={minAmountOutUsd !== null ? usdApprox(minAmountOutUsd) : null}
 				{feeRows}
-				hasQuote={!!swapResult}
+				hasQuote={!!swapResult && !quoteGivesNothing}
 				{poolLoadFailed}
 				{poolLoadingRetry}
 				onRetry={() => loadPoolsWithRetry()}
@@ -2935,6 +3053,14 @@
 				Loading the {chainName(txState.from.network)} minimum&hellip;
 			{/if}
 		</span>
+	{:else if quoteGivesNothing && txState.from}
+		<!-- Says what to type, like the other "Too small" lines, and before the
+		     balance like the bridge minimum above. -->
+		<span class="section-error-inline">
+			{smallestPayingInput
+				? `Too small: at least ${smallestPayingInput.toAmountString()} ${coinDisplayLabel(txState.from.coin)}.`
+				: `Too small: you would get 0 ${txState.to ? coinDisplayLabel(txState.to.coin) : ''}.`}
+		</span>
 	{:else if insufficientBalance && txState.from}
 		<span class="section-error-inline"
 			>{paysBitcoinFee
@@ -2955,10 +3081,8 @@
 		<span class="section-error-inline">Not enough pool liquidity</span>
 	{:else if exceedsPoolDepth}
 		<span class="section-error-inline">Pool can't absorb this amount</span>
-	{:else if quoteGivesNothing && txState.to}
-		<span class="section-error-inline"
-			>Too small: you would get 0 {coinDisplayLabel(txState.to.coin)}.</span
-		>
+	{:else if evmDepositRefusal}
+		<span class="section-error-inline">{evmDepositRefusal}</span>
 	{:else if btcPayoutBelowDust && btcPayoutFee}
 		<!-- Short (owner 17.12), and it names the floor: the card shows no
 		     Minimum line. The floor is the contract's minimum plus the least
@@ -3288,6 +3412,11 @@
 		resize: none;
 		field-sizing: content;
 		overflow-wrap: anywhere;
+		/* A 0x address is 354px at 14px and the field 353px beside the check,
+		   so its last character wrapped alone (17.12 drive). 13px is 329px. */
+		&.long {
+			font-size: 13px;
+		}
 		&::placeholder {
 			color: var(--swap-placeholder);
 		}

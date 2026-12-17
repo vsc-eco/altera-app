@@ -76,10 +76,15 @@
 	let toCoin = $derived(txState.to?.coin ?? Coin.unk);
 	function prettyWithDisplayUnit(amt: CoinAmount<Coin>): string {
 		const isNegative = amt.amount < 0;
-		const n = Math.abs(amt.amount) / 10 ** amt.coin.decimalPlaces;
+		// At most 8 places, rounded down, as the swap card: ETH printed all 18
+		// ("0.002237650225251909 ETH" for a minimum).
+		const shown = Math.min(amt.coin.decimalPlaces, 8);
+		const n =
+			Math.floor(Math.abs(amt.amount) / 10 ** (amt.coin.decimalPlaces - shown)) / 10 ** shown;
 		const formatter = new Intl.NumberFormat(numberFormatLanguage, {
 			useGrouping: true,
-			minimumFractionDigits: amt.coin.decimalPlaces
+			minimumFractionDigits: shown,
+			maximumFractionDigits: shown
 		});
 		const unit =
 			amt.coin.value === Coin.hive.value

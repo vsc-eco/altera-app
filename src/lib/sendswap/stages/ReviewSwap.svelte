@@ -689,10 +689,15 @@
 	/** Format amount with display unit (TESTS/TBD) for hive/hbd, else use coin.unit */
 	function prettyWithDisplayUnit(amt: CoinAmount<Coin>): string {
 		const isNegative = amt.amount < 0;
-		const n = Math.abs(amt.amount) / 10 ** amt.coin.decimalPlaces;
+		// At most 8 places, rounded down, as the swap card: ETH printed all 18
+		// ("0.002237650225251909 ETH" for a minimum).
+		const shown = Math.min(amt.coin.decimalPlaces, 8);
+		const n =
+			Math.floor(Math.abs(amt.amount) / 10 ** (amt.coin.decimalPlaces - shown)) / 10 ** shown;
 		const formatter = new Intl.NumberFormat(numberFormatLanguage, {
 			useGrouping: true,
-			minimumFractionDigits: amt.coin.decimalPlaces
+			minimumFractionDigits: shown,
+			maximumFractionDigits: shown
 		});
 		const unit =
 			amt.coin.value === Coin.hive.value
@@ -1201,8 +1206,8 @@
 				</span>
 			{/if}
 			<span class="fee-amounts-line">
-				{#if swapFeeInUsd}
-					≈ {formatUsd(swapFeeInUsd.toNumber())}
+				{#if swapFeeInUsd && swapFeeInUsd.toNumber() > 0}
+					{@render usdOf(swapFeeInUsd, 14)}
 				{:else}
 					-
 				{/if}
@@ -1216,8 +1221,7 @@
 		<div class="fee-loading"><WaveLoading /></div>
 	{:else}
 		{prettyWithDisplayUnit(txState.fee)}
-		<EqualApproximately size={16} />
-		{formatUsd(feeInUsd.toNumber())}
+		{@render usdOf(feeInUsd, 16)}
 	{/if}
 {/snippet}
 
@@ -1240,12 +1244,23 @@
 {#snippet alteraFeeValue()}
 	{#if alteraFeeAmount}
 		{prettyWithDisplayUnit(alteraFeeAmount)}
-		{#if alteraFeeInUsd}
-			<EqualApproximately size={16} />
-			{formatUsd(alteraFeeInUsd.toNumber())}
-		{/if}
+		{@render usdOf(alteraFeeInUsd, 16)}
 	{:else}
 		Free
+	{/if}
+{/snippet}
+
+<!-- A dollar figure: none when there is no price (an ETH quote read "0.02 ETH
+     ≈ $0.00" with the price feed down), "< $0.01" under a cent, as the fee rows
+     say it (owner 17.12). -->
+{#snippet usdOf(ca: CoinAmount<Coin> | undefined, size: number)}
+	{#if ca && ca.toNumber() > 0}
+		{#if ca.toNumber() < 0.01}
+			&lt; $0.01
+		{:else}
+			<EqualApproximately {size} />
+			{formatUsd(ca.toNumber())}
+		{/if}
 	{/if}
 {/snippet}
 
@@ -1257,10 +1272,7 @@
 		)}
 	{:else if evmWithdrawText}
 		{evmWithdrawText.arrives}
-		{#if outputInUsd}
-			<EqualApproximately size={16} />
-			{formatUsd(outputInUsd.toNumber())}
-		{/if}
+		{@render usdOf(outputInUsd, 16)}
 	{:else if evmArrival(netToAmount)}
 		{@const a = evmArrival(netToAmount)!}
 		{#if a.arrives != null}
@@ -1268,16 +1280,10 @@
 		{:else}
 			{prettyWithDisplayUnit(new CoinAmount(a.sent, toCoin, true))} less Ethereum gas
 		{/if}
-		{#if outputInUsd}
-			<EqualApproximately size={16} />
-			{formatUsd(outputInUsd.toNumber())}
-		{/if}
+		{@render usdOf(outputInUsd, 16)}
 	{:else}
 		{prettyWithDisplayUnit(new CoinAmount(netToAmount, toCoin, true))}
-		{#if outputInUsd}
-			<EqualApproximately size={16} />
-			{formatUsd(outputInUsd.toNumber())}
-		{/if}
+		{@render usdOf(outputInUsd, 16)}
 	{/if}
 {/snippet}
 
@@ -1305,16 +1311,10 @@
 				{:else}
 					{prettyWithDisplayUnit(new CoinAmount(a.sent, toCoin, true))} less Ethereum gas
 				{/if}
-				{#if minAmountInUsd}
-					<EqualApproximately size={16} />
-					{formatUsd(minAmountInUsd.toNumber())}
-				{/if}
+				{@render usdOf(minAmountInUsd, 16)}
 			{:else}
 				{prettyWithDisplayUnit(new CoinAmount(minRaw, toCoin, true))}
-				{#if minAmountInUsd}
-					<EqualApproximately size={16} />
-					{formatUsd(minAmountInUsd.toNumber())}
-				{/if}
+				{@render usdOf(minAmountInUsd, 16)}
 			{/if}
 		{:else}
 			-
@@ -1464,8 +1464,10 @@
 			<div class="leg-text">
 				<span class="leg-amount" use:fitText>{fromBig}</span>
 				<span class="leg-sub">
-					{#if inUsd && total.amount === netSwapFromAmountCa.amount}
+					{#if inUsd && inUsd.toNumber() >= 0.01 && total.amount === netSwapFromAmountCa.amount}
 						≈ {formatUsd(inUsd.toNumber())} on {txState.from.network.label}
+					{:else if inUsd && inUsd.toNumber() > 0 && total.amount === netSwapFromAmountCa.amount}
+						&lt; $0.01 on {txState.from.network.label}
 					{:else}
 						On {txState.from.network.label}
 					{/if}
@@ -1482,8 +1484,10 @@
 					{#if toBig?.note}{toBig.note} ·{/if}
 					{#if btcFeeEstimate && btcUsdRange(netToAmount)}
 						≈ {btcUsdRange(netToAmount)} on {txState.to.network.label}
-					{:else if outputInUsd}
+					{:else if outputInUsd && outputInUsd.toNumber() >= 0.01}
 						≈ {formatUsd(outputInUsd.toNumber())} on {txState.to.network.label}
+					{:else if outputInUsd && outputInUsd.toNumber() > 0}
+						&lt; $0.01 on {txState.to.network.label}
 					{:else}
 						On {txState.to.network.label}
 					{/if}
@@ -1510,10 +1514,7 @@
 				<span class="row-label">Amount</span>
 				<span class="row-value">
 					{prettyWithDisplayUnit(netSwapFromAmountCa)}
-					{#if inUsd}
-						<EqualApproximately size={14} />
-						{formatUsd(inUsd.toNumber())}
-					{/if}
+					{@render usdOf(inUsd, 14)}
 				</span>
 			</div>
 		{/if}

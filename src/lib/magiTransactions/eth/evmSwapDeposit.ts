@@ -274,8 +274,8 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 			return {
 				ok: false,
 				error:
-					`This swap's instructions are ${bytes} bytes and a ${payLabel} deposit can carry ` +
-					`${MAX_DEPOSIT_RECIPIENT_BYTES}. A shorter receiver name would fit.`
+					`Too long for a ${payLabel} deposit (${bytes} of ${MAX_DEPOSIT_RECIPIENT_BYTES} bytes). ` +
+					`Send to a Hive username instead.`
 			};
 		}
 	}

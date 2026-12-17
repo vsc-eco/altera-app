@@ -108,7 +108,8 @@ export function swapFeeRows(p: SwapFeeRowsInput): FeeRow[] {
 		minimumFractionDigits: shown,
 		maximumFractionDigits: shown
 	});
-	const amount = (s: bigint) => fmt.format(Number(s) / 10 ** shown);
+	// Zero is "0", not "0.00000000" (owner 17.12, a slip fee of nothing).
+	const amount = (s: bigint) => (s === 0n ? '0' : fmt.format(Number(s) / 10 ** shown));
 	const withUnit = (s: bigint) => `${amount(s)} ${p.unit}`;
 	/** Shown units -> whole cents. */
 	const cents = (s: bigint): number | null =>
@@ -143,7 +144,7 @@ export function swapFeeRows(p: SwapFeeRowsInput): FeeRow[] {
 			key,
 			label,
 			value: withUnit(s),
-			usd: c == null ? null : `${usdText(c, s)}`,
+			usd: c == null || s === 0n ? null : `${usdText(c, s)}`,
 			hint
 		});
 	};

@@ -1546,7 +1546,9 @@
 			onEth
 				? '0x0000000000000000000000000000000000000001'
 				: onBtc
-					? 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'
+					? isVscTestnet()
+						? 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx'
+						: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'
 					: 'abc',
 			'1'
 		);

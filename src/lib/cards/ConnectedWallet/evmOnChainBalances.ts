@@ -1,6 +1,7 @@
 import { Coin } from '$lib/sendswap/utils/sendOptions';
 import { fromChainUnits } from '$lib/currency/chainAmount';
 import { ETH_CHAIN_ID, USDC_TOKEN_ADDRESS } from '$lib/constants';
+import { isVscTestnet } from '../../../client';
 
 /**
  * What an EVM wallet holds ON ETHEREUM — as opposed to what the bridge holds
@@ -75,7 +76,16 @@ export async function fetchEvmOnChainBalances(
 	return out;
 }
 
-/** `did:pkh:eip155:<chainId>:<address>` → chainId, else Ethereum L1. */
+/**
+ * `did:pkh:eip155:<chainId>:<address>` → chainId, else Ethereum L1.
+ *
+ * Magi names every Ethereum identity `eip155:1`, on the testnet too (the
+ * testnet's own relayer is `did:pkh:eip155:1:0x5979…`), so on the testnet
+ * chain 1 means the chain the testnet bridges: Sepolia. Read as mainnet, a
+ * Sepolia wallet showed 0 ETH and 0 USDC and could not pay for a swap.
+ */
 export function chainIdFromDid(did: string | undefined): number {
-	return Number(did?.split(':')[3]) || ETH_CHAIN_ID;
+	const chainId = Number(did?.split(':')[3]);
+	if (!chainId || (chainId === 1 && isVscTestnet())) return ETH_CHAIN_ID;
+	return chainId;
 }

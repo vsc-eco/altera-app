@@ -30,7 +30,6 @@
 	let btcAddress = $state('');
 	let btcAddressError = $state<string | undefined>(undefined);
 	let isBtcAddressValid = $state(false);
-	let previousOpen: boolean | undefined;
 
 	// The user's own BTC deposit address (bridge-controlled). Withdrawing to it
 	// returns funds to the vault and strands them, so we refuse it.
@@ -47,14 +46,8 @@
 	});
 	const depositBlock = $derived(checkBtcRecipient(btcAddress.trim(), depositAddress));
 
-	// Autofill BTC address when the user is logged in with a Bitcoin wallet
-	$effect(() => {
-		if (!open || open === previousOpen) return;
-		previousOpen = open;
-		if (auth.value?.did?.startsWith('did:pkh:bip122:') && auth.value?.address && !btcAddress) {
-			onAddressInput(auth.value.address);
-		}
-	});
+	// The address opens empty, never filled from the login (owner 17.12): the
+	// user types where the funds go.
 
 	let deductFee = $state(false);
 	let maxFeeRaw = $state('');

@@ -54,6 +54,7 @@ import { hiveRegex } from '$lib/auth/validateHiveUsername';
 import { CoinAmount } from '$lib/currency/CoinAmount';
 import { toChainUnits } from '$lib/currency/chainAmount';
 import { EVM_MIN_ETH_DEPOSIT_WEI } from '$lib/constants';
+import { isVscTestnet } from '../../../client';
 
 /**
  * Whether `amountEth` (ETH, as typed) reaches the bridge's minimum deposit. The
@@ -212,10 +213,12 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 
 	let recipient: string;
 	if (destinationChain === 'BTC') {
-		// A plain mainnet address: the bridge takes nothing else for a Bitcoin
-		// payout (a Hive name, 0x or DID leaves the swap unrun and the deposit
-		// goes back), and the BTC contract refuses another network's address.
-		if (!validateBtcAddr(raw, BtcNetwork.mainnet)) {
+		// A plain address on the Bitcoin network the bridge pairs with (mainnet;
+		// testnet3 on the Magi testnet, which pairs with Sepolia): the bridge
+		// takes nothing else for a Bitcoin payout (a Hive name, 0x or DID leaves
+		// the swap unrun and the deposit goes back), and the BTC contract
+		// refuses another network's address.
+		if (!validateBtcAddr(raw, isVscTestnet() ? BtcNetwork.testnet : BtcNetwork.mainnet)) {
 			return { ok: false, error: 'Enter a Bitcoin address to receive on Bitcoin.' };
 		}
 		recipient = raw;

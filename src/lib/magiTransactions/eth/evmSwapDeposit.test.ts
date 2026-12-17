@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildEvmSwapInstruction } from './evmSwapDeposit';
+
+const net = vi.hoisted(() => ({ testnet: false }));
+vi.mock('../../../client', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../client')>()),
+	isVscTestnet: () => net.testnet
+}));
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 
 /** A swap paid with ETH, settling on Hive — the common case. */
@@ -170,6 +176,26 @@ describe('buildEvmSwapInstruction', () => {
 				expect(r.ok, recipient).toBe(false);
 				expect(!r.ok && r.error, recipient).toMatch(/Bitcoin address/);
 			}
+		});
+
+		describe('on the Magi testnet (paired with Sepolia and Bitcoin testnet3)', () => {
+			afterEach(() => {
+				net.testnet = false;
+			});
+
+			it('pays a testnet3 address and refuses a mainnet one', () => {
+				net.testnet = true;
+				const tb1 = 'tb1qkwhydv7gk64r28fvzu8jhpmf2rppkayhsn40ag';
+				const ok = buildEvmSwapInstruction({ ...toBtc, recipient: tb1 });
+				expect(ok.ok).toBe(true);
+				if (ok.ok) expect(pairs(ok.instruction).swap_to).toBe(tb1);
+				const bad = buildEvmSwapInstruction({
+					...toBtc,
+					recipient: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'
+				});
+				expect(bad.ok).toBe(false);
+				expect(!bad.ok && bad.error).toMatch(/Bitcoin address/);
+			});
 		});
 
 		it('USDC uses the short keys, so a taproot address fits the 128-byte deposit', () => {

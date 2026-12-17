@@ -19,6 +19,8 @@
 		swapPaysAlteraFee
 	} from '$lib/magiTransactions/hive/vscOperations/swap';
 	import { describeEvmWithdraw } from '$lib/magiTransactions/eth/withdrawFee';
+	import { payoutArrival } from '$lib/magiTransactions/eth/payoutFee';
+	import { evmProofFee } from '$lib/stores/currentBalance';
 
 	const txState = requireTxState();
 
@@ -117,12 +119,35 @@
 	// An ETH or USDC withdrawal to Ethereum: what arrives (less the gas the
 	// bridge holds, unless ETH's gas went on top), as Review showed it.
 	const evmWithdraw = $derived(txState.kind === 'withdraw' ? txState.evmWithdrawFee : undefined);
+	/**
+	 * A swap paid out on Ethereum (ETH or USDC): the bridge takes its proving
+	 * fee and the gas out of the swap's output, so what arrives is less, as the
+	 * card and Review say it (FX-1). The gas is the figure the card priced
+	 * (txState.evmPayoutGas); without it, "less Ethereum gas".
+	 */
+	const evmSwapArrives = $derived.by(() => {
+		if (!(txState instanceof SwapTxState) || txState.kind !== 'swap') return undefined;
+		const to = txState.to;
+		if (!to || to.network.value !== Network.ethMainnet.value) return undefined;
+		const isUsdc = to.coin.value === Coin.usdc.value;
+		if (!isUsdc && to.coin.value !== Coin.eth.value) return undefined;
+		const a = payoutArrival(
+			new CoinAmount(txState.toAmount, toCoin).amount,
+			isUsdc ? $evmProofFee.usdc : $evmProofFee.eth,
+			txState.evmPayoutGas != null
+				? { status: 'priced', fee: txState.evmPayoutGas }
+				: { status: 'unknown' }
+		);
+		return a.arrives != null
+			? `about ${prettyWithDisplayUnit(new CoinAmount(a.arrives, toCoin, true))}`
+			: `${prettyWithDisplayUnit(new CoinAmount(a.sent, toCoin, true))} less Ethereum gas`;
+	});
 	const evmArrives = $derived(
 		evmWithdraw
 			? describeEvmWithdraw(evmWithdraw, (u) =>
 					prettyWithDisplayUnit(new CoinAmount(u, toCoin, true))
 				).arrives
-			: undefined
+			: evmSwapArrives
 	);
 	let today = moment().format('MMM D, YYYY');
 

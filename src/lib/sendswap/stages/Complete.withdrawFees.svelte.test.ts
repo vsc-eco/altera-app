@@ -93,3 +93,50 @@ describe('Complete: withdrawals', () => {
 		expect(body()).not.toMatch(/about 0\.0187/);
 	});
 });
+
+/**
+ * A swap paid out on Ethereum to the login's own wallet: the receipt said the
+ * swap's output (3.239626 USDC) while the bridge's proving fee and gas come out
+ * of it, as the card and Review already say (FX-1).
+ */
+describe('Complete: a swap paid out on Ethereum', () => {
+	function swapToEth(coin: typeof Coin.usdc, toAmount: string) {
+		const s = new SwapTxState();
+		s.from = { coin: Coin.hbd, network: Network.magi };
+		s.to = { coin, network: Network.ethMainnet };
+		s.fromAmount = '6';
+		s.toAmount = toAmount;
+		s.toUsername = 'innopay';
+		return s;
+	}
+
+	it('shows about what arrives, after the proving fee and the gas the card priced', async () => {
+		const { evmProofFee } = await import('$lib/stores/currentBalance');
+		evmProofFee.set({ eth: 50_000_000_000_000, usdc: 150_000 });
+		const s = swapToEth(Coin.usdc, '3.239626');
+		s.evmPayoutGas = 371_289;
+		render(Harness, { txState: s });
+		// 3,239,626 - 150,000 - 371,289 = 2,718,337
+		expect(body()).toMatch(/about 2\.718337 USDC/);
+		expect(body()).not.toMatch(/3\.239626 USDC/);
+	});
+
+	it('gas not priced: the amount sent, "less Ethereum gas", no figure promised', async () => {
+		const { evmProofFee } = await import('$lib/stores/currentBalance');
+		evmProofFee.set({ eth: 50_000_000_000_000, usdc: 150_000 });
+		render(Harness, { txState: swapToEth(Coin.usdc, '3.239626') });
+		expect(body()).toMatch(/3\.089626 USDC less Ethereum gas/);
+	});
+
+	it('a swap kept on Magi is unchanged', async () => {
+		const s = new SwapTxState();
+		s.from = { coin: Coin.hbd, network: Network.magi };
+		s.to = { coin: Coin.hive, network: Network.magi };
+		s.fromAmount = '1';
+		s.toAmount = '3.03';
+		s.toUsername = 'innopay';
+		render(Harness, { txState: s });
+		expect(body()).toMatch(/3\.03\d* HIVE/);
+		expect(body()).not.toMatch(/less Ethereum gas|about/);
+	});
+});

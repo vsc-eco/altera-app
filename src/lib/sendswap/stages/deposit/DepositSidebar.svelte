@@ -218,7 +218,7 @@
 			<EmptyState
 				title="No deposits yet"
 				description="Your next one will show up here."
-				hint="A deposit appears once its source chain confirms — instantly for Hive, about ten minutes for Bitcoin."
+				hint="A deposit appears once its source chain confirms — instantly for Hive, about 30 minutes for Ethereum, about an hour for Bitcoin (6 blocks)."
 			/>
 		{:else}
 			<ul class="recent-list">

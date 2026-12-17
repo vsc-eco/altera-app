@@ -106,16 +106,23 @@ describe('FX-1: an Ethereum payout shows what arrives', () => {
 		expect(body).not.toMatch(/Exchange Fee \(Altera\)/);
 		// The fee row: 0.15 + 0.484051.
 		expect(body).toMatch(/0\.634051/);
-		// The swap output is no longer what the To row promises.
-		expect(body).not.toMatch(/To USDC on Ethereum Mainnet[^|]*3\.507871/);
+		// The swap output is no longer what the To line promises: the large
+		// "To" amount is what arrives.
+		const legs = document.querySelectorAll('.leg-amount');
+		expect(text(legs[1] as HTMLElement)).toBe('about 2.865051 USDC');
+		expect(body).not.toMatch(/3\.507871/);
 	});
 
 	it('without a priced gas it says "less Ethereum gas" rather than a number', async () => {
 		render(Harness, { txState: usdcPayout(undefined), next: vi.fn(), goHome: vi.fn() });
 		await screen.findByText(/Bridge fees/);
 		const body = dialogText();
-		// 3.499102 (after the Altera fee) - 0.15 proving.
-		expect(body).toMatch(/3\.349102[0-9]* USDC less Ethereum gas/);
+		// 3.499102 (after the Altera fee) - 0.15 proving, and the line under
+		// the large amount says the gas still comes off it.
+		const legs = document.querySelectorAll('.leg-amount');
+		const subs = document.querySelectorAll('.leg-sub');
+		expect(text(legs[1] as HTMLElement)).toBe('3.349102 USDC');
+		expect(text(subs[1] as HTMLElement)).toMatch(/^Less Ethereum gas/);
 		expect(body).toMatch(/\+ gas/);
 	});
 

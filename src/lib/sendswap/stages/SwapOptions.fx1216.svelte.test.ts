@@ -142,6 +142,21 @@ async function ensureAdvanced() {
 	await waitFor(() => expect(advancedBox().checked).toBe(true));
 }
 const body = () => (document.body.textContent ?? '').replace(/\s+/g, ' ');
+const sellInput = () => document.querySelectorAll('.swap-section')[0].querySelector('input')!;
+const buyInput = () => document.querySelectorAll('.swap-section')[1].querySelector('input')!;
+/** Type into an amount field as a user does: focus, then the text. */
+async function typeInto(input: HTMLInputElement, value: string) {
+	input.focus();
+	await fireEvent.input(input, { target: { value } });
+}
+/** A pair with Magi in it is picked with Advanced on, as a user does: the
+ *  card always opens with Advanced off and off Magi (owner 17.12). */
+async function pickWithAdvanced(st: { from?: unknown; to?: unknown }, from?: Side, to?: Side) {
+	await ensureAdvanced();
+	if (from) st.from = from as never;
+	if (to) st.to = to as never;
+	await new Promise((r) => setTimeout(r, 300));
+}
 /** Open the From (0) or To (1) token picker. */
 const openPicker = (i: 0 | 1) =>
 	fireEvent.click(document.querySelectorAll('.token-selector-btn')[i] as HTMLElement);
@@ -186,12 +201,11 @@ describe('FX-6: Magi is behind Advanced', () => {
 	});
 
 	it('Advanced on: the same picker offers Magi and the Custom chip', async () => {
-		localStorage.setItem('swap-advanced', '1');
 		mount(
 			{ coin: Coin.btc, network: Network.btcMainnet },
 			{ coin: Coin.hive, network: Network.hiveMainnet }
 		);
-		await new Promise((r) => setTimeout(r, 600));
+		await ensureAdvanced();
 		await openPicker(0);
 		await waitFor(() => expect(networkCards()).toContain('Magi Network'));
 		await waitFor(() => expect(chipLabels().some((l) => /Custom/.test(l))).toBe(true));
@@ -217,25 +231,42 @@ describe('FX-6: Magi is behind Advanced', () => {
 		);
 	});
 
-	it('a stored pair on Magi turns Advanced on without remembering it', async () => {
+	it('a stored pair on Magi opens with Advanced off, moved to its mainnet (owner 17.12)', async () => {
 		mount(
 			{ coin: Coin.hbd, network: Network.magi },
 			{ coin: Coin.hive, network: Network.hiveMainnet }
 		);
-		await waitFor(() => expect(advancedBox().checked).toBe(true));
-		expect(localStorage.getItem('swap-advanced')).not.toBe('1');
-		// The selection itself is not rewritten.
-		expect((h.state as InstanceType<typeof SwapTxState>).from?.network.value).toBe(
-			Network.magi.value
+		await waitFor(() =>
+			expect((h.state as InstanceType<typeof SwapTxState>).from?.network.value).toBe(
+				Network.hiveMainnet.value
+			)
 		);
+		expect((h.state as InstanceType<typeof SwapTxState>).from?.coin.value).toBe('hbd');
+		await new Promise((r) => setTimeout(r, 300));
+		expect(advancedBox().checked).toBe(false);
+	});
+
+	it('Advanced is not remembered: the next visit opens with it off (owner 17.12)', async () => {
+		const pair = [
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.btc, network: Network.btcMainnet }
+		] as const;
+		mount(...pair);
+		await ensureAdvanced();
+		cleanup();
+		mount(...pair);
+		await new Promise((r) => setTimeout(r, 300));
+		expect(advancedBox().checked).toBe(false);
 	});
 
 	it('turning Advanced off moves a Magi source to its mainnet', async () => {
-		mount(
-			{ coin: Coin.hbd, network: Network.magi },
+		const { st } = mount(
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
 			{ coin: Coin.hive, network: Network.hiveMainnet }
 		);
-		await waitFor(() => expect(advancedBox().checked).toBe(true));
+		await pickWithAdvanced(st, { coin: Coin.hbd, network: Network.magi });
+		expect(st.from?.network.value).toBe(Network.magi.value);
+		expect(advancedBox().checked).toBe(true);
 		await fireEvent.click(advancedBox());
 		await waitFor(() => expect(advancedBox().checked).toBe(false));
 		expect((h.state as InstanceType<typeof SwapTxState>).from?.network.value).toBe(
@@ -254,27 +285,28 @@ describe('FX-6: turning Advanced off lands on a mainnet the login can use', () =
 				provider: 'reown'
 			}
 		};
-		mount(
-			{ coin: Coin.eth, network: Network.magi },
+		const { st } = mount(
+			{ coin: Coin.btc, network: Network.btcMainnet },
 			{ coin: Coin.hive, network: Network.hiveMainnet }
 		);
-		await waitFor(() => expect(advancedBox().checked).toBe(true));
+		await pickWithAdvanced(st, { coin: Coin.eth, network: Network.magi });
+		expect(st.from?.network.value).toBe(Network.magi.value);
 		await fireEvent.click(advancedBox());
 		await new Promise((r) => setTimeout(r, 300));
-		const st = h.state as InstanceType<typeof SwapTxState>;
-		expect(st.from?.network.value).not.toBe(Network.magi.value);
+		expect(st.from?.network.value).toBe(Network.btcMainnet.value);
+		expect(st.from?.coin.value).toBe('btc');
 		expect(advancedBox().checked).toBe(false);
 	});
 
 	it('a Hive login paying out ETH on Ethereum: the payout stays on Ethereum', async () => {
-		mount(
-			{ coin: Coin.hbd, network: Network.magi },
+		const { st } = mount(
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
 			{ coin: Coin.eth, network: Network.ethMainnet }
 		);
-		await waitFor(() => expect(advancedBox().checked).toBe(true));
+		await pickWithAdvanced(st, { coin: Coin.hbd, network: Network.magi });
+		expect(st.from?.network.value).toBe(Network.magi.value);
 		await fireEvent.click(advancedBox());
 		await new Promise((r) => setTimeout(r, 300));
-		const st = h.state as InstanceType<typeof SwapTxState>;
 		expect(st.from?.network.value).toBe(Network.hiveMainnet.value);
 		expect(st.to?.network.value).toBe(Network.ethMainnet.value);
 		expect(advancedBox().checked).toBe(false);
@@ -306,12 +338,12 @@ describe('FX-5: a custom token can be paid to someone else', () => {
 describe('FX-4: a BTC payout under the dust line is stopped on the card', () => {
 	it('10 HIVE -> BTC on Bitcoin: blocked, with the reason', async () => {
 		const { st, editStage } = mount(
-			{ coin: Coin.hive, network: Network.magi },
+			{ coin: Coin.hive, network: Network.hiveMainnet },
 			{ coin: Coin.btc, network: Network.btcMainnet }
 		);
 		await until(() => h.calls.length > 1);
-		await new Promise((r) => setTimeout(r, 300));
-		st.fromAmount = '10';
+		await pickWithAdvanced(st, { coin: Coin.hive, network: Network.magi });
+		await typeInto(sellInput(), '10');
 		st.toUsername = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 		await until(() => !!st.minAmountOut);
 		// 10 HIVE ~ 2.5 HBD ~ 2,750 sats; less the 2,500-sat fee is under 546.
@@ -328,12 +360,12 @@ describe('FX-4: a BTC payout under the dust line is stopped on the card', () => 
 
 	it('a payout well above dust is not blocked', async () => {
 		const { st } = mount(
-			{ coin: Coin.hive, network: Network.magi },
+			{ coin: Coin.hive, network: Network.hiveMainnet },
 			{ coin: Coin.btc, network: Network.btcMainnet }
 		);
 		await until(() => h.calls.length > 1);
-		await new Promise((r) => setTimeout(r, 300));
-		st.fromAmount = '1000';
+		await pickWithAdvanced(st, { coin: Coin.hive, network: Network.magi });
+		await typeInto(sellInput(), '1000');
 		await until(() => !!st.minAmountOut);
 		await new Promise((r) => setTimeout(r, 300));
 		expect(Number(st.minAmountOut)).toBeGreaterThan(2_500 + 546);
@@ -351,13 +383,12 @@ describe('FX-1: the card says what arrives on Ethereum', () => {
 		evmProofFee.set({ eth: 50_000_000_000_000, usdc: 150_000 });
 		evmMinWithdrawal.set({ eth: 10_000_000_000_000_000, usdc: 3_000_000 });
 		const { st } = mount(
-			{ coin: Coin.hbd, network: Network.magi },
+			{ coin: Coin.eth, network: Network.ethMainnet },
 			{ coin: Coin.usdc, network: Network.ethMainnet }
 		);
 		await until(() => h.calls.length > 0);
-		await new Promise((r) => setTimeout(r, 300));
-		await ensureAdvanced();
-		st.fromAmount = '6';
+		await pickWithAdvanced(st, { coin: Coin.hbd, network: Network.magi });
+		await typeInto(sellInput(), '6');
 		await until(() => !!st.minAmountOut && !!st.expectedOutput);
 		await waitFor(() => expect(body()).toMatch(/Arrives on Ethereum/));
 		expect(body()).toMatch(/Bridge fees/);
@@ -408,11 +439,11 @@ describe('Owner 17.12: the Hive-source notice is one sentence, Advanced on or of
 
 	it('Advanced on: the same sentence, HIVE named for HIVE', async () => {
 		evmLogin();
-		localStorage.setItem('swap-advanced', '1');
 		mount(
 			{ coin: Coin.hive, network: Network.hiveMainnet },
 			{ coin: Coin.btc, network: Network.btcMainnet }
 		);
+		await ensureAdvanced();
 		await waitFor(() => expect(hiveText()).toBe('Connect a Hive wallet to swap HIVE.'));
 		expect(advancedBox().checked).toBe(true);
 		expect(body()).not.toMatch(/paid from|pay with|Magi above|turn on Advanced/);
@@ -796,13 +827,6 @@ describe('Owner 17.12 redesign: one card', () => {
  * smallest amount whose quote reaches it; typing in Sell takes over again.
  */
 describe('Owner 17.12: the Buy amount can be typed', () => {
-	const sellInput = () => document.querySelectorAll('.swap-section')[0].querySelector('input')!;
-	const buyInput = () => document.querySelectorAll('.swap-section')[1].querySelector('input')!;
-	async function typeInto(input: HTMLInputElement, value: string) {
-		input.focus();
-		await fireEvent.input(input, { target: { value } });
-	}
-
 	it('typing 3 HBD sets Sell so the quote is at least 3 HBD, and Buy keeps the 3', async () => {
 		const { st } = mount(
 			{ coin: Coin.hive, network: Network.hiveMainnet },

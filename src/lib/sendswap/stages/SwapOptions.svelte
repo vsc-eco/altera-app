@@ -56,7 +56,8 @@
 		isSourceOffered,
 		mustMoveSourceToMagi,
 		needsHiveConnection,
-		walletNeededToPay
+		walletNeededToPay,
+		walletOwnSource
 	} from '$lib/sendswap/utils/sourceNetworks';
 	import { checkReceiverFormat } from '$lib/sendswap/utils/receiverFormat';
 	import { isAddress } from 'viem';
@@ -90,7 +91,6 @@
 	} from '$lib/tokens/customTokens';
 	import { customTokenBalances, refreshCustomTokenBalances } from '$lib/tokens/customTokenBalances';
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
-	import { browser } from '$app/environment';
 	import {
 		recipientHint,
 		resolveDestNetwork,
@@ -707,45 +707,24 @@
 	});
 
 	// ── Destination state (from SwapDestination) ──
-	const DEST_NETWORK_KEY = 'swap-dest-network';
-	const ADVANCED_KEY = 'swap-advanced';
 	const isMainnet = vscNetworkId === 'vsc-mainnet';
 	const chainLabel = isMainnet ? 'Mainnet' : 'Testnet';
 
 	/**
-	 * The redesign's "Advanced" switch, off for a first-time visitor.
+	 * The redesign's "Advanced" switch. Off whenever the card opens (owner
+	 * 17.12: the default is never Advanced), so it is not remembered between
+	 * visits.
 	 *
-	 * It gates the two expert controls the handoff names: the slippage chips
-	 * and the Deliver-to panel. Turning it back off resets BOTH to their
-	 * defaults — not just Deliver-to, as the spec says, because a slippage
-	 * the user raised and can no longer see is a setting acting on their swap
-	 * behind their back.
+	 * It gates the expert controls: Magi as a source or a settlement chain,
+	 * custom tokens and sHBD (FX-6: mainnet to mainnet by default). Off, the
+	 * pickers offer mainnet chains only on both sides. The recipient field and
+	 * the slippage button are not in it: both sit on the card either way.
 	 *
-	 * The switch itself persists (same pattern as `DEST_NETWORK_KEY` below):
-	 * someone who works in Advanced was re-hiding their own controls on every
-	 * reload. What it reveals does NOT persist — slippage and the destination
-	 * still come back at their defaults, so a stored preference can only ever
-	 * show you more, never apply a setting you can't see.
-	 *
-	 * Two things open the panel: the reader (this switch) and a pair already on
-	 * Magi (below), which opens it without remembering. The recipient field is
-	 * NOT in here any more: it sits on the card itself whenever the swap needs
-	 * an address, Advanced or not. Selecting a mainnet asset, a
-	 * chain or a login does not: that put expert controls in front of every
-	 * visitor who never asked for them.
-	 *
-	 * It also holds Magi itself (FX-6: mainnet to mainnet by default, Magi
-	 * behind Advanced). Off, the pickers offer mainnet chains only on both
-	 * sides, so Magi balances, custom tokens and sHBD are reached through
-	 * Advanced. A selection that is ALREADY on Magi (a stored pair, a stored
-	 * Magi settlement, a source moved there for a login) turns it on
-	 * (`magiInPlay`) rather than being rewritten behind the user's back.
+	 * A selection that is already on Magi while it is off (a stored pair from
+	 * an earlier visit) is moved off Magi (`leaveMagi`) rather than opening
+	 * Advanced for it.
 	 */
-	function getStoredAdvanced(): boolean {
-		if (!browser) return false;
-		return localStorage.getItem(ADVANCED_KEY) === '1';
-	}
-	let advanced = $state(getStoredAdvanced());
+	let advanced = $state(false);
 
 	/**
 	 * Who is paid is always the address typed into the recipient field. The
@@ -768,18 +747,9 @@
 	});
 
 	/** Leaving Advanced returns the controls it hides to their defaults, so
-	 *  nothing it set keeps applying out of sight.
-	 *
-	 *  `remember: false` opens the panel without recording a preference: the
-	 *  card opens it by itself when the default settlement chain needs an
-	 *  address typed, and that is the app's doing, not a setting the reader
-	 *  chose to keep. Persisting it would turn Advanced on for good after one
-	 *  visit from a wallet login. */
-	function setAdvanced(on: boolean, { remember = true }: { remember?: boolean } = {}) {
+	 *  nothing it set keeps applying out of sight. */
+	function setAdvanced(on: boolean) {
 		advanced = on;
-		// Written here, not in an `$effect`, because this is the only place
-		// `advanced` changes — an effect would also write it back on mount.
-		if (browser && remember) localStorage.setItem(ADVANCED_KEY, on ? '1' : '0');
 		if (on) return;
 		// The typed recipient stays: the field is on the card in both layouts.
 		// So does the slippage: its button is on the card header in both
@@ -808,8 +778,12 @@
 			if (net) {
 				txState.from = { coin: from.coin, network: net };
 			} else {
+				// No mainnet form (a custom token, sHBD): the wallet's own asset,
+				// else the logged-out opening BTC.
+				const own = ownWalletSource();
 				const btc = getFromOption(Coin.btc.value);
-				if (btc) txState.from = { coin: btc.coin, network: mainnetSwapSource(btc.coin.value) };
+				if (own) txState.from = own;
+				else if (btc) txState.from = { coin: btc.coin, network: mainnetSwapSource(btc.coin.value) };
 			}
 		}
 		const to = txState.to;
@@ -821,17 +795,9 @@
 
 	let destAddress = $state('');
 
-	function getStoredNetwork(): string {
-		if (!browser) return 'mainnet';
-		return localStorage.getItem(DEST_NETWORK_KEY) || 'mainnet';
-	}
-	let destNetworkChoice: string = $state(getStoredNetwork());
-
-	$effect(() => {
-		if (browser) {
-			localStorage.setItem(DEST_NETWORK_KEY, destNetworkChoice);
-		}
-	});
+	// Mainnet whenever the card opens: Magi settlement is an Advanced choice,
+	// and Advanced always opens off, so it is not remembered either.
+	let destNetworkChoice: string = $state('mainnet');
 
 	/**
 	 * Where the output settles.
@@ -2173,6 +2139,16 @@
 	 * hides nothing, so the logged-out front door still offers HIVE and HBD on
 	 * Hive. `canPayFrom` alone refuses every mainnet without a wallet to ask.
 	 */
+	/** The connected wallet's own asset as a source (`walletOwnSource`), from
+	 *  this card's options, or undefined when it is not offered here. */
+	function ownWalletSource(): { coin: Coin; network: Network } | undefined {
+		const own = walletOwnSource(auth);
+		const opt = own ? findFromOption(own.coin) : undefined;
+		if (!own || !opt || !opt.networks.some((n) => n.value === own.network.value)) return undefined;
+		if (txState.to?.coin.value === opt.coin.value) return undefined;
+		return { coin: opt.coin, network: own.network };
+	}
+
 	function selectableNetworks(opt: AssetOption): Network[] {
 		return opt.networks.filter(
 			(n) =>
@@ -2184,7 +2160,7 @@
 	}
 
 	// A source the wallet cannot pay from (kept from before a login switch)
-	// falls back to the same coin on Magi.
+	// moves to the wallet's own asset, else to the same coin on Magi.
 	//
 	// `mustMoveSourceToMagi`, not `canPayFrom`: this effect WRITES, and
 	// SendSwap persists what it writes, so it must not fire on a login that has
@@ -2195,7 +2171,7 @@
 		const from = txState.from;
 		if (from && mustMoveSourceToMagi(from.network.value, auth)) {
 			untrack(() => {
-				txState.from = { coin: from.coin, network: Network.magi };
+				txState.from = ownWalletSource() ?? { coin: from.coin, network: Network.magi };
 			});
 		}
 	});
@@ -2242,10 +2218,9 @@
 	}
 
 	/**
-	 * A pair already on Magi while Advanced is off: a stored pair or stored
-	 * Magi settlement from an earlier visit, a Magi-only output, a source moved
-	 * to Magi for a login (`mustMoveSourceToMagi`). Advanced is opened for it,
-	 * not remembered, rather than the selection being changed (FX-6).
+	 * A pair on Magi while Advanced is off: a stored pair from an earlier
+	 * visit, a Magi-only output. It is moved off Magi (`leaveMagi`): the card
+	 * never opens Advanced by itself (owner 17.12).
 	 */
 	const magiInPlay = $derived(
 		txState.from?.network.value === Network.magi.value ||
@@ -2253,7 +2228,11 @@
 			toIsMagiOnly
 	);
 	$effect(() => {
-		if (!advanced && magiInPlay) untrack(() => setAdvanced(true, { remember: false }));
+		if (!advanced && magiInPlay)
+			untrack(() => {
+				leaveMagi();
+				setDestNetworkChoice('mainnet');
+			});
 	});
 
 	/**

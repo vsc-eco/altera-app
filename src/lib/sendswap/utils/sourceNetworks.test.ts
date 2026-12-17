@@ -7,7 +7,8 @@ import {
 	mustMoveSourceToMagi,
 	needsEvmWallet,
 	needsHiveConnection,
-	walletNeededToPay
+	walletNeededToPay,
+	walletOwnSource
 } from './sourceNetworks';
 import { Network } from './sendOptions';
 
@@ -420,5 +421,34 @@ describe('SwapOptions holds Review until the paying wallet is connected', () => 
 		expect(src).not.toMatch(/hiveSourceNeedsConnect\s*\)/);
 		const gates = [...src.matchAll(/\bsourceBlocked\b/g)];
 		expect(gates.length).toBeGreaterThanOrEqual(5);
+	});
+});
+
+describe('walletOwnSource: the asset the card opens on for each wallet family', () => {
+	const authed = (value: { provider?: string; did?: string }) => ({
+		status: 'authenticated',
+		value
+	});
+	it('a Hive wallet: HIVE on Hive', () => {
+		expect(walletOwnSource(authed({ provider: 'aioha', did: 'hive:alice' }))).toEqual({
+			coin: 'hive',
+			network: Network.hiveMainnet
+		});
+	});
+	it('an EVM wallet: ETH on Ethereum', () => {
+		expect(walletOwnSource(authed({ provider: 'reown', did: 'did:pkh:eip155:1:0xabc' }))).toEqual({
+			coin: 'eth',
+			network: Network.ethMainnet
+		});
+	});
+	it('a Bitcoin wallet: BTC on Bitcoin', () => {
+		expect(
+			walletOwnSource(authed({ provider: 'reown', did: 'did:pkh:bip122:000000:bc1qxyz' }))
+		).toEqual({ coin: 'btc', network: Network.btcMainnet });
+	});
+	it('no wallet yet: nothing', () => {
+		expect(walletOwnSource({ status: 'pending' })).toBeUndefined();
+		expect(walletOwnSource({ status: 'none' })).toBeUndefined();
+		expect(walletOwnSource(null)).toBeUndefined();
 	});
 });

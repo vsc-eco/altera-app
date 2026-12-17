@@ -433,15 +433,10 @@
 							);
 				});
 			} else {
-				ethSentHash = await sendBridgeDepositFromWallet(
-					amount,
-					vault,
-					auth.value?.address ?? '',
-					{
-						instruction: ethSwapInstruction.instruction,
-						...(depositContract ? { depositContract } : {})
-					}
-				);
+				ethSentHash = await sendBridgeDepositFromWallet(amount, vault, auth.value?.address ?? '', {
+					instruction: ethSwapInstruction.instruction,
+					...(depositContract ? { depositContract } : {})
+				});
 			}
 			// Signed and broadcast: hand the hash up so the flow advances to
 			// Complete. Inside the try, after the send resolved — a failure must
@@ -519,9 +514,7 @@
 	 * sender cannot be proven — today, a hold waiting for a manual release.
 	 */
 	let btcRefundAddress = $state('');
-	const showBtcRefundField = $derived(
-		payWithBtcWallet && !loginHasBtcRefundAddress(loginRefundTo)
-	);
+	const showBtcRefundField = $derived(payWithBtcWallet && !loginHasBtcRefundAddress(loginRefundTo));
 	const btcRefundCheck = $derived(
 		checkBtcRefundAddress({
 			address: btcRefundAddress,
@@ -640,9 +633,7 @@
 	);
 	const alteraFeeLabelPct = $derived.by(() => {
 		if (exchangeFeePct === null) return null;
-		return Number.isInteger(exchangeFeePct)
-			? exchangeFeePct.toFixed(1)
-			: exchangeFeePct.toFixed(2);
+		return Number.isInteger(exchangeFeePct) ? exchangeFeePct.toFixed(1) : exchangeFeePct.toFixed(2);
 	});
 	// Compute the converted "to" amount reactively so it displays correctly.
 	// Prefer the pool-math `expectedOutput` (already post-fee, in smallest
@@ -821,8 +812,7 @@
 			});
 	});
 	let isInstructions = $derived(
-		auth.value?.provider === 'reown' &&
-			txState.from?.network.value === Network.hiveMainnet.value
+		auth.value?.provider === 'reown' && txState.from?.network.value === Network.hiveMainnet.value
 	);
 	$effect(() => {
 		netSwapFromAmountCa.convertTo(Coin.usd, Network.lightning).then((amt) => {
@@ -885,8 +875,7 @@
 						? Coin.btc
 						: null
 			: null;
-		const hop1Amt =
-			hop1 && hop1Coin ? new CoinAmount(Number(hop1.totalFee), hop1Coin, true) : null;
+		const hop1Amt = hop1 && hop1Coin ? new CoinAmount(Number(hop1.totalFee), hop1Coin, true) : null;
 
 		Promise.all([
 			hop2Amt.convertTo(Coin.usd, Network.lightning),
@@ -899,7 +888,10 @@
 	let outputInUsd = $state<CoinAmount<Coin>>();
 	$effect(() => {
 		const amt = convertedToAmount;
-		if (!amt) { outputInUsd = undefined; return; }
+		if (!amt) {
+			outputInUsd = undefined;
+			return;
+		}
 		const netToSmallest = computeNetToAmountSmallest({
 			rawToAmount: amt.amount,
 			alteraFeeAmount: alteraFeeAmount?.amount,
@@ -923,14 +915,19 @@
 	let minAmountInUsd = $state<CoinAmount<Coin>>();
 	$effect(() => {
 		const minRaw = asSwap?.minAmountOut;
-		if (!minRaw || !txState.to) { minAmountInUsd = undefined; return; }
+		if (!minRaw || !txState.to) {
+			minAmountInUsd = undefined;
+			return;
+		}
 		// The contract's rounding (applyAlteraFee): the fee is floored, so this is
 		// the very minimum the transaction carries.
 		const minNet = alteraFeeApplies ? applyAlteraFee(Number(minRaw)) : Number(minRaw);
 		const a = evmArrival(minNet);
 		new CoinAmount(a ? (a.arrives ?? a.sent) : minNet, toCoin, true)
 			.convertTo(Coin.usd, Network.lightning)
-			.then((usd) => { minAmountInUsd = usd; });
+			.then((usd) => {
+				minAmountInUsd = usd;
+			});
 	});
 
 	// Whether this is a two-hop swap (determines fee label %).
@@ -947,9 +944,7 @@
 	);
 	const receiverAddress = $derived(txState.toUsername ?? '');
 
-	const isBtcSwap = $derived(
-		fromCoin.value === Coin.btc.value || toCoin.value === Coin.btc.value
-	);
+	const isBtcSwap = $derived(fromCoin.value === Coin.btc.value || toCoin.value === Coin.btc.value);
 	// Settlement-time copy: the slowest network among those involved in the TX.
 	// `rail` (when set) carries the explicit intermediary; for BTC swaps the
 	// btcMainnet floor preserves the legacy ~10 min override even on
@@ -1011,9 +1006,248 @@
 			: "Under the network's slip-fee rule a trade pays its own price impact as its fee, so this says the trade is large against the pool, not that anything is broken. Altera stops a swap above 10%."
 	);
 
+	/** A swap is drawn as the owner's redesign (17.12); a deposit, withdrawal
+	 *  or send through this stage keeps the table. */
+	const isSwapReview = $derived(txState.kind === 'swap');
+
+	/** What the router pays out, in the output's smallest units, before any
+	 *  chain fee: the "To" amount both layouts show. */
+	const netToAmount = $derived(
+		computeNetToAmountSmallest({
+			rawToAmount: (convertedToAmount ?? new CoinAmount(effectiveToAmount, toCoin)).amount,
+			alteraFeeAmount: alteraFeeAmount?.amount,
+			gatewayFeeAmount: txState.fee?.amount,
+			isLightningWithdraw,
+			gatewayFeeCoinMatchesToCoin: txState.fee?.coin.value === toCoin.value
+		})
+	);
+
+	/** The fee row's name in the redesign: the table puts the swap fee's own
+	 *  label inside its "Fee" cell, the redesign makes it the row's label. */
+	const feeRowLabel = $derived.by(() => {
+		if (asSwap?.swapTotalFee && txState.to) {
+			const pct = swapFeeLabelPct(asSwap.swapFeeBps);
+			return pct ? `Swap fee (${pct})` : `Protocol fee (${isTwoHopSwap ? '0.16%' : '0.08%'})`;
+		}
+		if (isLightningWithdraw) return 'V4V Fee';
+		if (evmWithdraw) return 'Bridge fees (proving + Ethereum gas)';
+		return 'Fee';
+	});
+
+	/**
+	 * The amount in the redesign's large "To" line: what the To row says,
+	 * with at most 8 decimals, as the card's Buy amount (an ETH amount has 18
+	 * and ran off a phone). Floored, so it never shows more than arrives. The
+	 * row's "less Ethereum gas" goes on the line under it (`note`); the rows
+	 * below keep every decimal.
+	 */
+	function bigAmount(units: number, coin: Coin = toCoin): string {
+		const d = coin.decimalPlaces;
+		const shown = Math.min(d, 8);
+		const n = Math.floor(Math.max(0, units) / 10 ** (d - shown)) / 10 ** shown;
+		const formatter = new Intl.NumberFormat(numberFormatLanguage, {
+			useGrouping: true,
+			minimumFractionDigits: shown,
+			maximumFractionDigits: shown
+		});
+		const unit =
+			coin.value === Coin.hive.value
+				? getHiveAssetName()
+				: coin.value === Coin.hbd.value
+					? getHbdAssetName()
+					: coin.unit;
+		return `${formatter.format(n)} ${unit}`;
+	}
+	/** The large "From" line, capped the same way. */
+	const fromBig = $derived(
+		evmWithdrawText && !evmWithdraw?.deductFee
+			? evmWithdrawText.debit
+			: bigAmount(total.amount, fromCoin)
+	);
+	const toBig = $derived.by<{ text: string; note: string | null } | null>(() => {
+		if (!txState.to) return null;
+		if (btcFeeEstimate) {
+			const low = bigAmount(Math.max(0, netToAmount - btcFeeEstimate.maxSats));
+			const high = bigAmount(Math.max(0, netToAmount - btcFeeEstimate.minSats));
+			return { text: `~${low.slice(0, low.lastIndexOf(' '))} - ${high}`, note: null };
+		}
+		if (evmWithdrawText) return { text: evmWithdrawText.arrives, note: null };
+		const a = evmArrival(netToAmount);
+		if (a) {
+			return a.arrives != null
+				? { text: `about ${bigAmount(a.arrives)}`, note: null }
+				: { text: bigAmount(a.sent), note: 'Less Ethereum gas' };
+		}
+		return { text: bigAmount(netToAmount), note: null };
+	});
+
+	/**
+	 * Shrinks a one-line amount until all of it shows, as the swap card does:
+	 * an ETH amount carries 18 decimals and a BTC payout is a range. Re-fits
+	 * when the text changes and when the row's width does.
+	 */
+	function fitText(node: HTMLElement) {
+		const fit = () => {
+			node.style.fontSize = '';
+			let size = parseFloat(getComputedStyle(node).fontSize) || 28;
+			while (node.scrollWidth > node.clientWidth + 1 && size > 14) {
+				size -= 1;
+				node.style.fontSize = `${size}px`;
+			}
+		};
+		fit();
+		const mo = new MutationObserver(fit);
+		mo.observe(node, { childList: true, characterData: true, subtree: true });
+		const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+		if (node.parentElement) ro?.observe(node.parentElement);
+		return {
+			destroy() {
+				mo.disconnect();
+				ro?.disconnect();
+			}
+		};
+	}
 </script>
 
-{#snippet reviewContent()}
+{#snippet fromValue()}
+	{evmWithdrawText && !evmWithdraw?.deductFee
+		? evmWithdrawText.debit
+		: prettyWithDisplayUnit(total)}
+{/snippet}
+
+{#snippet feeValue(compact: boolean)}
+	{#if asSwap?.swapTotalFee && txState.to}
+		<div class="swap-fee-detail">
+			{#if !compact}
+				<span class="fee-protocol-label">
+					<!-- The rate the amount beside it was charged at, as the
+				     card says it (FX-3): the slip fee, not the 0.08% tier. -->
+					{#if swapFeeLabelPct(asSwap.swapFeeBps)}
+						Swap fee ({swapFeeLabelPct(asSwap.swapFeeBps)})
+					{:else}
+						Protocol fee ({isTwoHopSwap ? '0.16%' : '0.08%'})
+					{/if}
+				</span>
+			{/if}
+			<span class="fee-amounts-line">
+				{#if swapFeeInUsd}
+					≈ {formatUsd(swapFeeInUsd.toNumber())}
+				{:else}
+					-
+				{/if}
+			</span>
+		</div>
+	{:else if evmWithdrawText}
+		{evmWithdrawText.proof} + {evmWithdrawText.gas}
+	{:else if txState.rail?.value === Network.magi.value}
+		No fee
+	{:else if !txState.fee || !feeInUsd}
+		<div class="fee-loading"><WaveLoading /></div>
+	{:else}
+		{prettyWithDisplayUnit(txState.fee)}
+		<EqualApproximately size={16} />
+		{formatUsd(feeInUsd.toNumber())}
+	{/if}
+{/snippet}
+
+{#snippet btcNetworkFeeValue(btcFee: NonNullable<typeof btcFeeEstimate>)}
+	~{new CoinAmount(btcFee.minSats, Coin.btc, true)} - {new CoinAmount(
+		btcFee.maxSats,
+		Coin.btc,
+		true
+	)}
+{/snippet}
+
+{#snippet bridgeFeeValue(p: NonNullable<typeof evmPayoutReview>)}
+	{#if p.gas.status === 'priced'}
+		{prettyWithDisplayUnit(new CoinAmount(p.proofFee + p.gas.fee, toCoin, true))}
+	{:else}
+		{prettyWithDisplayUnit(new CoinAmount(p.proofFee, toCoin, true))} + gas
+	{/if}
+{/snippet}
+
+{#snippet alteraFeeValue()}
+	{#if alteraFeeAmount}
+		{prettyWithDisplayUnit(alteraFeeAmount)}
+		{#if alteraFeeInUsd}
+			<EqualApproximately size={16} />
+			{formatUsd(alteraFeeInUsd.toNumber())}
+		{/if}
+	{:else}
+		Free
+	{/if}
+{/snippet}
+
+{#snippet toValue()}
+	{#if btcFeeEstimate}
+		~{prettyRangeWithDisplayUnit(
+			new CoinAmount(Math.max(0, netToAmount - btcFeeEstimate.maxSats), toCoin, true),
+			new CoinAmount(Math.max(0, netToAmount - btcFeeEstimate.minSats), toCoin, true)
+		)}
+	{:else if evmWithdrawText}
+		{evmWithdrawText.arrives}
+		{#if outputInUsd}
+			<EqualApproximately size={16} />
+			{formatUsd(outputInUsd.toNumber())}
+		{/if}
+	{:else if evmArrival(netToAmount)}
+		{@const a = evmArrival(netToAmount)!}
+		{#if a.arrives != null}
+			about {prettyWithDisplayUnit(new CoinAmount(a.arrives, toCoin, true))}
+		{:else}
+			{prettyWithDisplayUnit(new CoinAmount(a.sent, toCoin, true))} less Ethereum gas
+		{/if}
+		{#if outputInUsd}
+			<EqualApproximately size={16} />
+			{formatUsd(outputInUsd.toNumber())}
+		{/if}
+	{:else}
+		{prettyWithDisplayUnit(new CoinAmount(netToAmount, toCoin, true))}
+		{#if outputInUsd}
+			<EqualApproximately size={16} />
+			{formatUsd(outputInUsd.toNumber())}
+		{/if}
+	{/if}
+{/snippet}
+
+{#snippet minValue()}
+	{#if asSwap}
+		{#if asSwap.swapCalcPending}
+			<div class="fee-loading"><WaveLoading size={16} /></div>
+		{:else if asSwap.minAmountOut && txState.to}
+			{@const minRaw = alteraFeeApplies
+				? applyAlteraFee(Number(asSwap.minAmountOut))
+				: Number(asSwap.minAmountOut)}
+			{#if btcFeeEstimate}
+				~{prettyRangeWithDisplayUnit(
+					new CoinAmount(Math.max(0, minRaw - btcFeeEstimate.maxSats), toCoin, true),
+					new CoinAmount(Math.max(0, minRaw - btcFeeEstimate.minSats), toCoin, true)
+				)}
+			{:else if evmArrival(minRaw)}
+				{@const a = evmArrival(minRaw)!}
+				{#if a.arrives != null}
+					{prettyWithDisplayUnit(new CoinAmount(a.arrives, toCoin, true))}
+				{:else}
+					{prettyWithDisplayUnit(new CoinAmount(a.sent, toCoin, true))} less Ethereum gas
+				{/if}
+				{#if minAmountInUsd}
+					<EqualApproximately size={16} />
+					{formatUsd(minAmountInUsd.toNumber())}
+				{/if}
+			{:else}
+				{prettyWithDisplayUnit(new CoinAmount(minRaw, toCoin, true))}
+				{#if minAmountInUsd}
+					<EqualApproximately size={16} />
+					{formatUsd(minAmountInUsd.toNumber())}
+				{/if}
+			{/if}
+		{:else}
+			-
+		{/if}
+	{/if}
+{/snippet}
+
+{#snippet tableLayout()}
 	<div class="stacked-cards">
 		<div class="line-positioner">
 			<Card>
@@ -1040,11 +1274,7 @@
 										? ` (${senderAddress})`
 										: ''}</td
 								>
-								<td class="content"
-									>{evmWithdrawText && !evmWithdraw?.deductFee
-										? evmWithdrawText.debit
-										: prettyWithDisplayUnit(total)}</td
-								>
+								<td class="content">{@render fromValue()}</td>
 							</tr>
 						{/if}
 						<tr>
@@ -1066,68 +1296,19 @@
 										: 'Fee'}</td
 							>
 							<td class="content">
-								{#if asSwap?.swapTotalFee && txState.to}
-									{@const hop1 = asSwap.swapHop1Fee}
-									{@const hop1Coin = hop1
-										? hop1.asset === Coin.hbd.value
-											? Coin.hbd
-											: hop1.asset === Coin.hive.value
-												? Coin.hive
-												: Coin.btc
-										: null}
-									<div class="swap-fee-detail">
-										<span class="fee-protocol-label">
-											<!-- The rate the amount beside it was charged at, as the
-											     card says it (FX-3): the slip fee, not the 0.08% tier. -->
-											{#if swapFeeLabelPct(asSwap.swapFeeBps)}
-												Swap fee ({swapFeeLabelPct(asSwap.swapFeeBps)})
-											{:else}
-												Protocol fee ({isTwoHopSwap ? '0.16%' : '0.08%'})
-											{/if}
-										</span>
-										<span class="fee-amounts-line">
-											{#if swapFeeInUsd}
-												≈ {formatUsd(swapFeeInUsd.toNumber())}
-											{:else}
-												-
-											{/if}
-										</span>
-									</div>
-								{:else if evmWithdrawText}
-									{evmWithdrawText.proof} + {evmWithdrawText.gas}
-								{:else if txState.rail?.value === Network.magi.value}
-									No fee
-								{:else if !txState.fee || !feeInUsd}
-									<div class="fee-loading"><WaveLoading /></div>
-								{:else}
-									{prettyWithDisplayUnit(txState.fee)}
-									<EqualApproximately size={16} />
-									{formatUsd(feeInUsd.toNumber())}
-								{/if}
+								{@render feeValue(false)}
 							</td>
 						</tr>
 						<!-- The Altera fee is one row, "Altera Fee (0.25%)" with its amount,
 						     below. A second "Exchange Fee (Altera) 0.25%" row said the same
 						     thing without the amount. -->
 						{#if txState.to}
-							{@const rawTo = convertedToAmount ?? new CoinAmount(effectiveToAmount, toCoin)}
-							{@const netToAmount = computeNetToAmountSmallest({
-								rawToAmount: rawTo.amount,
-								alteraFeeAmount: alteraFeeAmount?.amount,
-								gatewayFeeAmount: txState.fee?.amount,
-								isLightningWithdraw,
-								gatewayFeeCoinMatchesToCoin: txState.fee?.coin.value === toCoin.value
-							})}
 							{#if isToBtcMainnet && btcFeeEstimate}
 								<tr>
 									<td class="icon"><Dot size="32" /></td>
 									<td class="sm-caption label">BTC Network Fee</td>
 									<td class="content">
-										~{new CoinAmount(btcFeeEstimate.minSats, Coin.btc, true)} - {new CoinAmount(
-											btcFeeEstimate.maxSats,
-											Coin.btc,
-											true
-										)}
+										{@render btcNetworkFeeValue(btcFeeEstimate)}
 									</td>
 								</tr>
 							{/if}
@@ -1137,11 +1318,7 @@
 									<td class="icon"><Dot size="32" /></td>
 									<td class="sm-caption label">Bridge fees (proving + Ethereum gas)</td>
 									<td class="content">
-										{#if p.gas.status === 'priced'}
-											{prettyWithDisplayUnit(new CoinAmount(p.proofFee + p.gas.fee, toCoin, true))}
-										{:else}
-											{prettyWithDisplayUnit(new CoinAmount(p.proofFee, toCoin, true))} + gas
-										{/if}
+										{@render bridgeFeeValue(p)}
 									</td>
 								</tr>
 							{/if}
@@ -1155,18 +1332,9 @@
 							{#if exchangeFeePct !== null}
 								<tr>
 									<td class="icon"><Dot size="32" /></td>
-									<td class="sm-caption label">Altera Fee ({alteraFeeLabelPct}%)</td
-									>
+									<td class="sm-caption label">Altera Fee ({alteraFeeLabelPct}%)</td>
 									<td class="content">
-										{#if alteraFeeAmount}
-											{prettyWithDisplayUnit(alteraFeeAmount)}
-											{#if alteraFeeInUsd}
-												<EqualApproximately size={16} />
-												{formatUsd(alteraFeeInUsd.toNumber())}
-											{/if}
-										{:else}
-											Free
-										{/if}
+										{@render alteraFeeValue()}
 									</td>
 								</tr>
 							{/if}
@@ -1180,43 +1348,7 @@
 										: ''}</td
 								>
 								<td class="content">
-									{#if btcFeeEstimate}
-										~{prettyRangeWithDisplayUnit(
-											new CoinAmount(
-												Math.max(0, netToAmount - btcFeeEstimate.maxSats),
-												toCoin,
-												true
-											),
-											new CoinAmount(
-												Math.max(0, netToAmount - btcFeeEstimate.minSats),
-												toCoin,
-												true
-											)
-										)}
-									{:else if evmWithdrawText}
-										{evmWithdrawText.arrives}
-										{#if outputInUsd}
-											<EqualApproximately size={16} />
-											{formatUsd(outputInUsd.toNumber())}
-										{/if}
-									{:else if evmArrival(netToAmount)}
-										{@const a = evmArrival(netToAmount)!}
-										{#if a.arrives != null}
-											about {prettyWithDisplayUnit(new CoinAmount(a.arrives, toCoin, true))}
-										{:else}
-											{prettyWithDisplayUnit(new CoinAmount(a.sent, toCoin, true))} less Ethereum gas
-										{/if}
-										{#if outputInUsd}
-											<EqualApproximately size={16} />
-											{formatUsd(outputInUsd.toNumber())}
-										{/if}
-									{:else}
-										{prettyWithDisplayUnit(new CoinAmount(netToAmount, toCoin, true))}
-										{#if outputInUsd}
-											<EqualApproximately size={16} />
-											{formatUsd(outputInUsd.toNumber())}
-										{/if}
-									{/if}
+									{@render toValue()}
 								</td>
 							</tr>
 							{#if asSwap?.slippageBps != null}
@@ -1224,43 +1356,7 @@
 									<td class="icon"><Dot size="32" /></td>
 									<td class="sm-caption label">Min amount received</td>
 									<td class="content">
-										{#if asSwap.swapCalcPending}
-											<div class="fee-loading"><WaveLoading size={16} /></div>
-										{:else if asSwap.minAmountOut && txState.to}
-											{@const minRaw = alteraFeeApplies
-												? applyAlteraFee(Number(asSwap.minAmountOut))
-												: Number(asSwap.minAmountOut)}
-											{#if btcFeeEstimate}
-												~{prettyRangeWithDisplayUnit(
-													new CoinAmount(
-														Math.max(0, minRaw - btcFeeEstimate.maxSats),
-														toCoin,
-														true
-													),
-													new CoinAmount(Math.max(0, minRaw - btcFeeEstimate.minSats), toCoin, true)
-												)}
-											{:else if evmArrival(minRaw)}
-												{@const a = evmArrival(minRaw)!}
-												{#if a.arrives != null}
-													{prettyWithDisplayUnit(new CoinAmount(a.arrives, toCoin, true))}
-												{:else}
-													{prettyWithDisplayUnit(new CoinAmount(a.sent, toCoin, true))} less Ethereum
-													gas
-												{/if}
-												{#if minAmountInUsd}
-													<EqualApproximately size={16} />
-													{formatUsd(minAmountInUsd.toNumber())}
-												{/if}
-											{:else}
-												{prettyWithDisplayUnit(new CoinAmount(minRaw, toCoin, true))}
-												{#if minAmountInUsd}
-													<EqualApproximately size={16} />
-													{formatUsd(minAmountInUsd.toNumber())}
-												{/if}
-											{/if}
-										{:else}
-											-
-										{/if}
+										{@render minValue()}
 									</td>
 								</tr>
 							{/if}
@@ -1282,239 +1378,382 @@
 			</ul>
 		</Card>
 	</div>
+{/snippet}
 
-	<TxStatus
-		{status}
-		{waiting}
-		abort={() => abort?.()}
-		showHiveWarning={auth.value?.provider === 'aioha'}
-	/>
-
-	{#if feeGuardTripped}
-		<div class="fee-guard-warning">
-			<Notice tone="error" title="Swap blocked to protect you." hint={feeGuardHint}>
-				{swapFeeGuardReason(asSwap?.swapFeeBps)}
-			</Notice>
+{#snippet swapLayout()}
+	<!-- The owner's swap redesign (17.12): what leaves and what arrives in
+	     large type, then one row per detail. Every row the table shows for a
+	     swap is here, drawn by the same value snippet. -->
+	{#if txState.from}
+		<div class="leg">
+			<div class="leg-text">
+				<span class="leg-amount" use:fitText>{fromBig}</span>
+				<span class="leg-sub">
+					{#if inUsd && total.amount === netSwapFromAmountCa.amount}
+						≈ {formatUsd(inUsd.toNumber())} on {txState.from.network.label}
+					{:else}
+						On {txState.from.network.label}
+					{/if}
+				</span>
+			</div>
+			<CoinNetworkIcon coin={fromCoin} network={txState.from.network} size={40} />
 		</div>
 	{/if}
-
-	{#if valueLevel !== 'none' && asSwap?.valueLossPct != null && !feeGuardTripped}
-		<div class="fee-guard-warning">
-			<Notice
-				tone={valueLevel === 'confirm' ? 'error' : 'warn'}
-				title={valueLossMessage(asSwap.valueLossPct)}
-				hint="Both sides are priced from market feeds, not from the pool, and what is compared is what arrives, after any bridge fees. A pool far from the market price, or fees that are large against a small amount, cause it."
-			>
-				{#if valueLevel === 'confirm'}
-					<label class="value-loss-accept">
-						<input type="checkbox" bind:checked={valueLossAccepted} />
-						I understand, swap anyway
-					</label>
-				{:else}
-					Check the amount you receive before you confirm.
-				{/if}
-			</Notice>
+	{#if txState.to}
+		<div class="leg">
+			<div class="leg-text">
+				<span class="leg-amount" use:fitText>{toBig?.text}</span>
+				<span class="leg-sub">
+					{#if toBig?.note}{toBig.note} ·{/if}
+					{#if outputInUsd}
+						≈ {formatUsd(outputInUsd.toNumber())} on {txState.to.network.label}
+					{:else}
+						On {txState.to.network.label}
+					{/if}
+				</span>
+			</div>
+			<CoinNetworkIcon coin={toCoin} network={txState.to.network} size={40} />
 		</div>
 	{/if}
+	<div class="rows">
+		{#if senderAddress}
+			<div class="row">
+				<span class="row-label">From</span>
+				<span class="row-value address">{senderAddress}</span>
+			</div>
+		{/if}
+		{#if receiverAddress}
+			<div class="row">
+				<span class="row-label">To</span>
+				<span class="row-value address">{receiverAddress}</span>
+			</div>
+		{/if}
+		{#if total.amount !== netSwapFromAmountCa.amount}
+			<div class="row">
+				<span class="row-label">Amount</span>
+				<span class="row-value">
+					{prettyWithDisplayUnit(netSwapFromAmountCa)}
+					{#if inUsd}
+						<EqualApproximately size={14} />
+						{formatUsd(inUsd.toNumber())}
+					{/if}
+				</span>
+			</div>
+		{/if}
+		<div class="row">
+			<span class="row-label">{feeRowLabel}</span>
+			<span class="row-value">{@render feeValue(true)}</span>
+		</div>
+		{#if txState.to}
+			{#if isToBtcMainnet && btcFeeEstimate}
+				<div class="row">
+					<span class="row-label">BTC Network Fee</span>
+					<span class="row-value">{@render btcNetworkFeeValue(btcFeeEstimate)}</span>
+				</div>
+			{/if}
+			{#if evmPayoutReview}
+				<div class="row">
+					<span class="row-label">Bridge fees (proving + Ethereum gas)</span>
+					<span class="row-value">{@render bridgeFeeValue(evmPayoutReview)}</span>
+				</div>
+			{/if}
+			{#if evmWithdrawText}
+				<div class="row">
+					<span class="row-label">Gas not burned, back on Magi later</span>
+					<span class="row-value">{evmWithdrawText.back}</span>
+				</div>
+			{/if}
+			{#if exchangeFeePct !== null}
+				<div class="row">
+					<span class="row-label">Altera Fee ({alteraFeeLabelPct}%)</span>
+					<span class="row-value">{@render alteraFeeValue()}</span>
+				</div>
+			{/if}
+			{#if asSwap?.slippageBps != null}
+				<div class="row">
+					<span class="row-label">Min amount received</span>
+					<span class="row-value">{@render minValue()}</span>
+				</div>
+			{/if}
+		{/if}
+		<div class="row">
+			<span class="row-label">Settlement Time</span>
+			<span class="row-value">{settlementTime}</span>
+		</div>
+		<div class="row">
+			<span class="row-label">Initiated On</span>
+			<span class="row-value">{today}</span>
+		</div>
+	</div>
+{/snippet}
 
-	<div class="eth-guidance">
-	{#if payWithEthWallet && !ethSwapBlocked}
-		<p class="dest-hint sm-caption">
-			If the price moves past your minimum before the swap runs, the {fromCoin.label} is sent back
-			to your wallet on Ethereum, less network fees.
-		</p>
-	{/if}
+{#snippet reviewContent()}
+	<div class="review-body" class:swap-layout={isSwapReview}>
+		{#if isSwapReview}
+			{@render swapLayout()}
+		{:else}
+			{@render tableLayout()}
+		{/if}
 
-	<!-- A login that cannot sign on Ethereum (a Hive one) pays with a wallet
+		<TxStatus
+			{status}
+			{waiting}
+			abort={() => abort?.()}
+			showHiveWarning={auth.value?.provider === 'aioha'}
+		/>
+
+		{#if feeGuardTripped}
+			<div class="fee-guard-warning">
+				<Notice tone="error" title="Swap blocked to protect you." hint={feeGuardHint}>
+					{swapFeeGuardReason(asSwap?.swapFeeBps)}
+				</Notice>
+			</div>
+		{/if}
+
+		{#if valueLevel !== 'none' && asSwap?.valueLossPct != null && !feeGuardTripped}
+			<div class="fee-guard-warning">
+				<Notice
+					tone={valueLevel === 'confirm' ? 'error' : 'warn'}
+					title={valueLossMessage(asSwap.valueLossPct)}
+					hint="Both sides are priced from market feeds, not from the pool, and what is compared is what arrives, after any bridge fees. A pool far from the market price, or fees that are large against a small amount, cause it."
+				>
+					{#if valueLevel === 'confirm'}
+						<label class="value-loss-accept">
+							<input type="checkbox" bind:checked={valueLossAccepted} />
+							I understand, swap anyway
+						</label>
+					{:else}
+						Check the amount you receive before you confirm.
+					{/if}
+				</Notice>
+			</div>
+		{/if}
+
+		<div class="eth-guidance">
+			{#if payWithEthWallet && !ethSwapBlocked}
+				<p class="dest-hint sm-caption">
+					If the price moves past your minimum before the swap runs, the {fromCoin.label} is sent back
+					to your wallet on Ethereum, less network fees.
+				</p>
+			{/if}
+
+			<!-- A login that cannot sign on Ethereum (a Hive one) pays with a wallet
 	     installed in this browser. It signs this one transfer and nothing else:
 	     the swap still settles to the account signed in here, and the wallet
 	     does not become the login. -->
-	{#if ethNeedsBrowserWallet && !ethSwapBlocked && !ethSentHash}
-		<p class="dest-hint sm-caption">
-			{#if browserWallets === null}
-				Looking for the Ethereum wallets in this browser…
-			{:else if walletRoute === 'phone'}
-				A wallet on your phone signs the transfer on Ethereum, and the swap pays out to
-				<b>{txState.toUsername || 'your account'}</b>. Press Swap and scan
-				the code with it. It signs this transfer only - you stay signed in as you are, and Ethereum
-				charges its own gas in ETH.
-				{#if payWithUsdcWallet}
-					USDC takes two signatures: first allow the deposit contract to take this USDC, then
-					the swap.
-				{/if}
-			{:else if chosenWallet}
-				<b>{chosenWallet.name}</b> signs the transfer on Ethereum, and the swap pays out to
-				<b>{txState.toUsername || 'your account'}</b>. It signs this transfer only - you stay signed
-				in as you are. Ethereum charges its own gas in ETH.
-				{#if payWithUsdcWallet}
-					USDC takes two signatures: first allow the deposit contract to take this USDC, then
-					the swap.
-				{/if}
-			{/if}
-		</p>
-		<!-- One row, and the side says which machine signs: wallets in THIS
+			{#if ethNeedsBrowserWallet && !ethSwapBlocked && !ethSentHash}
+				<p class="dest-hint sm-caption">
+					{#if browserWallets === null}
+						Looking for the Ethereum wallets in this browser…
+					{:else if walletRoute === 'phone'}
+						A wallet on your phone signs the transfer on Ethereum, and the swap pays out to
+						<b>{txState.toUsername || 'your account'}</b>. Press Swap and scan the code with it. It
+						signs this transfer only - you stay signed in as you are, and Ethereum charges its own
+						gas in ETH.
+						{#if payWithUsdcWallet}
+							USDC takes two signatures: first allow the deposit contract to take this USDC, then
+							the swap.
+						{/if}
+					{:else if chosenWallet}
+						<b>{chosenWallet.name}</b> signs the transfer on Ethereum, and the swap pays out to
+						<b>{txState.toUsername || 'your account'}</b>. It signs this transfer only - you stay
+						signed in as you are. Ethereum charges its own gas in ETH.
+						{#if payWithUsdcWallet}
+							USDC takes two signatures: first allow the deposit contract to take this USDC, then
+							the swap.
+						{/if}
+					{/if}
+				</p>
+				<!-- One row, and the side says which machine signs: wallets in THIS
 		     browser on the left, the phone on the right. The phone route is
 		     always offered, both ways — a desktop with no extension needs it,
 		     and someone whose ETH sits in a phone wallet wants it even with
 		     MetaMask installed — so the right-hand slot is where that choice
 		     lives and does not move when the left-hand one changes. -->
-		{#if browserWallets !== null}
-			{@const pickWallet = browserWallets.length > 1 && walletRoute === 'browser'}
-			{@const routeChoice = !ethSentHash}
-			{#if pickWallet || routeChoice}
-				<div class="eth-wallet-picks">
-					<div class="eth-wallet-choice">
-						{#if pickWallet}
-							{#each browserWallets as wallet (wallet.id)}
-								<PillButton
-									onclick={() => (chosenWalletId = wallet.id)}
-									theme="secondary"
-									styleType={chosenWallet?.id === wallet.id ? 'invert' : 'outline'}
-									disabled={ethSending || !!ethSentHash}
-								>
-									{wallet.name}
-								</PillButton>
-							{/each}
-						{/if}
-						{#if routeChoice && walletRoute === 'phone' && browserWallets.length > 0}
-							<PillButton
-								theme="secondary"
-								styleType="outline"
-								disabled={ethSending}
-								onclick={() => {
-									walletRouteChoice = 'browser';
-									void abandonPhoneWallet();
-								}}
-							>
-								Use a wallet in this browser
-							</PillButton>
-						{/if}
-					</div>
-					{#if routeChoice && walletRoute === 'browser'}
-						<div class="eth-wallet-route">
-							<PillButton
-								theme="secondary"
-								styleType="outline"
-								disabled={ethSending}
-								onclick={() => (walletRouteChoice = 'phone')}
-							>
-								Sign with a phone wallet
-							</PillButton>
+				{#if browserWallets !== null}
+					{@const pickWallet = browserWallets.length > 1 && walletRoute === 'browser'}
+					{@const routeChoice = !ethSentHash}
+					{#if pickWallet || routeChoice}
+						<div class="eth-wallet-picks">
+							<div class="eth-wallet-choice">
+								{#if pickWallet}
+									{#each browserWallets as wallet (wallet.id)}
+										<PillButton
+											onclick={() => (chosenWalletId = wallet.id)}
+											theme="secondary"
+											styleType={chosenWallet?.id === wallet.id ? 'invert' : 'outline'}
+											disabled={ethSending || !!ethSentHash}
+										>
+											{wallet.name}
+										</PillButton>
+									{/each}
+								{/if}
+								{#if routeChoice && walletRoute === 'phone' && browserWallets.length > 0}
+									<PillButton
+										theme="secondary"
+										styleType="outline"
+										disabled={ethSending}
+										onclick={() => {
+											walletRouteChoice = 'browser';
+											void abandonPhoneWallet();
+										}}
+									>
+										Use a wallet in this browser
+									</PillButton>
+								{/if}
+							</div>
+							{#if routeChoice && walletRoute === 'browser'}
+								<div class="eth-wallet-route">
+									<PillButton
+										theme="secondary"
+										styleType="outline"
+										disabled={ethSending}
+										onclick={() => (walletRouteChoice = 'phone')}
+									>
+										Sign with a phone wallet
+									</PillButton>
+								</div>
+							{/if}
 						</div>
 					{/if}
-				</div>
-			{/if}
-		{/if}
-		{#if phoneWaiting}
-			<div class="phone-wallet-pair">
-				{#if phoneUri}
-					{#if phoneQrDataUrl}
-						<img
-							class="phone-qr"
-							src={phoneQrDataUrl}
-							alt="WalletConnect QR code"
-							width="220"
-							height="220"
-						/>
-						<p class="dest-hint sm-caption">
-							Scan this with your phone wallet, approve the connection, then approve the transfer it
-							shows you. Keep this tab open.
-						</p>
-					{:else}
-						<p class="dest-hint sm-caption">
-							The code could not be drawn here. Copy the connection link into your phone wallet
-							instead - it does the same thing.
-						</p>
-					{/if}
-					<!-- Always offered, not only when the image fails: pasting the
+				{/if}
+				{#if phoneWaiting}
+					<div class="phone-wallet-pair">
+						{#if phoneUri}
+							{#if phoneQrDataUrl}
+								<img
+									class="phone-qr"
+									src={phoneQrDataUrl}
+									alt="WalletConnect QR code"
+									width="220"
+									height="220"
+								/>
+								<p class="dest-hint sm-caption">
+									Scan this with your phone wallet, approve the connection, then approve the
+									transfer it shows you. Keep this tab open.
+								</p>
+							{:else}
+								<p class="dest-hint sm-caption">
+									The code could not be drawn here. Copy the connection link into your phone wallet
+									instead - it does the same thing.
+								</p>
+							{/if}
+							<!-- Always offered, not only when the image fails: pasting the
 					     link is how anyone on one device, or with a wallet that has
 					     no scanner, gets through. -->
-					<BasicCopy value={phoneUri}>
-						<span class="phone-uri">Copy connection link</span>
-					</BasicCopy>
-				{:else if phoneStage === 'approve'}
-					<p class="dest-hint sm-caption">
-						Connected to your phone wallet. Approve the transfer there - it will show the amount and
-						the fee in ETH. Keep this tab open.
-					</p>
-				{:else if phoneStage === 'resuming'}
-					<p class="dest-hint sm-caption">
-						Your phone already approved a connection in this visit, so there is no new code to scan -
-						approve the transfer on your phone. If it has forgotten this site, cancel and start again.
-					</p>
-				{:else}
-					<p class="dest-hint sm-caption">Starting the wallet connection…</p>
-				{/if}
-				<!-- In every state: a wait on a phone can always go wrong on the
+							<BasicCopy value={phoneUri}>
+								<span class="phone-uri">Copy connection link</span>
+							</BasicCopy>
+						{:else if phoneStage === 'approve'}
+							<p class="dest-hint sm-caption">
+								Connected to your phone wallet. Approve the transfer there - it will show the amount
+								and the fee in ETH. Keep this tab open.
+							</p>
+						{:else if phoneStage === 'resuming'}
+							<p class="dest-hint sm-caption">
+								Your phone already approved a connection in this visit, so there is no new code to
+								scan - approve the transfer on your phone. If it has forgotten this site, cancel and
+								start again.
+							</p>
+						{:else}
+							<p class="dest-hint sm-caption">Starting the wallet connection…</p>
+						{/if}
+						<!-- In every state: a wait on a phone can always go wrong on the
 				     phone, and leaving no way out is how this screen trapped
 				     someone whose code never arrived. -->
-				<PillButton theme="secondary" styleType="outline" onclick={() => void abandonPhoneWallet()}>
-					Cancel
+						<PillButton
+							theme="secondary"
+							styleType="outline"
+							onclick={() => void abandonPhoneWallet()}
+						>
+							Cancel
+						</PillButton>
+					</div>
+				{/if}
+			{/if}
+		</div>
+
+		{#if ethSwapBlocked || btcSwapBlocked}
+			<p class="fee-guard-warning">{ethSwapBlocked ?? btcSwapBlocked}</p>
+		{/if}
+
+		{#if ethSendError}
+			<p class="fee-guard-warning">{ethSendError}</p>
+		{/if}
+
+		{#if ethSentHash}
+			<p class="dest-hint sm-caption eth-sent">
+				Sent on Ethereum. The bridge credits it and runs the swap once the transfer has its
+				confirmations and a header proof.
+			</p>
+		{/if}
+
+		{#if btcWalletNeedsQuote}
+			<p class="fee-guard-warning">
+				Prices have not loaded yet, so this swap would have no price protection. Wait a moment, then
+				confirm.
+			</p>
+		{/if}
+
+		{#if showBtcRefundField}
+			<BtcRefundAddressField
+				bind:value={btcRefundAddress}
+				error={btcRefundCheck.ok ? null : btcRefundCheck.reason}
+				testnet={isVscTestnet()}
+			/>
+		{/if}
+
+		{#if popup && isSwapReview}
+			<div class="swap-review-actions">
+				<button type="button" class="review-back" onclick={() => previous?.()} disabled={waiting}>
+					Back
+				</button>
+				<button
+					type="button"
+					class="review-cta"
+					onclick={onConfirm}
+					disabled={waiting ||
+						feeGuardTripped ||
+						valueLossBlocks ||
+						btcWalletNeedsQuote ||
+						!!btcSwapBlocked ||
+						!btcRefundCheck.ok ||
+						ethSending ||
+						!!ethSwapBlocked ||
+						!!ethSentHash}
+				>
+					{waiting ? 'Waiting…' : confirmLabel}
+				</button>
+			</div>
+		{:else if popup}
+			<div class="popup-buttons">
+				<PillButton
+					onclick={() => previous?.()}
+					theme="secondary"
+					styleType="outline"
+					disabled={waiting}
+				>
+					Back
+				</PillButton>
+				<PillButton
+					onclick={onConfirm}
+					theme="accent"
+					styleType="invert"
+					disabled={waiting ||
+						feeGuardTripped ||
+						valueLossBlocks ||
+						btcWalletNeedsQuote ||
+						!!btcSwapBlocked ||
+						!btcRefundCheck.ok ||
+						ethSending ||
+						!!ethSwapBlocked ||
+						!!ethSentHash}
+				>
+					{waiting ? 'Waiting…' : confirmLabel}
 				</PillButton>
 			</div>
 		{/if}
-	{/if}
-
 	</div>
-
-	{#if ethSwapBlocked || btcSwapBlocked}
-		<p class="fee-guard-warning">{ethSwapBlocked ?? btcSwapBlocked}</p>
-	{/if}
-
-	{#if ethSendError}
-		<p class="fee-guard-warning">{ethSendError}</p>
-	{/if}
-
-	{#if ethSentHash}
-		<p class="dest-hint sm-caption eth-sent">
-			Sent on Ethereum. The bridge credits it and runs the swap once the transfer has its
-			confirmations and a header proof.
-		</p>
-	{/if}
-
-	{#if btcWalletNeedsQuote}
-		<p class="fee-guard-warning">
-			Prices have not loaded yet, so this swap would have no price protection. Wait a moment, then
-			confirm.
-		</p>
-	{/if}
-
-	{#if showBtcRefundField}
-		<BtcRefundAddressField
-			bind:value={btcRefundAddress}
-			error={btcRefundCheck.ok ? null : btcRefundCheck.reason}
-			testnet={isVscTestnet()}
-		/>
-	{/if}
-
-	{#if popup}
-		<div class="popup-buttons">
-			<PillButton
-				onclick={() => previous?.()}
-				theme="secondary"
-				styleType="outline"
-				disabled={waiting}
-			>
-				Back
-			</PillButton>
-			<PillButton
-				onclick={onConfirm}
-				theme="accent"
-				styleType="invert"
-				disabled={waiting ||
-					feeGuardTripped ||
-					valueLossBlocks ||
-					btcWalletNeedsQuote ||
-					!!btcSwapBlocked ||
-					!btcRefundCheck.ok ||
-					ethSending ||
-					!!ethSwapBlocked ||
-					!!ethSentHash}
-			>
-				{waiting ? 'Waiting…' : confirmLabel}
-			</PillButton>
-		</div>
-	{/if}
 {/snippet}
 
 {#snippet btcDepositContent()}
@@ -1538,7 +1777,13 @@
 {#if popup}
 	<Dialog bind:open={dialogOpen} bind:toggle={dialogToggle}>
 		{#snippet title()}
-			{btcDepositOpen ? 'Send Bitcoin' : reviewTitle}
+			{#if btcDepositOpen}
+				Send Bitcoin
+			{:else if isSwapReview}
+				<span class="review-kicker">You're swapping</span>
+			{:else}
+				{reviewTitle}
+			{/if}
 		{/snippet}
 		{#snippet content()}
 			{#if btcDepositOpen}
@@ -1558,6 +1803,148 @@
 {/if}
 
 <style lang="scss">
+	/* ── The swap review, as the owner's redesign (17.12) draws it ── */
+	/* Only a swap gets the box; for the table it is not there at all. */
+	.review-body {
+		display: contents;
+	}
+	.review-body.swap-layout {
+		display: flex;
+		flex-direction: column;
+		gap: 18px;
+		/* The design's 420px, inside the dialog's own padding on a phone. */
+		width: min(420px, calc(100vw - 3.5rem));
+	}
+	/* The notices and the wallet steps under it take its width and its gap. */
+	.swap-layout > :not(.leg, .rows, .swap-review-actions) {
+		max-width: 100%;
+		margin-top: 0;
+	}
+	/* Beats the dialog's own colour for every span in it. */
+	:global([data-part='title']) .review-kicker {
+		font-size: 14px;
+		font-weight: 400;
+		color: var(--dash-text-secondary);
+	}
+	.leg {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+	}
+	.leg-text {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		flex: 1;
+		min-width: 0;
+	}
+	.swap-layout .leg-amount {
+		font-size: 28px;
+		font-weight: 500;
+		line-height: 1.25;
+		white-space: nowrap;
+		overflow: hidden;
+		color: var(--dash-text-primary);
+		:global(.fee-loading) {
+			height: 35px;
+		}
+	}
+	.swap-layout .leg-sub {
+		font-size: 13px;
+		color: var(--dash-text-secondary);
+	}
+	.rows {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		padding-top: 16px;
+		border-top: 1px solid var(--dash-card-border);
+		font-size: 13px;
+	}
+	.row {
+		display: flex;
+		justify-content: space-between;
+		align-items: flex-start;
+		gap: 12px;
+	}
+	.swap-layout .row-label {
+		color: var(--dash-text-secondary);
+		flex-shrink: 0;
+		max-width: 55%;
+	}
+	.swap-layout .row-value {
+		display: inline-flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		align-items: center;
+		gap: 4px;
+		min-width: 0;
+		text-align: right;
+		color: var(--dash-text-primary);
+		:global(span) {
+			color: var(--dash-text-primary);
+		}
+		:global(.fee-amounts-line) {
+			justify-content: flex-end;
+		}
+		/* The ≈ sign at the text's own height, so a row with one is no
+		   taller than a row without. */
+		:global(.lucide-equal-approximately) {
+			width: 12px;
+			height: 12px;
+			min-width: 12px;
+		}
+	}
+	.row {
+		line-height: 18px;
+	}
+	/* An address is one unbroken word: let it wrap anywhere. */
+	.row-value.address {
+		overflow-wrap: anywhere;
+	}
+	.swap-review-actions {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+	.review-back {
+		height: 60px;
+		padding: 0 20px;
+		border-radius: 24px;
+		border: 1px solid var(--dash-card-border);
+		background: transparent;
+		color: var(--dash-text-primary);
+		font-size: 16px;
+		font-weight: 600;
+		cursor: pointer;
+		&:disabled {
+			opacity: 0.5;
+			cursor: not-allowed;
+		}
+	}
+	/* The card's Review button: the accent gradient with a top highlight. */
+	.review-cta {
+		flex: 1;
+		height: 60px;
+		border-radius: 24px;
+		border: 0;
+		background: linear-gradient(135deg, #7b74ff, #6f6af8, #5b54e0);
+		box-shadow:
+			0 1px 0 rgba(255, 255, 255, 0.35) inset,
+			0 8px 24px -8px rgba(111, 106, 248, 0.5);
+		color: #ffffff;
+		font-size: 19px;
+		font-weight: 700;
+		cursor: pointer;
+		&:disabled {
+			background: rgba(127, 127, 160, 0.16);
+			box-shadow: none;
+			color: var(--dash-text-secondary);
+			cursor: not-allowed;
+		}
+	}
+
 	/* Only the placement; the box itself is `ui/Notice`. */
 	.fee-guard-warning {
 		margin: 0.75rem 0 0;

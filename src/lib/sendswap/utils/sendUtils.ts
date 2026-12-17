@@ -56,7 +56,7 @@ import {
 import { assertBtcRecipientAllowed } from './btcAddressGuard';
 import { getCustomTokenTransferOp } from '$lib/magiTransactions/hive/vscOperations/customTokenTransfer';
 import { magiRecipient, magiSettlementMismatch, sameMagiAccount } from './magiRecipient';
-import { isVscTestnet } from '../../../client';
+import { getHbdAssetName, getHiveAssetName, isVscTestnet } from '../../../client';
 import {
 	accountBalance,
 	type AccountBalance,
@@ -725,8 +725,9 @@ export async function send(
 			// getEVMOpType below with a Hive source and sign an op that moves nothing
 			// from Hive; the swap page does not offer that source to wallet logins.
 			if (details instanceof SwapTxState && fromNetwork.value === Network.hiveMainnet.value) {
-				const msg =
-					'HIVE and HBD on Hive need a Hive wallet: sign in with Keychain or HiveAuth, or swap them from your Magi balance.';
+				const asset =
+					details.from?.coin.value === Coin.hbd.value ? getHbdAssetName() : getHiveAssetName();
+				const msg = `Connect a Hive wallet to swap ${asset}.`;
 				setStatus(msg, true);
 				return new Error(msg);
 			}

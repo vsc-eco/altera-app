@@ -354,8 +354,7 @@ function finishBtcSwapInstruction(
 		if (!hiveRefund && !refundNetwork) {
 			return {
 				ok: false,
-				error:
-					'A swap paid with Bitcoin needs a refund address: sign in with your Bitcoin wallet or your Hive account.'
+				error: 'Connect a Bitcoin wallet to swap BTC.'
 			};
 		}
 		if (

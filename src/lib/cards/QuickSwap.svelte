@@ -882,9 +882,9 @@
 
 	/** What a refused source needs, for the picker's tooltip. */
 	function blockedReason(value: string): string {
-		if (value === Coin.btc.value) return 'Connect a Bitcoin wallet to pay with BTC';
+		if (value === Coin.btc.value) return 'Connect a Bitcoin wallet to swap BTC';
 		if (value === Coin.hive.value || value === Coin.hbd.value) {
-			return `Log in with Hive to pay with ${value.toUpperCase()}`;
+			return `Connect a Hive wallet to swap ${value.toUpperCase()}`;
 		}
 		return 'Not supported by your wallet';
 	}
@@ -1115,7 +1115,7 @@
 		swapStatus = '';
 
 		if (!auth.value) {
-			setError('Connect your wallet first');
+			setError('Connect a wallet to swap.');
 			return false;
 		}
 		if (!txState.from || !txState.to) {
@@ -1171,25 +1171,8 @@
 		}
 
 		const fromCoinDef = txState.from.coin;
-		const provider = auth.value.provider;
-		const did = auth.value.did ?? '';
-		const isHiveAsset =
-			fromCoinDef.value === Coin.hive.value || fromCoinDef.value === Coin.hbd.value;
-		const isBtcAsset = fromCoinDef.value === Coin.btc.value;
-		// Reown now supports both EVM (eip155) and Bitcoin (bip122) via
-		// the AppKit BitcoinAdapter; the resolved DID tells us which.
-		const isReownBtc = provider === 'reown' && did.startsWith('did:pkh:bip122:');
-		const isReownEvm = provider === 'reown' && did.startsWith('did:pkh:eip155:');
-
-		if (provider === 'reown' && isHiveAsset) {
-			setError('HIVE/HBD requires a Hive wallet — connect via Hive Keychain or HiveAuth');
-			return false;
-		}
-		if (isReownEvm && isBtcAsset) {
-			setError('Your EVM wallet cannot sign BTC — connect a Bitcoin wallet instead');
-			return false;
-		}
-		// Any other source the login cannot pay from (a Hive login and BTC).
+		// A source the login cannot pay from (a wallet login and HIVE/HBD, an
+		// EVM or Hive login and BTC): say which wallet to connect.
 		if (!isFromTokenAllowed(fromCoinDef.value)) {
 			setError(blockedReason(fromCoinDef.value));
 			return false;
@@ -1530,7 +1513,7 @@
 				const txOps: CallContractTransaction[] = prepared.ops;
 
 				if (!wagmiConfig) {
-					setError('Connect an EVM wallet first');
+					setError(`Connect an EVM wallet to swap ${coinDisplayLabel(fromCoinDef)}.`);
 					return;
 				}
 				const client = createClient(caller);

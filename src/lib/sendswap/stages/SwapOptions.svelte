@@ -1703,7 +1703,7 @@
 	 * a list of every failing condition.
 	 */
 	const reviewBlocker = $derived.by(() => {
-		if (!txState.from || !txState.to) return 'Pick the asset to pay with and the one to receive.';
+		if (!txState.from || !txState.to) return 'Pick the asset to swap and the one to receive.';
 		if (!txState.fromAmount || txState.fromAmount === '0') return 'Enter an amount to swap.';
 		// Already explained inline, on the field that caused it. The Hive-connect
 		// prompt sits under "You pay" and names its own way out, so it belongs in
@@ -2432,11 +2432,7 @@
 			     is chosen. Review is held back until it exists; `send()` refuses
 			     the same combination as a backstop. -->
 			{#if hiveSourceNeedsConnect && txState.from}
-				<HiveSourceConnectNotice
-					assetLabel={coinDisplayLabel(txState.from.coin)}
-					networkLabel={txState.from.network.label}
-					magiOffered={advanced}
-				/>
+				<HiveSourceConnectNotice assetLabel={coinDisplayLabel(txState.from.coin)} />
 			{/if}
 
 			<!-- Paying from Ethereum or Bitcoin with a login that is not that

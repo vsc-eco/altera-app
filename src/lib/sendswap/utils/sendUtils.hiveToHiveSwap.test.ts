@@ -112,7 +112,7 @@ describe('send(): a swap from Hive paid out on Hive', () => {
 	it('a wallet login cannot pay a swap from Hive: refused before signing', async () => {
 		const { res } = await sendLikeThePage(hiveSwap(Coin.hive, Coin.hbd, 'bob'), evm);
 		expect(res).toBeInstanceOf(Error);
-		expect(String(res)).toMatch(/need a Hive wallet/);
+		expect(String(res)).toBe('Error: Connect a Hive wallet to swap HIVE.');
 		expect(exec).not.toHaveBeenCalled();
 	});
 });

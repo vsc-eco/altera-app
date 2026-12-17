@@ -373,7 +373,7 @@ describe('FX-1: the card says what arrives on Ethereum', () => {
 	});
 });
 
-describe('FX-6: the Hive-source notice points at Magi only where Magi is offered', () => {
+describe('Owner 17.12: the Hive-source notice is one sentence, Advanced on or off', () => {
 	const evmLogin = () => {
 		h.auth = {
 			status: 'authenticated',
@@ -385,28 +385,30 @@ describe('FX-6: the Hive-source notice points at Magi only where Magi is offered
 		};
 	};
 
-	it('Advanced off: no "pick Magi above" (the pickers list no Magi), Advanced named instead', async () => {
+	const hiveText = () => document.querySelector('.hive-connect-text')?.textContent?.trim();
+
+	it('Advanced off: "Connect a Hive wallet to swap HBD." and nothing else', async () => {
 		evmLogin();
 		mount(
 			{ coin: Coin.hbd, network: Network.hiveMainnet },
 			{ coin: Coin.btc, network: Network.btcMainnet }
 		);
-		await waitFor(() => expect(body()).toMatch(/is paid from a Hive account/));
+		await waitFor(() => expect(hiveText()).toBe('Connect a Hive wallet to swap HBD.'));
 		expect(advancedBox().checked).toBe(false);
-		expect(body()).not.toMatch(/pick Magi above/);
-		expect(body()).toMatch(/or turn on Advanced to swap the HBD you hold on Magi/);
+		expect(screen.getByRole('button', { name: 'Connect Hive wallet' })).toBeTruthy();
+		expect(body()).not.toMatch(/paid from|pay with|Magi above|turn on Advanced/);
 	});
 
-	it('Advanced on: the Magi row is in the picker, so the notice points at it', async () => {
+	it('Advanced on: the same sentence, HIVE named for HIVE', async () => {
 		evmLogin();
 		localStorage.setItem('swap-advanced', '1');
 		mount(
-			{ coin: Coin.hbd, network: Network.hiveMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet },
 			{ coin: Coin.btc, network: Network.btcMainnet }
 		);
-		await waitFor(() => expect(body()).toMatch(/is paid from a Hive account/));
+		await waitFor(() => expect(hiveText()).toBe('Connect a Hive wallet to swap HIVE.'));
 		expect(advancedBox().checked).toBe(true);
-		expect(body()).toMatch(/or pick Magi above to swap the HBD you hold on Magi/);
+		expect(body()).not.toMatch(/paid from|pay with|Magi above|turn on Advanced/);
 	});
 });
 
@@ -622,6 +624,7 @@ describe('a source the connected wallet cannot pay from asks for that wallet', (
 		}
 	};
 	const notice = () => document.querySelector('.wallet-connect-notice');
+	const noticeText = () => notice()?.querySelector('.wallet-connect-text')?.textContent?.trim();
 
 	it('Hive login, ETH on Ethereum: "Connect an EVM wallet", the sign-out said, Review held', async () => {
 		const { editStage } = mount(
@@ -630,7 +633,7 @@ describe('a source the connected wallet cannot pay from asks for that wallet', (
 			'0.01'
 		);
 		await waitFor(() => expect(notice()).not.toBeNull());
-		expect(notice()!.textContent).toMatch(/Connect an EVM wallet to pay with ETH on Ethereum/);
+		expect(noticeText()).toBe('Connect an EVM wallet to swap ETH.');
 		expect(screen.getByRole('button', { name: 'Connect EVM wallet' })).toBeTruthy();
 		expect(notice()!.textContent).toMatch(/This signs you out of @alice/);
 		expect(body()).not.toMatch(/paid by your own Ethereum wallet/);
@@ -645,7 +648,7 @@ describe('a source the connected wallet cannot pay from asks for that wallet', (
 			'5'
 		);
 		await waitFor(() => expect(notice()).not.toBeNull());
-		expect(notice()!.textContent).toMatch(/Connect an EVM wallet to pay with USDC on Ethereum/);
+		expect(noticeText()).toBe('Connect an EVM wallet to swap USDC.');
 	});
 
 	it('EVM login, BTC on Bitcoin: "Connect a Bitcoin wallet", Review held, nothing about Hive', async () => {
@@ -656,7 +659,7 @@ describe('a source the connected wallet cannot pay from asks for that wallet', (
 			'0.001'
 		);
 		await waitFor(() => expect(notice()).not.toBeNull());
-		expect(notice()!.textContent).toMatch(/Connect a Bitcoin wallet to pay with BTC on Bitcoin/);
+		expect(noticeText()).toBe('Connect a Bitcoin wallet to swap BTC.');
 		expect(screen.getByRole('button', { name: 'Connect Bitcoin wallet' })).toBeTruthy();
 		expect(notice()!.textContent).not.toMatch(/signs you out/);
 		await new Promise((r) => setTimeout(r, 400));

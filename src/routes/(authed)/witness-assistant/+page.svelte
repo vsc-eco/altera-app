@@ -6,6 +6,7 @@
 	import GovernanceProposals from './GovernanceProposals.svelte';
 	import CurrentValidators from './CurrentValidators.svelte';
 	import { Notice, PageHeader } from '$lib/ui';
+	import HiveLogin from '$lib/auth/HiveLogin.svelte';
 
 	let auth = $derived(getAuth()());
 	// True for Hive logins (and the not-yet-signed-in state); false only for EVM
@@ -56,14 +57,8 @@
 			{#if canStake}
 				<StakeUnstakeTabsModal />
 			{:else}
-				<Notice
-					tone="warn"
-					title="Consensus staking needs a Hive account"
-					hint="Consensus stake is a Hive-chain operation signed by the staking account
-					      itself, so an EVM wallet has no key that can authorise it. Block production
-					      below is read-only and works on any wallet."
-				>
-					<a href="/logout">Log out</a> and sign in with a Hive account to stake.
+				<Notice tone="warn" title="Connect a Hive wallet to stake.">
+					{#snippet actions()}<HiveLogin label="Connect Hive wallet" />{/snippet}
 				</Notice>
 			{/if}
 		</div>

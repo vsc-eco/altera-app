@@ -139,11 +139,7 @@
 		<span class="status">{status}</span>
 	</form>
 {:else}
-	<p class="error">
-		Consensus staking with an EVM wallet is currently unsupported. Please <a href="/logout"
-			>logout</a
-		> and login with a hive account instead.
-	</p>
+	<p class="error">Connect a Hive wallet to stake.</p>
 {/if}
 
 <style>

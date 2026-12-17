@@ -17,6 +17,7 @@
 -->
 <script lang="ts">
 	import { getAuth } from '$lib/auth/store';
+	import HiveLogin from '$lib/auth/HiveLogin.svelte';
 	import { Notice, Button, Segmented, Spinner } from '$lib/ui';
 	import Card from '$lib/cards/Card.svelte';
 	import { Radio, RadioTower, PowerOff } from '@lucide/svelte';
@@ -148,9 +149,8 @@
 	</div>
 
 	{#if !username}
-		<Notice tone="warn" title="Sign in with a Hive account">
-			A witness is a Hive account, and the update that enables or disables it is signed with that
-			account's active key.
+		<Notice tone="warn" title="Connect a Hive wallet to manage your witness.">
+			{#snippet actions()}<HiveLogin label="Connect Hive wallet" />{/snippet}
 		</Notice>
 	{:else if loading && witness === null}
 		<div class="loading"><Spinner /></div>

@@ -13,31 +13,20 @@
 	explain it after a button press. The connected Hive account becomes the
 	active login (Hive takes priority in `authStore`) and the ordinary Hive-L1
 	swap path runs from there — nothing about the signing changes.
+
+	The words are the owner's (17.12), the same as for an EVM or Bitcoin
+	wallet: "Connect a Hive wallet to swap HBD.", no chain, no "pay".
 -->
 <script lang="ts">
 	import HiveLogin from '$lib/auth/HiveLogin.svelte';
 
-	let {
-		assetLabel,
-		networkLabel,
-		magiOffered = true
-	}: {
-		assetLabel: string;
-		networkLabel: string;
-		/** The pickers list Magi (Advanced on). Off, the way to Magi is Advanced. */
-		magiOffered?: boolean;
-	} = $props();
+	let { assetLabel }: { assetLabel: string } = $props();
 </script>
 
 <div class="hive-connect-notice">
-	<p class="hive-connect-text">
-		{assetLabel} on {networkLabel} is paid from a Hive account, which signs the swap. Enter your Hive
-		username and sign with a Hive wallet to pay from it — or {magiOffered
-			? 'pick Magi above'
-			: 'turn on Advanced'} to swap the {assetLabel} you hold on Magi.
-	</p>
+	<p class="hive-connect-text">Connect a Hive wallet to swap {assetLabel}.</p>
 	<div class="hive-connect-action">
-		<HiveLogin label="Connect Hive account" />
+		<HiveLogin label="Connect Hive wallet" />
 	</div>
 </div>
 
@@ -54,8 +43,8 @@
 	}
 	.hive-connect-text {
 		margin: 0;
-		color: var(--dash-text-secondary);
-		font-size: 0.8rem;
+		color: var(--dash-text-primary);
+		font-size: 0.85rem;
 		line-height: 1.4;
 	}
 	.hive-connect-action {

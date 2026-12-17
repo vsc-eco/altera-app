@@ -25,5 +25,5 @@ export const load: LayoutLoad = async function load({ url, parent }) {
 	if (account.status == 'pending' || account.value?.provider == 'aioha') {
 		return;
 	}
-	error(401, `You must be signed in with a hive account in order to access this page.`);
+	error(401, 'Connect a Hive wallet to open this page.');
 };

@@ -267,12 +267,8 @@
 		     margins, so the spacing lives here. -->
 		<div class="notice-slot">
 			<Notice tone="info">
-				{#if !username}
-					Governance voting requires a Hive witness account.
-					<a href="/logout">Log out</a> and sign in with a Hive account to vote.
-				{:else if !auth.value?.aioha}
-					Governance voting needs your Hive Active key — connect with a Hive wallet (Keychain,
-					PeakVault, …) to vote.
+				{#if !username || !auth.value?.aioha}
+					Connect a Hive wallet to vote.
 				{:else if witnessLoadError}
 					Couldn't verify your witness status — retrying. Voting stays disabled until the current
 					election loads.

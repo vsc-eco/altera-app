@@ -145,7 +145,7 @@
 					<h1>Pools</h1>
 					<div class="total" class:loading={poolsLoading}>
 						{#if poolsLoading}
-							<span class="dollars">—</span>
+							<span class="dollars">-</span>
 						{:else}
 							<span class="dollars">${poolDollars.toLocaleString(numberFormatLanguage)}</span><span
 								class="cents">.{poolCents}</span

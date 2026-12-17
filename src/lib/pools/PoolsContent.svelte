@@ -293,7 +293,7 @@
 							</button>
 							<Hint size={14}>
 								Fees this pool charged over the selected period, split two ways:
-								<br /><b>LP</b> goes to whoever provided the liquidity — your share of it is
+								<br /><b>LP</b> goes to whoever provided the liquidity - your share of it is
 								proportional to your share of the pool.
 								<br /><b>Protocol</b> goes to the network.
 							</Hint>
@@ -329,7 +329,7 @@
 						{@const registration = { registered: false, missing: pool.registrationMissing }}
 						{@const addBlocked = deprecated || unregistered}
 						{@const addHint = deprecated
-							? 'Deprecated pool — adding liquidity is disabled'
+							? 'Deprecated pool - adding liquidity is disabled'
 							: unregistered
 								? registrationHint(registration, pool.pair)
 								: undefined}
@@ -341,7 +341,7 @@
 									<span
 										class="pair-label"
 										class:deprecated
-										title={deprecated ? 'Deprecated pool — withdraw only' : undefined}
+										title={deprecated ? 'Deprecated pool - withdraw only' : undefined}
 										>{pool.pair}</span
 									>
 									{#if deprecated}

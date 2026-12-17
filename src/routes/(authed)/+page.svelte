@@ -56,7 +56,7 @@
 		POWERED BY MAGI NETWORK
 	</a>
 
-	<h1>Swap native assets &ndash; no wrapped tokens, no custodian.</h1>
+	<h1>Swap native assets</h1>
 
 	<SendSwap txType="swap" />
 

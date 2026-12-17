@@ -19,7 +19,7 @@
 	 * line and any notice as snippets, because those are wired to the swap
 	 * state machine and have no business moving.
 	 */
-	import type { Snippet } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import { ChevronDown } from '@lucide/svelte';
 	import { Hint } from '$lib/ui';
 
@@ -37,6 +37,7 @@
 		minimum,
 		arrives = null,
 		amount,
+		amountText,
 		errors,
 		notice
 	}: {
@@ -73,12 +74,54 @@
 		arrives?: string | null;
 		/** The AmountInput, wired by the host. */
 		amount: Snippet;
+		/** The amount as the host sets it, so the size is refitted when it
+		 *  changes without a keystroke (a quote arriving, Max, the flip). */
+		amountText?: string;
 		/** Inline error text for this side. */
 		errors?: Snippet;
 		/** Something this side needs before it can be paid (connect a wallet),
 		 *  shown inside the panel so the flip arrow stays on the seam. */
 		notice?: Snippet;
 	} = $props();
+
+	/**
+	 * The amount shrinks to fit rather than running under the token button
+	 * (owner 17.12: a long Buy figure was cut off at the pill). It is measured
+	 * in the input's own font at the full size; when that is wider than the
+	 * box, the size is scaled down by the shortfall, never below 40%.
+	 */
+	let field: HTMLDivElement | undefined = $state();
+	let amountScale = $state(1);
+	let measure: CanvasRenderingContext2D | null = null;
+	function fit() {
+		const input = field?.querySelector('input');
+		if (!input) return;
+		measure ??= document.createElement('canvas').getContext('2d');
+		if (!measure) return;
+		const cs = getComputedStyle(input);
+		const base = parseFloat(getComputedStyle(field!).getPropertyValue('--amount-base')) || 38;
+		measure.font = `${cs.fontWeight} ${base}px ${cs.fontFamily}`;
+		const text = input.value || input.placeholder || '';
+		const wide = measure.measureText(text).width;
+		const room = input.clientWidth - 2;
+		const next = wide > room && wide > 0 && room > 0 ? Math.max(0.4, room / wide) : 1;
+		if (Math.abs(next - amountScale) > 0.005) amountScale = next;
+	}
+	$effect(() => {
+		void amountText;
+		requestAnimationFrame(fit);
+	});
+	onMount(() => {
+		if (!field || typeof ResizeObserver === 'undefined') return;
+		const ro = new ResizeObserver(() => fit());
+		ro.observe(field);
+		field.addEventListener('input', fit);
+		document.fonts?.ready.then(fit);
+		return () => {
+			ro.disconnect();
+			field?.removeEventListener('input', fit);
+		};
+	});
 </script>
 
 <div class={['swap-section', variant]}>
@@ -93,7 +136,9 @@
 	</div>
 
 	<div class="section-input-row">
-		<div class="input-field">{@render amount()}</div>
+		<div class="input-field" bind:this={field} style:--amount-scale={amountScale}>
+			{@render amount()}
+		</div>
 		<button class="token-selector-btn" type="button" onclick={onPickToken}>
 			{#if coinLabel}
 				{#if coinIcon}
@@ -188,6 +233,7 @@
 		min-width: 0;
 	}
 	.input-field {
+		--amount-base: 38px;
 		flex: 1;
 		min-width: 0;
 		--number-input-padding-right: 0;
@@ -209,10 +255,10 @@
 		display: none;
 	}
 	.input-field :global(.normal-wrapper .amount-input [data-part='input']) {
-		font-size: 38px;
-		font-weight: 600;
-		letter-spacing: -0.03em;
-		font-variant-numeric: tabular-nums;
+		/* The design's size; the weight and spacing Altera's amounts use
+		   everywhere else (owner 17.12). */
+		font-size: calc(var(--amount-base) * var(--amount-scale, 1));
+		font-weight: 500;
 		line-height: 1.15;
 		height: auto;
 		border: none;
@@ -294,9 +340,6 @@
 		font-size: 13px;
 		color: var(--swap-muted, #b4b4cc);
 	}
-	.section-usd-approx {
-		font-variant-numeric: tabular-nums;
-	}
 	.section-balance {
 		margin-left: auto;
 		text-align: right;
@@ -309,6 +352,7 @@
 	   snippet is rendered inside this component's tree. */
 	.section-usd-row :global(.section-error-inline) {
 		font-size: 13px;
+		line-height: 1.35;
 		color: var(--alt-red, #ff6b6b);
 		font-weight: 600;
 		margin-left: auto;
@@ -322,8 +366,8 @@
 		.swap-section {
 			padding: 14px 14px 14px 16px;
 		}
-		.input-field :global(.normal-wrapper .amount-input [data-part='input']) {
-			font-size: 30px;
+		.input-field {
+			--amount-base: 30px;
 		}
 		.token-selector-btn {
 			font-size: 15px;

@@ -25,7 +25,8 @@
 		hideNetwork = false,
 		hideUsd = false,
 		id = $bindable(''),
-		disabled = false
+		disabled = false,
+		emptyWhenZero = false
 	}: {
 		coinAmount: CoinAmount<Coin>;
 		connectedCoinAmount?: CoinAmount<Coin>;
@@ -46,6 +47,9 @@
 		hideUsd?: boolean;
 		id?: string;
 		disabled?: boolean;
+		/** Show the empty placeholder, not "0", when the caller sets the
+		 *  amount to zero. Off by default, so other callers are unchanged. */
+		emptyWhenZero?: boolean;
 	} = $props();
 
 	let inputAmt: string = $state(coinAmount?.amount !== 0 ? coinAmount.toAmountString() : '');
@@ -88,7 +92,7 @@
 		const modAmt = untrack(() => lastModification.amount);
 		if (extAmt !== modAmt) {
 			externalSync = true;
-			inputAmt = ext.toAmountString();
+			inputAmt = emptyWhenZero && extAmt === 0 ? '' : ext.toAmountString();
 			lastModification = ext;
 		}
 	});

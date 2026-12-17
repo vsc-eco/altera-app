@@ -306,8 +306,8 @@
 					     Bitcoin blocks (getNetwork.ts BTC_DEPOSIT_TIME_SENTENCE). -->
 					<p>
 						Send {Coin.btc.label} to this Bitcoin address from your wallet or exchange. It is derived
-						for you alone, and it changes when the vault rotates &mdash; so take a fresh one from this
-						screen each time rather than saving it. {BTC_DEPOSIT_TIME_SENTENCE}
+						for you alone, and it changes when the vault rotates - so take a fresh one from this screen
+						each time rather than saving it. {BTC_DEPOSIT_TIME_SENTENCE}
 					</p>
 					<!-- This path has no amount field to enforce the floor on — the
 					     coin is sent from somewhere we do not control — so the

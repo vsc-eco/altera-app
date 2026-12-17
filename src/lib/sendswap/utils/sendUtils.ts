@@ -686,7 +686,7 @@ export async function send(
 	}
 	if (!fromCoin || !toCoin) {
 		const missing = !fromCoin ? details.from!.coin : details.to!.coin;
-		const msg = `${missing.label} can't be used here — it isn't a swappable asset on this network.`;
+		const msg = `${missing.label} can't be used here - it isn't a swappable asset on this network.`;
 		setStatus(msg, true);
 		return new Error(msg);
 	}
@@ -829,7 +829,7 @@ export async function send(
 			);
 
 			if (!isBtcWallet && !wagmiConfig) {
-				throw new Error('EVM wallet not initialised — click Connect Wallet first');
+				throw new Error('EVM wallet not initialised - click Connect Wallet first');
 			}
 			const id = await (
 				isBtcWallet
@@ -1387,7 +1387,7 @@ export async function send(
 		if (auth.value?.provider === 'reown') {
 			setStatus('Preparing transaction for signing…');
 			if (!wagmiConfig) {
-				throw new Error('EVM wallet not initialised — click Connect Wallet first');
+				throw new Error('EVM wallet not initialised - click Connect Wallet first');
 			}
 			const client = createClient(auth.value.did);
 			const evmOp = getEVMOpType(

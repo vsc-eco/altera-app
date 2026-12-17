@@ -170,7 +170,7 @@
 		<div class="stack">
 			<p class="lead">
 				Disabling takes your seat out of the running for the committee. It is the first step of
-				getting a consensus bond back — the chain refuses to unstake one while the witness can still
+				getting a consensus bond back - the chain refuses to unstake one while the witness can still
 				be elected.
 			</p>
 
@@ -188,7 +188,7 @@
 				<!-- Shown BEFORE broadcasting, not only after: the node has to be
 			     stopped for this to achieve anything, and someone who learns
 			     that afterwards has already restarted the 3-day clock. -->
-				<Notice tone="warn" title="Stop the node too — disabling alone is not enough">
+				<Notice tone="warn" title="Stop the node too - disabling alone is not enough">
 					magid re-announces every 24 hours and again the moment it starts, and on mainnet it
 					derives <code>enabled</code> from its own reachability. A node left running will republish
 					<code>enabled: true</code> and reset the clock, so the window can never elapse while it is up.
@@ -202,11 +202,11 @@
 			{#if justDisabled}
 				<Notice
 					tone="warn"
-					title="Now shut the node down — keep it off until about {silentUntilText}"
+					title="Now shut the node down - keep it off until about {silentUntilText}"
 				>
 					Stop magid now and leave it stopped. The exit halt holds your bond while the chain has
 					seen <em>any</em> announcement from you inside the last {poaExitHaltBlocks().toLocaleString()}
-					blocks — including the one you just sent — so a single restart puts the full wait back on the
+					blocks - including the one you just sent - so a single restart puts the full wait back on the
 					clock.
 				</Notice>
 				<p class="reassure">
@@ -221,9 +221,9 @@
 					</Notice>
 				{:else}
 					<Notice tone="warn" title="Keep the node off until about {silentUntilText}">
-						Your witness is disabled, but it announced recently — block
-						{witness?.height?.toLocaleString() ?? '—'}, about
-						{halt.blocksRemaining?.toLocaleString() ?? '—'} blocks ago by the window's reckoning. The
+						Your witness is disabled, but it announced recently - block
+						{witness?.height?.toLocaleString() ?? '-'}, about
+						{halt.blocksRemaining?.toLocaleString() ?? '-'} blocks ago by the window's reckoning. The
 						bond stays locked until the chain has seen nothing from you for
 						{poaExitHaltBlocks().toLocaleString()} blocks.
 					</Notice>

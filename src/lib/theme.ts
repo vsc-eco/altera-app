@@ -68,7 +68,7 @@ export function nextThemeMode(mode: ThemeMode): ThemeMode {
 
 export const PANEL_STYLES: { value: PanelStyle; label: string; hint: string }[] = [
 	{ value: 'glass', label: 'Glass', hint: 'Frosted, translucent panels over the mesh' },
-	{ value: 'flat', label: 'Flat', hint: 'Opaque panels, no blur — lighter on an older machine' }
+	{ value: 'flat', label: 'Flat', hint: 'Opaque panels, no blur - lighter on an older machine' }
 ];
 
 function lsGet(key: string): string | null {

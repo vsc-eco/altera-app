@@ -379,7 +379,7 @@
 			{#if isSwap && fromAmount}
 				{fromAmount.toPrettyString()} →
 				{#if isFailedTx || refund}
-					<span class="none">—</span>
+					<span class="none">-</span>
 				{:else if awaitingSettledAmount}
 					<span class="settling"><WaveLoading size={28} /></span>
 				{:else}
@@ -399,9 +399,9 @@
 			{/if}
 			<span class="approx-usd">
 				{#if isFailedTx}
-					Failed — nothing was received.
+					Failed - nothing was received.
 				{:else if refund && refundedAmount}
-					Refunded — the swap could not run, so {refundedAmount.toPrettyString()} went back to
+					Refunded - the swap could not run, so {refundedAmount.toPrettyString()} went back to
 					{refund.to.replace(/^hive:/, '')} on Hive.
 				{:else if awaitingSettledAmount}
 					Waiting for the network to report the settled amount…

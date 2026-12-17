@@ -206,7 +206,7 @@
 					{#if priceImpactPct > 0}
 						{priceImpactPct.toFixed(2)}%
 					{:else}
-						&mdash;
+						-
 					{/if}
 				</StatRow>
 
@@ -219,7 +219,7 @@
 			<div class="fee-details">
 				<StatRow
 					label="Expected output"
-					hint="What you receive at the current pool price, after fees. It is an estimate — the pool can move before your swap executes."
+					hint="What you receive at the current pool price, after fees. It is an estimate - the pool can move before your swap executes."
 				>
 					<span class="stack">
 						<span>{expectedOutput}</span>
@@ -229,7 +229,7 @@
 
 				<StatRow
 					label={swapFeePct ? `Swap fee (${swapFeePct})` : 'Protocol fee'}
-					value={protocolFeeUsd ?? '—'}
+					value={protocolFeeUsd ?? '-'}
 					hint={swapFeePct
 						? 'The network charges the larger of its 0.08% tier (per pool) and this trade\u2019s own slip fee, which grows with how much of the pool the trade moves. Already taken out of the expected output above.'
 						: twoHop
@@ -334,7 +334,6 @@
 	.summary-rate {
 		min-width: 0;
 		white-space: nowrap;
-		font-variant-numeric: tabular-nums;
 	}
 	.summary-right {
 		display: inline-flex;
@@ -441,10 +440,11 @@
 		flex-direction: column;
 		align-items: flex-end;
 		gap: 0.125rem;
-		font-family: 'Noto Sans Mono Variable', monospace;
+		/* The card's own font, not a monospace family of its own (owner
+		   17.12: the fonts must match). */
 	}
 	.usd-approx {
-		font-size: var(--text-xs);
+		font-size: 12px;
 		font-weight: 400;
 		color: var(--dash-text-muted);
 	}

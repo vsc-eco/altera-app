@@ -97,8 +97,8 @@
 			// has it by the time this page renders, but guard rather than pass a
 			// null through (the old modal passed it unchecked — a latent TS error).
 			if (!isBtcWallet && !wagmiConfig) {
-				setStatus('Wallet connection not ready — please try again.', true);
-				return new Error('Wallet connection not ready — please try again.');
+				setStatus('Wallet connection not ready - please try again.', true);
+				return new Error('Wallet connection not ready - please try again.');
 			}
 			try {
 				const result = isBtcWallet

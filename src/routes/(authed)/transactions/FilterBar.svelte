@@ -85,7 +85,7 @@
 
 	const amountChipLabel = $derived.by(() => {
 		const { amountMin: min, amountMax: max } = filters;
-		if (min != null && max != null) return `${min} – ${max}`;
+		if (min != null && max != null) return `${min} - ${max}`;
 		if (min != null) return `≥ ${min}`;
 		if (max != null) return `≤ ${max}`;
 		return '';
@@ -268,7 +268,7 @@
 					bind:value={amountMinText}
 					oninput={debounceCommit}
 				/>
-				<span class="amount-sep">–</span>
+				<span class="amount-sep">-</span>
 				<input
 					type="text"
 					inputmode="decimal"
@@ -277,7 +277,7 @@
 					oninput={debounceCommit}
 				/>
 			</div>
-			<p class="hint">In the asset&rsquo;s own units — e.g. 10 matches 10 HIVE or 10 BTC</p>
+			<p class="hint">In the asset&rsquo;s own units - e.g. 10 matches 10 HIVE or 10 BTC</p>
 		</section>
 
 		<section>

@@ -316,7 +316,9 @@ describe('FX-4: a BTC payout under the dust line is stopped on the card', () => 
 		await until(() => !!st.minAmountOut);
 		// 10 HIVE ~ 2.5 HBD ~ 2,750 sats; less the 2,500-sat fee is under 546.
 		expect(Number(st.minAmountOut)).toBeLessThan(2_500 + 546);
-		await waitFor(() => expect(body()).toMatch(/Too small to send on Bitcoin/));
+		await waitFor(() =>
+			expect(body()).toMatch(/Too small to send on Bitcoin after the miner fee\./)
+		);
 		expect(editStage).not.toHaveBeenLastCalledWith(true);
 		// The floor under the amount counts the miner fee: 547 + 2,500 sats,
 		// never the bare 547 that the quote above it already clears.
@@ -612,9 +614,7 @@ describe('the simple card says why a payout under the bridge minimum cannot go',
 		st.fromAmount = '1';
 		await until(() => !!st.minAmountOut);
 		await waitFor(() =>
-			expect(body()).toMatch(
-				/A payout on Ethereum needs at least 3 USDC after the bridge's proving fee/
-			)
+			expect(body()).toMatch(/Too small to send on Ethereum: at least 3 USDC after fees\./)
 		);
 	});
 });
@@ -788,5 +788,96 @@ describe('Owner 17.12 redesign: one card', () => {
 		expect(details.textContent).toMatch(/Max slippage/);
 		expect(details.textContent).toMatch(/Min received/);
 		expect(details.textContent).toMatch(/Exchange fee[^%]*0\.25%/);
+	});
+});
+
+/**
+ * Owner 17.12: the Buy amount can be typed as well. Sell is set to the
+ * smallest amount whose quote reaches it; typing in Sell takes over again.
+ */
+describe('Owner 17.12: the Buy amount can be typed', () => {
+	const sellInput = () => document.querySelectorAll('.swap-section')[0].querySelector('input')!;
+	const buyInput = () => document.querySelectorAll('.swap-section')[1].querySelector('input')!;
+	async function typeInto(input: HTMLInputElement, value: string) {
+		input.focus();
+		await fireEvent.input(input, { target: { value } });
+	}
+
+	it('typing 3 HBD sets Sell so the quote is at least 3 HBD, and Buy keeps the 3', async () => {
+		const { st } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet }
+		);
+		await until(() => h.calls.length > 1);
+		await new Promise((r) => setTimeout(r, 300));
+		await waitFor(() => expect(buyInput().disabled).toBe(false));
+		await typeInto(buyInput(), '3');
+		await until(() => !!st.fromAmount && st.fromAmount !== '0' && !!st.expectedOutput);
+		await new Promise((r) => setTimeout(r, 300));
+		// The output Sell buys, after the Altera fee, is 3 HBD or just over.
+		expect(Number(st.toAmount)).toBeGreaterThanOrEqual(3);
+		expect(Number(st.toAmount)).toBeLessThan(3.01);
+		expect(buyInput().value).toBe('3');
+		expect(sellInput().value).toBe(st.fromAmount);
+	});
+
+	it('typing in Sell afterwards hands control back to Sell', async () => {
+		const { st } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet }
+		);
+		await until(() => h.calls.length > 1);
+		await new Promise((r) => setTimeout(r, 300));
+		await typeInto(buyInput(), '3');
+		await until(() => !!st.fromAmount && st.fromAmount !== '0');
+		await typeInto(sellInput(), '10');
+		await until(() => st.fromAmount === '10');
+		await new Promise((r) => setTimeout(r, 300));
+		await waitFor(() => expect(buyInput().value).toBe(st.toAmount));
+		expect(Number(st.toAmount)).not.toBe(3);
+	});
+
+	it('more than the pools can give says so, leaves Sell alone and holds Review', async () => {
+		const { st, editStage } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet }
+		);
+		await until(() => h.calls.length > 1);
+		await new Promise((r) => setTimeout(r, 300));
+		await typeInto(buyInput(), '999999999');
+		await waitFor(() => expect(body()).toMatch(/Not enough pool liquidity/));
+		expect(st.fromAmount === '' || st.fromAmount === '0').toBe(true);
+		expect(editStage).not.toHaveBeenLastCalledWith(true);
+	});
+
+	it('an earlier Sell amount is not left signable when the typed Buy cannot be met', async () => {
+		const { st, editStage } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.btc, network: Network.btcMainnet }
+		);
+		await until(() => h.calls.length > 1);
+		await new Promise((r) => setTimeout(r, 300));
+		await typeInto(sellInput(), '300');
+		await until(() => st.fromAmount === '300' && !!st.expectedOutput);
+		const box = screen.getByRole('textbox', { name: 'Recipient address' });
+		await fireEvent.input(box, {
+			target: { value: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq' }
+		});
+		// (This harness has no balance, so Review is never on here; the turn
+		// from on to off is driven in the browser, with a balance.)
+		await typeInto(buyInput(), '999');
+		await waitFor(() => expect(body()).toMatch(/Not enough pool liquidity/));
+		expect(st.fromAmount).toBe('300');
+		await new Promise((r) => setTimeout(r, 300));
+		expect(editStage).toHaveBeenLastCalledWith(false);
+	}, 20_000);
+
+	it('the Buy box cannot be typed in before there is a route', async () => {
+		mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hive, network: Network.magi }
+		);
+		await new Promise((r) => setTimeout(r, 300));
+		expect(buyInput().disabled).toBe(true);
 	});
 });

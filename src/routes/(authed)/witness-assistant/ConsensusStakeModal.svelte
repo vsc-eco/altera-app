@@ -110,10 +110,10 @@
 			<span class="account-label">Witness Account</span>
 			<div class="account-value">
 				<Lock size={14} />
-				<span>@{username ?? '—'}</span>
+				<span>@{username ?? '-'}</span>
 			</div>
 			<span class="account-hint">
-				Locked to the account you're signed in with — consensus staking can only target your own
+				Locked to the account you're signed in with - consensus staking can only target your own
 				account.
 			</span>
 		</div>

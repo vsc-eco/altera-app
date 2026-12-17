@@ -43,7 +43,7 @@
 	{:else}
 		<p class="refund-hint">
 			A failed swap goes back to the address you send the BTC from. Add one here only as a backup,
-			for the case where that address cannot be proven — without it the BTC waits for a manual
+			for the case where that address cannot be proven - without it the BTC waits for a manual
 			refund instead.
 		</p>
 	{/if}

@@ -78,7 +78,7 @@
 			icon: '/hive/hbd.svg',
 			eta: 'earning starts immediately',
 			fee: 'no fee',
-			blurb: `Move HBD into sHBD savings — it stays transferable while earning ${aprLabel} APR.`
+			blurb: `Move HBD into sHBD savings - it stays transferable while earning ${aprLabel} APR.`
 		},
 		{
 			value: 'unstake',
@@ -117,7 +117,7 @@
 			icon: '/hive/hive.svg',
 			eta: 'instant',
 			fee: 'no fee',
-			blurb: 'Deposit HBD from your Hive wallet first, then stake it — one signature.'
+			blurb: 'Deposit HBD from your Hive wallet first, then stake it - one signature.'
 		}
 	];
 	const UNSTAKE_SOURCE: FromDef = {

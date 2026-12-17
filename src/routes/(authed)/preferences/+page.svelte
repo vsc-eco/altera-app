@@ -130,7 +130,7 @@
 			cat: 'indexer',
 			id: 'pref-indexer',
 			label: 'Magi indexer',
-			hint: 'Where history and pool figures come from — a Hasura endpoint over indexed Magi data.',
+			hint: 'Where history and pool figures come from - a Hasura endpoint over indexed Magi data.',
 			fallback: DEFAULT_MAGI_INDEXER_URL
 		},
 		{
@@ -329,7 +329,7 @@
 		<div class="sub">
 			<LabelHint
 				text="Panel style"
-				hint="Glass is the frosted look over the background mesh. Flat is opaque, with no blur — lighter on an older machine."
+				hint="Glass is the frosted look over the background mesh. Flat is opaque, with no blur - lighter on an older machine."
 			/>
 			<Segmented
 				items={styleItems}
@@ -349,7 +349,7 @@
 					<Notice
 						tone="warn"
 						title="Not the real network"
-						hint="Testnet accounts, balances and contracts are separate from mainnet. Your mainnet funds are untouched and invisible here, and a Hive testnet account is needed to sign — a mainnet key will not work."
+						hint="Testnet accounts, balances and contracts are separate from mainnet. Your mainnet funds are untouched and invisible here, and a Hive testnet account is needed to sign - a mainnet key will not work."
 					>
 						Balances and transactions here are not real money.
 					</Notice>
@@ -378,7 +378,7 @@
 						<LabelHint
 							forId="pref-hive-asset"
 							text="HIVE ticker"
-							hint="What HIVE is called on the chain you are on — TESTS on the Hive testnet. Used on the transactions list and in the Hive transfer a deposit signs, which the chain rejects under the wrong name."
+							hint="What HIVE is called on the chain you are on - TESTS on the Hive testnet. Used on the transactions list and in the Hive transfer a deposit signs, which the chain rejects under the wrong name."
 						/>
 						<input id="pref-hive-asset" type="text" bind:value={custom.hiveAsset} />
 					</div>
@@ -386,7 +386,7 @@
 						<LabelHint
 							forId="pref-hbd-asset"
 							text="HBD ticker"
-							hint="What HBD is called on the chain you are on — TBD on the Hive testnet. Used on the transactions list and in the Hive transfer a deposit signs, which the chain rejects under the wrong name."
+							hint="What HBD is called on the chain you are on - TBD on the Hive testnet. Used on the transactions list and in the Hive transfer a deposit signs, which the chain rejects under the wrong name."
 						/>
 						<input id="pref-hbd-asset" type="text" bind:value={custom.hbdAsset} />
 					</div>
@@ -419,7 +419,7 @@
 			</p>
 			{#if networkChanging}
 				<Notice tone="info">
-					Saving moves you to {effective.networkId}, so all three go back to automatic — the servers
+					Saving moves you to {effective.networkId}, so all three go back to automatic - the servers
 					below are that network's.
 				</Notice>
 			{/if}

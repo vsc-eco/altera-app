@@ -125,7 +125,7 @@
 		{:else if isDormant}
 			<p class="empty dormant-note">
 				Contract-update tracking isn&rsquo;t available on this node yet. It will turn on automatically
-				once the backend is wired up — no action needed.
+				once the backend is wired up - no action needed.
 			</p>
 		{:else if pending.length === 0}
 			<p class="empty">No pending contract updates.</p>

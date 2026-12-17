@@ -767,7 +767,7 @@
 		const lowStr = prettyWithDisplayUnit(low);
 		const sp = lowStr.lastIndexOf(' ');
 		const lowNum = sp > 0 ? lowStr.slice(0, sp) : lowStr;
-		return `${lowNum} – ${highStr}`;
+		return `${lowNum} - ${highStr}`;
 	}
 	let inUsd = $state<CoinAmount<Coin>>();
 	let feeInUsd = $state<CoinAmount<Coin>>();
@@ -1089,7 +1089,7 @@
 											{#if swapFeeInUsd}
 												≈ {formatUsd(swapFeeInUsd.toNumber())}
 											{:else}
-												—
+												-
 											{/if}
 										</span>
 									</div>
@@ -1259,7 +1259,7 @@
 												{/if}
 											{/if}
 										{:else}
-											—
+											-
 										{/if}
 									</td>
 								</tr>
@@ -1336,7 +1336,7 @@
 			{:else if walletRoute === 'phone'}
 				A wallet on your phone signs the transfer on Ethereum, and the swap pays out to
 				<b>{txState.toUsername || 'your account'}</b>. Press Swap and scan
-				the code with it. It signs this transfer only — you stay signed in as you are, and Ethereum
+				the code with it. It signs this transfer only - you stay signed in as you are, and Ethereum
 				charges its own gas in ETH.
 				{#if payWithUsdcWallet}
 					USDC takes two signatures: first allow the deposit contract to take this USDC, then
@@ -1344,7 +1344,7 @@
 				{/if}
 			{:else if chosenWallet}
 				<b>{chosenWallet.name}</b> signs the transfer on Ethereum, and the swap pays out to
-				<b>{txState.toUsername || 'your account'}</b>. It signs this transfer only — you stay signed
+				<b>{txState.toUsername || 'your account'}</b>. It signs this transfer only - you stay signed
 				in as you are. Ethereum charges its own gas in ETH.
 				{#if payWithUsdcWallet}
 					USDC takes two signatures: first allow the deposit contract to take this USDC, then
@@ -1423,7 +1423,7 @@
 					{:else}
 						<p class="dest-hint sm-caption">
 							The code could not be drawn here. Copy the connection link into your phone wallet
-							instead — it does the same thing.
+							instead - it does the same thing.
 						</p>
 					{/if}
 					<!-- Always offered, not only when the image fails: pasting the
@@ -1434,12 +1434,12 @@
 					</BasicCopy>
 				{:else if phoneStage === 'approve'}
 					<p class="dest-hint sm-caption">
-						Connected to your phone wallet. Approve the transfer there — it will show the amount and
+						Connected to your phone wallet. Approve the transfer there - it will show the amount and
 						the fee in ETH. Keep this tab open.
 					</p>
 				{:else if phoneStage === 'resuming'}
 					<p class="dest-hint sm-caption">
-						Your phone already approved a connection in this visit, so there is no new code to scan —
+						Your phone already approved a connection in this visit, so there is no new code to scan -
 						approve the transfer on your phone. If it has forgotten this site, cancel and start again.
 					</p>
 				{:else}

@@ -136,7 +136,7 @@
 				}
 				status =
 					result.state === 'pending'
-						? 'Broadcast. The Magi chain has not processed it yet — check back shortly.'
+						? 'Broadcast. The Magi chain has not processed it yet - check back shortly.'
 						: 'Unstake accepted. The HIVE lands in your liquid balance after five elections.';
 				await sleep(4);
 				status = '';
@@ -159,8 +159,8 @@
 			<Notice
 				tone="warn"
 				hint="Unstaking takes effect over five elections so the committee can't be drained
-				      between two blocks. Your stake is removed straight away — it stops counting
-				      and stops earning now — and the HIVE lands in your liquid balance when the
+				      between two blocks. Your stake is removed straight away - it stops counting
+				      and stops earning now - and the HIVE lands in your liquid balance when the
 				      cooldown ends. A witness that held a seat also waits out the POA exit halt,
 				      which is longer; the two run as a maximum, not one after the other."
 			>
@@ -172,10 +172,10 @@
 			<span class="account-label">Witness Account</span>
 			<div class="account-value">
 				<Lock size={14} />
-				<span>@{username ?? '—'}</span>
+				<span>@{username ?? '-'}</span>
 			</div>
 			<span class="account-hint">
-				Locked to the account you're signed in with — you can only unstake your own account.
+				Locked to the account you're signed in with - you can only unstake your own account.
 			</span>
 		</div>
 		<div class="amount-flex">

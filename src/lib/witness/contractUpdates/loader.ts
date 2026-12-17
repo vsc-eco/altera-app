@@ -214,7 +214,7 @@ export async function loadPendingUpdates(): Promise<LoadResult> {
 		if (!served) {
 			// No node could answer at all — transport or schema failure.
 			const reason = answers.find((a) => !a.ok)?.reason ?? 'no VSC node configured';
-			console.warn(`${LOG_TAG} no node served the field — falling back to mock: ${reason}`);
+			console.warn(`${LOG_TAG} no node served the field - falling back to mock: ${reason}`);
 			return mockFallback(reason);
 		}
 		console.debug(`${LOG_TAG} live response, no pending updates on any node`);

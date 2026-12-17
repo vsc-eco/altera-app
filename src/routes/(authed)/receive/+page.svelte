@@ -49,7 +49,7 @@
 					<Qr data={link} />
 				</div>
 				<p class="qr-hint">
-					Scan with a phone camera. It opens Altera with you already filled in as the recipient —
+					Scan with a phone camera. It opens Altera with you already filled in as the recipient -
 					the payer chooses the asset and the amount.
 				</p>
 			</div>

@@ -56,7 +56,7 @@ export async function fetchWitnessAccountMetadata(
 	const memoKey = info.memo_key;
 	if (!memoKey) {
 		throw new WitnessToggleError(
-			`@${account} has no memo key — refusing to send a partial update.`
+			`@${account} has no memo key - refusing to send a partial update.`
 		);
 	}
 

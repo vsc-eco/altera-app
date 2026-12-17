@@ -191,7 +191,7 @@ export function checkBtcRefundAddress(args: {
 		return {
 			ok: false,
 			reason:
-				'A payout on Ethereum can only come back to an address starting with 1, 3 or bc1q — not a bc1p (Taproot) one.'
+				'A payout on Ethereum can only come back to an address starting with 1, 3 or bc1q - not a bc1p (Taproot) one.'
 		};
 	}
 	return { ok: true };

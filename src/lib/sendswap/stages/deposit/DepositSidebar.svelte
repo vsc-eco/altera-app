@@ -90,7 +90,7 @@
 
 	function formatDepositTime(ts: string): string {
 		const m = moment(ts);
-		if (!m.isValid()) return '—';
+		if (!m.isValid()) return '-';
 		const hoursAgo = moment().diff(m, 'hours');
 		if (hoursAgo < 24) return m.fromNow();
 		const daysAgo = moment().diff(m, 'days');
@@ -108,7 +108,7 @@
 			}
 			return raw;
 		}
-		return '—';
+		return '-';
 	}
 
 	/** Pull out every deposit-typed entry from a single TransactionRecord. */
@@ -133,7 +133,7 @@
 				asset: assetRaw.toUpperCase(),
 				amount: formatAmount(entry?.amount, assetRaw),
 				source,
-				timeAgo: ts ? formatDepositTime(ts) : '—',
+				timeAgo: ts ? formatDepositTime(ts) : '-',
 				status,
 				realRef: { tx: tx.id, index }
 			});
@@ -151,7 +151,7 @@
 				asset: assetRaw.toUpperCase(),
 				amount: formatAmount(op?.data?.amount, assetRaw),
 				source,
-				timeAgo: ts ? formatDepositTime(ts) : '—',
+				timeAgo: ts ? formatDepositTime(ts) : '-',
 				status,
 				realRef: { tx: tx.id, index }
 			});
@@ -218,7 +218,7 @@
 			<EmptyState
 				title="No deposits yet"
 				description="Your next one will show up here."
-				hint="A deposit appears once its source chain confirms — instantly for Hive, about 30 minutes for Ethereum, about an hour for Bitcoin (6 blocks)."
+				hint="A deposit appears once its source chain confirms - instantly for Hive, about 30 minutes for Ethereum, about an hour for Bitcoin (6 blocks)."
 			/>
 		{:else}
 			<ul class="recent-list">
@@ -325,23 +325,22 @@
 {#snippet faqTiming()}
 	<p>Depends on the source you pick:</p>
 	<ul>
-		<li><strong>Hive Mainnet</strong> &mdash; instant once your block confirms</li>
-		<li><strong>Lightning</strong> &mdash; about a minute</li>
+		<li><strong>Hive Mainnet</strong> - instant once your block confirms</li>
+		<li><strong>Lightning</strong> - about a minute</li>
 		<li>
-			<strong>Bitcoin Mainnet</strong> &mdash; about an hour (6 Bitcoin blocks), up to two when blocks
-			are slow
+			<strong>Bitcoin Mainnet</strong> - about an hour (6 Bitcoin blocks), up to two when blocks are slow
 		</li>
-		<li><strong>Coinbase</strong> &mdash; around 15 minutes after the card charge</li>
+		<li><strong>Coinbase</strong> - around 15 minutes after the card charge</li>
 	</ul>
 	<p>Each option shows its ETA in step 2.</p>
 {/snippet}
 
 {#snippet faqFees()}
 	<ul>
-		<li><strong>Hive Mainnet</strong> &mdash; free</li>
-		<li><strong>Lightning</strong> &mdash; small gateway fee (~10 sats)</li>
-		<li><strong>Bitcoin Mainnet</strong> &mdash; pays the on-chain network fee</li>
-		<li><strong>Coinbase</strong> &mdash; Coinbase&rsquo;s card-processing fee applies</li>
+		<li><strong>Hive Mainnet</strong> - free</li>
+		<li><strong>Lightning</strong> - small gateway fee (~10 sats)</li>
+		<li><strong>Bitcoin Mainnet</strong> - pays the on-chain network fee</li>
+		<li><strong>Coinbase</strong> - Coinbase&rsquo;s card-processing fee applies</li>
 	</ul>
 	<p>
 		If your route says <em>via swap</em>, an extra AMM fee from the on-chain pool applies on
@@ -361,7 +360,7 @@
 			slow.
 		</li>
 		<li>For Lightning, check that the invoice was actually paid (not just generated).</li>
-		<li>Refresh the Transactions page &mdash; there&rsquo;s no live polling yet.</li>
+		<li>Refresh the Transactions page - there&rsquo;s no live polling yet.</li>
 		<li>Still missing? Share the source tx id with support.</li>
 	</ol>
 {/snippet}

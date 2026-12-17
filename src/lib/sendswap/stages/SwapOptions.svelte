@@ -1357,6 +1357,9 @@
 				!evmPayout?.belowMin &&
 				!btcPayoutBelowDust &&
 				!paySideBelowMin &&
+				// A Buy amount the pools cannot give leaves Sell where it was:
+				// Review would sign that older swap, not what Buy shows.
+				!(drivenBy === 'buy' && buyUnreachable) &&
 				!!swapResult
 		);
 	});
@@ -1607,8 +1610,7 @@
 		}
 	});
 
-	// TO field — derives a CoinAmount from the calculated toAmount for the AmountInput.
-	// Currently read-only (disabled); will become editable when reverse swap calc is added.
+	// TO field: a CoinAmount from the calculated toAmount, for the AmountInput.
 	const outputAmount = $derived.by(() => {
 		const toCoin = txState.to?.coin ?? Coin.unk;
 		const raw = txState.toAmount;
@@ -1617,6 +1619,130 @@
 		return new CoinAmount(0, toCoin);
 	});
 	const toAmountCoinOpts: CoinOnNetwork[] = $derived(txState.to ? [txState.to] : []);
+
+	/**
+	 * The Buy amount can be typed too (owner 17.12): the Sell amount is then
+	 * worked out from it. The swap itself stays exact-in, as the router and
+	 * the bridges take it: Sell is set to the smallest amount whose quote,
+	 * after the Altera fee where it is charged, is at least what was typed, so
+	 * the expected output is never under the typed figure. While Buy is the
+	 * side typed, a pool refresh re-solves Sell and Buy stays as typed.
+	 * Typing in Sell, or changing either token, hands control back to Sell.
+	 */
+	let drivenBy: 'sell' | 'buy' = $state('sell');
+	let buyTyped: CoinAmount<Coin> | null = $state(null);
+	/** What was typed in Buy needs more than the pools take in one swap. */
+	let buyUnreachable = $state(false);
+	/** The Sell amount last set from Buy, to tell it from one typed in Sell. */
+	let inputFromBuy: CoinAmount<Coin> | null = null;
+
+	/** Buy is typeable for a pool swap only: a move of the same asset, or a
+	 *  pair with no route yet, has nothing to solve. */
+	const buyEditable = $derived(
+		!!txState.from &&
+			!!txState.to &&
+			!!swapRoute &&
+			txState.from.coin.value !== txState.to.coin.value &&
+			swapAssets.has(txState.from.coin.value) &&
+			swapAssets.has(txState.to.coin.value)
+	);
+
+	/** At most this many decimals in the Buy box: ETH's 18 ran into the token
+	 *  button (owner 17.12). Rounded down, so it never shows more than the
+	 *  quote; the rows below and Review keep every digit. */
+	const BUY_DISPLAY_DECIMALS = 8;
+	const buyShown = $derived.by(() => {
+		const to = txState.to?.coin;
+		if (drivenBy === 'buy' && buyTyped && to && buyTyped.coin.value === to.value) return buyTyped;
+		const dec = outputAmount.coin.decimalPlaces;
+		if (dec <= BUY_DISPLAY_DECIMALS || outputAmount.amount === 0) return outputAmount;
+		const step = 10 ** (dec - BUY_DISPLAY_DECIMALS);
+		return new CoinAmount(Math.floor(outputAmount.amount / step) * step, outputAmount.coin, true);
+	});
+
+	/** The Buy box's own writes. AmountInput also writes on a token change, so
+	 *  only an edit made while the box has focus counts as typed. */
+	function onBuyEdit(v: CoinAmount<Coin>) {
+		const to = txState.to?.coin;
+		if (!to || v.coin.value !== to.value || !buyEditable) return;
+		const active = typeof document !== 'undefined' ? document.activeElement : null;
+		if (!active?.closest('.swap-section.buy')) return;
+		if (drivenBy === 'buy' && buyTyped?.toAmountString() === v.toAmountString()) return;
+		drivenBy = 'buy';
+		buyTyped = v;
+	}
+
+	/** Anything that sets Sell other than the line below (typing, Max, a
+	 *  token change, the flip) hands control back to Sell. */
+	$effect(() => {
+		const a = inputAmount;
+		untrack(() => {
+			if (a === inputFromBuy || drivenBy === 'sell') return;
+			drivenBy = 'sell';
+			buyTyped = null;
+			buyUnreachable = false;
+		});
+	});
+	$effect(() => {
+		void txState.from?.coin.value;
+		void txState.to?.coin.value;
+		untrack(() => {
+			if (drivenBy === 'sell') return;
+			drivenBy = 'sell';
+			buyTyped = null;
+			buyUnreachable = false;
+		});
+	});
+
+	/**
+	 * The smallest input whose shown output reaches `target`, or null when the
+	 * pools cannot give that much within the card's depth limit (half a pool
+	 * per hop, `exceedsPoolDepthForRoute`). Below that limit the output only
+	 * grows with the input, so halving the range finds it.
+	 */
+	function minInputFor(target: bigint, out: (x: bigint) => bigint, route: SwapHop[]) {
+		if (target <= 0n) return 0n;
+		let lo = 0n;
+		let hi = 1n;
+		for (let i = 0; out(hi) < target; i++) {
+			if (i > 128 || exceedsPoolDepthForRoute(hi, route)) return null;
+			lo = hi;
+			hi *= 2n;
+		}
+		while (hi - lo > 1n) {
+			const mid = (lo + hi) / 2n;
+			if (out(mid) >= target) hi = mid;
+			else lo = mid;
+		}
+		return hi;
+	}
+
+	$effect(() => {
+		if (drivenBy !== 'buy' || !buyTyped) return;
+		const from = txState.from;
+		const to = txState.to;
+		const route = swapRoute;
+		const typed = buyTyped;
+		if (!from || !to || !route || typed.coin.value !== to.coin.value) return;
+		untrack(() => {
+			const feeOn = swapPaysAlteraFee(from.network.value);
+			const out = (x: bigint) => {
+				const r = calculateRouteSwap(x, route, slippageBps).expectedOutput;
+				return feeOn ? applyAlteraFeeBig(r) : r;
+			};
+			const x = minInputFor(BigInt(Math.round(typed.amount)), out, route);
+			buyUnreachable = x === null;
+			if (x === null) return;
+			const next = new CoinAmount(Number(x), from.coin, true);
+			if (
+				inputAmount.coin.value === from.coin.value &&
+				inputAmount.toAmountString() === next.toAmountString()
+			)
+				return;
+			inputFromBuy = next;
+			inputAmount = next;
+		});
+	});
 
 	let fromPriceUsdRaw = $state(0);
 	let toPriceUsdRaw = $state(0);
@@ -1771,7 +1897,14 @@
 		// Already explained inline, on the field that caused it. The Hive-connect
 		// prompt sits under "You pay" and names its own way out, so it belongs in
 		// this list rather than being restated under the button.
-		if (sameCoinError || insufficientBalance || exceedsPoolDepth || sourceBlocked) return undefined;
+		if (
+			sameCoinError ||
+			insufficientBalance ||
+			exceedsPoolDepth ||
+			sourceBlocked ||
+			(drivenBy === 'buy' && buyUnreachable)
+		)
+			return undefined;
 		if (!destAddress.trim()) {
 			// The field is on the card in both layouts, so this is said next to
 			// it rather than left to the press of Review.
@@ -2274,9 +2407,6 @@
 			>
 				<img src={token.icon} alt={token.label} class="chip-icon" />
 				<span>{coinDisplayLabel(token)}</span>
-				{#if isSelected && !isActive}
-					<span class="chip-role-badge">{isFrom ? 'FROM' : 'TO'}</span>
-				{/if}
 			</button>
 		{/each}
 		<!-- The custom token in play gets its own chip, beside (not instead of)
@@ -2298,9 +2428,6 @@
 			>
 				<img src={activeCustomObj.icon} alt={activeCustomObj.label} class="chip-icon" />
 				<span>{coinDisplayLabel(activeCustomObj)}</span>
-				{#if customIsSelected && !customIsActive}
-					<span class="chip-role-badge">{customIsFrom ? 'FROM' : 'TO'}</span>
-				{/if}
 			</button>
 		{/if}
 		<!-- Custom tokens live only on Magi: with Advanced on (FX-6). -->
@@ -2412,7 +2539,7 @@
 								{#if isDest}
 									<span class="network-card-note sm-caption">
 										{magi
-											? 'Stays on Magi — instant, no withdrawal'
+											? 'Stays on Magi - instant, no withdrawal'
 											: 'Paid to the address you enter'}
 									</span>
 								{/if}
@@ -2498,6 +2625,7 @@
 					!!txState.fromAmount &&
 					txState.fromAmount !== '0'}
 				amount={fromAmountInput}
+				amountText={txState.fromAmount}
 				errors={fromErrors}
 				minimum={paySideMinimumLine}
 				notice={hiveSourceNeedsConnect || sourceNeedsWallet ? sourceNotice : undefined}
@@ -2520,17 +2648,20 @@
 			<SwapAmountField
 				label="Buy"
 				variant="buy"
-				hint="The estimate at the current pool price, after fees. The exact amount is set when the swap executes — 'Min received' below is the floor you are protected to."
+				hint="The estimate at the current pool price, after fees. The exact amount is set when the swap executes - 'Min received' below is the floor you are protected to. You can type an amount here too: Sell is worked out from it."
 				networkLabel={chainName(txState.to?.network)}
 				coinIcon={txState.to?.coin.icon}
 				coinLabel={txState.to ? coinDisplayLabel(txState.to.coin) : undefined}
 				onPickToken={() => openDialog('to')}
-				usd={expectedOutputUsd !== null ? `≈ ${formatUsd(expectedOutputUsd)}` : null}
+				usd={expectedOutputUsd !== null && !(drivenBy === 'buy' && buyUnreachable)
+					? `≈ ${formatUsd(expectedOutputUsd)}`
+					: null}
 				priceUnavailable={pricesFailed &&
 					!!txState.to &&
 					!!txState.toAmount &&
 					txState.toAmount !== '0'}
 				amount={toAmountInput}
+				amountText={buyShown.toAmountString()}
 				errors={toErrors}
 				minimum={receiveSideMinimumLine}
 				arrives={payoutRows ? `Arrives on ${payoutRows.chain}: ${payoutRows.arrives}` : null}
@@ -2626,8 +2757,7 @@
 				{/if}
 				{#if destAddress.trim() && !destValid}
 					<p class="dest-error sm-caption">
-						Not a valid Ethereum address: 0x and 40 hex characters (a mixed-case address must match
-						its checksum).
+						Not a valid Ethereum address, or its checksum does not match.
 					</p>
 				{/if}
 				<!-- Under the minimum withdrawal: said on the receive field
@@ -2636,7 +2766,7 @@
 				<p class="dest-hint sm-caption">
 					{coinDisplayLabel(toCoin)} arrives on {destNetwork.value === Network.magi.value
 						? 'Magi'
-						: chainLabel} &mdash; accepts {recipientHint(recipientTarget)}
+						: chainLabel} - accepts {recipientHint(recipientTarget)}
 				</p>
 			{/if}
 		</div>
@@ -2731,6 +2861,7 @@
 	<AmountInput
 		bind:coinAmount={inputAmount}
 		coinOpts={amountInputCoinOpts}
+		emptyWhenZero
 		{minAmount}
 		maxAmount={maxSendable}
 		hideUnit
@@ -2740,18 +2871,19 @@
 {/snippet}
 
 {#snippet toAmountInput()}
-	<!-- Recreate AmountInput on zero↔non-zero so its initializer produces an
-	     empty placeholder ('') instead of "0". -->
-	{#key outputAmount.amount === 0}
-		<AmountInput
-			coinAmount={outputAmount}
-			coinOpts={toAmountCoinOpts}
-			hideUnit
-			hideUsd
-			hideNetwork
-			disabled
-		/>
-	{/key}
+	<!-- Typeable (owner 17.12): what is typed here sets Sell (`onBuyEdit`).
+	     `emptyWhenZero` keeps the placeholder rather than "0" when the quote
+	     clears; recreating the input for that instead would drop the focus
+	     of someone typing in it. -->
+	<AmountInput
+		bind:coinAmount={() => buyShown, (v) => onBuyEdit(v)}
+		coinOpts={toAmountCoinOpts}
+		hideUnit
+		hideUsd
+		hideNetwork
+		emptyWhenZero
+		disabled={!buyEditable}
+	/>
 {/snippet}
 
 {#snippet fromErrors()}
@@ -2760,11 +2892,11 @@
 	{:else if insufficientBalance && txState.from}
 		<span class="section-error-inline"
 			>{paysBitcoinFee
-				? `Not enough BTC for the amount plus the network fee (about ${$btcSendFeeReserve} sats)`
+				? `Not enough BTC for amount + ${$btcSendFeeReserve} sats fee`
 				: `Insufficient ${coinDisplayLabel(txState.from.coin)} balance`}</span
 		>
 	{:else if exceedsPoolDepth}
-		<span class="section-error-inline">Insufficient pool liquidity — try a smaller amount</span>
+		<span class="section-error-inline">Not enough pool liquidity</span>
 	{/if}
 {/snippet}
 
@@ -2773,27 +2905,28 @@
 	     overflows the pool the calc clamps expectedOutput to 0 and the field
 	     renders empty, which otherwise reads as "nothing happened". The other
 	     two cases already show on the pay side. -->
-	{#if exceedsPoolDepth}
+	{#if drivenBy === 'buy' && buyUnreachable}
+		<span class="section-error-inline">Not enough pool liquidity</span>
+	{:else if exceedsPoolDepth}
 		<span class="section-error-inline">Pool can't absorb this amount</span>
 	{:else if btcPayoutBelowDust && btcPayoutFee}
-		<span class="section-error-inline"
-			>Too small to send on Bitcoin: after the miner fee (at least {btcPayoutFee.minSats} sats) it is
-			under the {BTC_DUST_SATS}-sat dust line. Swap a larger amount.</span
-		>
+		<!-- Short (owner 17.12): the Minimum line right under it gives the
+		     amount; the miner fee is at least {btcPayoutFee.minSats} sats and the
+		     dust line {BTC_DUST_SATS} sats. -->
+		<span class="section-error-inline">Too small to send on Bitcoin after the miner fee.</span>
 	{:else if evmPayout?.belowMin && evmPayout.minOut != null}
 		<!-- It used to be said only inside Advanced, and only for a typed
 		     address: the simple card (and a wallet paid to itself) greyed out
 		     Review with "Minimum 0.01 ETH" as the only clue. -->
 		<span class="section-error-inline">
 			{#if evmPayout.min == null}
-				Loading the bridge's minimum withdrawal&hellip;
+				Loading the Ethereum minimum&hellip;
 			{:else}
-				A payout on Ethereum needs at least {shortUnits(
+				Too small to send on Ethereum: at least {shortUnits(
 					evmPayout.min,
 					evmPayout.coin.decimalPlaces
 				)}
-				{coinDisplayLabel(evmPayout.coin)} after the bridge's proving fee (its minimum withdrawal): swap
-				a larger amount.
+				{coinDisplayLabel(evmPayout.coin)} after fees.
 			{/if}
 		</span>
 	{/if}
@@ -2929,7 +3062,11 @@
 			border-color: var(--swap-pill-border);
 		}
 	}
+	/* Both are <label>s: the global label rule's margin (0 0 4px 4px) lifted
+	   them 2px off the line they share. */
 	.advanced-toggle {
+		margin: 0;
+		line-height: 1;
 		display: inline-flex;
 		align-items: center;
 		gap: 8px;
@@ -3044,6 +3181,9 @@
 	/* Why Review is off, between the card and the button it explains. */
 	.review-blocker {
 		margin: 12px 0 0;
+		/* A tighter line box spilled 2px out of the step's scroll box, which
+		   Windows draws as a scrollbar beside the card. */
+		line-height: 1.4;
 		text-align: center;
 		color: var(--alt-tx-2, var(--dash-text-muted));
 	}
@@ -3076,6 +3216,8 @@
 		}
 	}
 	.to-label {
+		margin: 0;
+		line-height: 1.4;
 		flex-shrink: 0;
 		font-size: 14px;
 		color: var(--swap-muted);
@@ -3088,7 +3230,8 @@
 		border: 0;
 		background: transparent;
 		color: var(--alt-tx, #ffffff);
-		font-family: 'DM Mono', 'Noto Sans Mono Variable', ui-monospace, monospace;
+		/* The card's own font: a second family here read as a mismatch. */
+		font-family: inherit;
 		font-size: 14px;
 		line-height: 1.4;
 		resize: none;
@@ -3096,7 +3239,12 @@
 		overflow-wrap: anywhere;
 		&::placeholder {
 			color: var(--swap-placeholder);
-			font-family: 'Nunito Sans', system-ui, sans-serif;
+		}
+		/* It grows with its text where the browser can size it to content,
+		   so it never needs a scrollbar there; elsewhere a long address
+		   still scrolls rather than being cut off. */
+		@supports (field-sizing: content) {
+			overflow: hidden;
 		}
 		&:focus {
 			outline: none;
@@ -3108,6 +3256,7 @@
 	}
 
 	.section-error-inline {
+		line-height: 1.35;
 		font-size: var(--text-xs);
 		color: var(--negative-text, #f87171);
 		font-family: 'Nunito Sans', sans-serif;
@@ -3268,23 +3417,6 @@
 	.token-chip.muted {
 		position: relative;
 		border-color: var(--dash-accent-purple);
-	}
-	.chip-role-badge {
-		position: absolute;
-		top: -0.4rem;
-		left: 50%;
-		transform: translateX(-50%);
-		font-size: 0.5rem;
-		font-weight: 700;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: #fff;
-		background: var(--dash-accent-purple, #6f6af8);
-		border-radius: 4px;
-		padding: 0.15rem 0.3rem 0.1rem;
-		line-height: 1;
-		pointer-events: none;
-		z-index: 1;
 	}
 
 	/* ── Dialog: Network Cards (Source) ── */

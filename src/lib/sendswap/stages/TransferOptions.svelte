@@ -682,7 +682,7 @@
 											<span class="fee-label">Estimated Fee</span>
 											<div class="fee-display">
 												{#if btcFeeEstimate}
-													~{formatSats(btcFeeEstimate.minSats)} – {formatSats(
+													~{formatSats(btcFeeEstimate.minSats)} - {formatSats(
 														btcFeeEstimate.maxSats
 													)} sats
 												{:else}

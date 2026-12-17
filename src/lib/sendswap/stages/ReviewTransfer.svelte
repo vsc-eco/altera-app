@@ -167,7 +167,7 @@
 			<Notice
 				tone="error"
 				title="These funds stay on Magi."
-				hint="You are sending {toCoin.label} to {txState.toDisplayName} inside Magi. It will NOT reach {externalWhere} — {txState.toDisplayName} can only get at it by signing in to Altera, or another Magi wallet. If you meant to send to {externalWhere}, go back and pick that network. An internal transfer to the wrong account may not be recoverable."
+				hint="You are sending {toCoin.label} to {txState.toDisplayName} inside Magi. It will NOT reach {externalWhere} - {txState.toDisplayName} can only get at it by signing in to Altera, or another Magi wallet. If you meant to send to {externalWhere}, go back and pick that network. An internal transfer to the wrong account may not be recoverable."
 			>
 				{txState.toDisplayName} receives it on Magi, not on {externalWhere}.
 			</Notice>

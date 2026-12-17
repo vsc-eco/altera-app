@@ -195,7 +195,7 @@ export const addLiquidityTx = async (
 			if (!token) {
 				return {
 					success: false,
-					error: `Error: no token contract found for ${amount.coin.label} — cannot approve the DEX router to spend it.`,
+					error: `Error: no token contract found for ${amount.coin.label} - cannot approve the DEX router to spend it.`,
 					errorCode: 0
 				};
 			}

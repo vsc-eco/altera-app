@@ -462,7 +462,7 @@ describe('poolDepositHbdCapMessage', () => {
 		expect(poolDepositHbdCapMessage(17_331, ADD_LIQUIDITY_MIN_RC)).toBe(
 			'Not enough HBD left to pay for this deposit: you can add at most 17.331 HBD ' +
 				"right now. Magi holds back 0.600 HBD of your balance to pay the deposit's " +
-				'RC, because your free RC allowance is currently used up — it frees up again ' +
+				'RC, because your free RC allowance is currently used up - it frees up again ' +
 				'as recent activity ages out, or right away if you deposit more HBD to Magi.'
 		);
 	});

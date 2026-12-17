@@ -217,7 +217,7 @@
 				<label for="estimated-fee">Estimated Fee</label>
 				<div id="estimated-fee" class="fee-display">
 					{#if btcFeeEstimate}
-						~{formatSats(btcFeeEstimate.minSats)} – {formatSats(btcFeeEstimate.maxSats)} sats
+						~{formatSats(btcFeeEstimate.minSats)} - {formatSats(btcFeeEstimate.maxSats)} sats
 					{:else}
 						…
 					{/if}

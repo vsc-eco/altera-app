@@ -244,7 +244,7 @@
 				<Landmark size={18} />
 				Governance proposals
 				<Hint size={16}>
-					Open witness-vote proposals — reserve disbursements and wrongful-slash restorations.
+					Open witness-vote proposals - reserve disbursements and wrongful-slash restorations.
 					Voting signs a custom_json with your witness account's Active key. Only elected witnesses
 					can vote.
 					<a href="https://docs.magiprotocol.com" target="_blank" rel="noopener">Learn more →</a>
@@ -270,7 +270,7 @@
 				{#if !username || !auth.value?.aioha}
 					Connect a Hive wallet to vote.
 				{:else if witnessLoadError}
-					Couldn't verify your witness status — retrying. Voting stays disabled until the current
+					Couldn't verify your witness status - retrying. Voting stays disabled until the current
 					election loads.
 				{:else if witnessAccounts === null}
 					Verifying witness status…
@@ -323,7 +323,7 @@
 							{:else if isAdmitSeat(p.type)}
 								<span>admit <code>@{p.beneficiary}</code> to the seat registry</span>
 								<span class="dot">·</span>
-								<span title="A round that expires is not fatal — a later vote starts a fresh one."
+								<span title="A round that expires is not fatal - a later vote starts a fresh one."
 									>round closes at block {admitVoteExpiryBlock(
 										Number(p.creationBlock),
 										vscNetworkId
@@ -339,7 +339,7 @@
 									UBO id
 									<Hint size={14}>
 										The vetting reference for the candidate's ultimate beneficial owner. It is part
-										of the proposal id, so it must be exactly the value this round was opened with —
+										of the proposal id, so it must be exactly the value this round was opened with -
 										we check that it hashes to this proposal before signing. Ask whoever opened the
 										round.
 									</Hint>

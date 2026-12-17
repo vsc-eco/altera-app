@@ -40,7 +40,7 @@
 	const addBlocked = $derived(deprecated || unregistered);
 	const addHint = $derived(
 		deprecated
-			? 'Deprecated pool — adding liquidity is disabled'
+			? 'Deprecated pool - adding liquidity is disabled'
 			: unregistered
 				? registrationHint(
 						{ registered: false, missing: pool.registrationMissing },

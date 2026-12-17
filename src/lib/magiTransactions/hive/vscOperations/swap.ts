@@ -8,6 +8,7 @@ import { CoinAmount } from '$lib/currency/CoinAmount';
 import { vscNetworkId, DEX_ROUTER_CONTRACT_ID } from '../../../../client';
 import { BTC_MAPPING_CONTRACT_ID, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants';
 import { toChainUnits } from '$lib/currency/chainAmount';
+import { isNativeAsset } from '$lib/pools/assets';
 import { getCryptoPrices } from '$lib/sendswap/v4v/api-types/cryptoprices';
 
 export const ALTERA_FEE_BENEFICIARY = 'hive:altera.app';
@@ -105,9 +106,17 @@ export function applyAlteraFeeBig(amountSmallestUnits: bigint): bigint {
  */
 export const SWAP_CONTRACT_ID = DEX_ROUTER_CONTRACT_ID;
 
-/** rc_limit of a swap kept on Magi signed by a Hive wallet (see getHiveSwapOp). */
+/** rc_limit of a swap kept on Magi signed by a Hive wallet (see getHiveSwapOp).
+ *  Two hops: 1.5x the most a two-hop swap used in the 12-17 mainnet dry runs
+ *  of all 56 pairs, 2,112 RC (STARPRO->LASSECASH; custom tokens and the
+ *  mapped assets cost the most). The 2,400 before left a custom-to-custom
+ *  swap 14% headroom, and one that runs out is charged its whole limit. */
 export const SWAP_ONE_HOP_RC_LIMIT = 1400;
-export const SWAP_TWO_HOP_RC_LIMIT = 2400;
+export const SWAP_TWO_HOP_RC_LIMIT = 3200;
+/** One hop through a custom token's pool: those used up to 1,103 RC on
+ *  12-17 (LASSECASH->HBD; HBD->LASSECASH 1,081), 1.27x under the 1,400 the
+ *  native pairs (940 at most) keep. 1.5x of it. */
+export const SWAP_CUSTOM_ONE_HOP_RC_LIMIT = 1700;
 /** RC on top for a swap paid from the Hive wallet (return_address on HIVE). */
 export const HIVE_RETURN_EXTRA_RC = 600;
 
@@ -290,7 +299,9 @@ export function hiveSwapRcLimit(
 		? 10000
 		: twoHop
 			? SWAP_TWO_HOP_RC_LIMIT
-			: SWAP_ONE_HOP_RC_LIMIT;
+			: !isNativeAsset(assetIn.value) || !isNativeAsset(assetOut.value)
+				? SWAP_CUSTOM_ONE_HOP_RC_LIMIT
+				: SWAP_ONE_HOP_RC_LIMIT;
 	if (returnToHive && assetIn.value === Coin.hive.value) rcLimit += HIVE_RETURN_EXTRA_RC;
 	// Never above what the HBD input leaves payable. A sized limit only ever
 	// lowers the route's cap, so a swap with RC headroom is unchanged.

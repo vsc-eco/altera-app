@@ -75,14 +75,15 @@ describe('getHiveSwapOp rc_limit', () => {
 		// This helper's pair is HIVE->BTC, which is two hops (neither side is
 		// HBD), so it takes the two-hop limit. A Hive destination is not always
 		// one hop: BTC->HIVE goes BTC->HBD->HIVE.
-		expect(await rcLimitOf('HIVE', 50_000)).toBe(2_400);
+		expect(await rcLimitOf('HIVE', 50_000)).toBe(3_200);
 	});
 
-	// 11-21: by route (one hop 1,400, two 2,400; 1.5x the measured cost). An
+	// 11-21: by route (one hop 1,400, two hops 1.5x the measured cost: 3,200
+	// since the 12-17 dry runs of all 56 pairs, 2,112 at most). An
 	// HBD input is one hop and the node keeps rc_limit/1000 HBD back from it, so
 	// 1,400 (below the old 2,000) leaves more of the balance swappable.
-	it('gives a two-hop swap that stays on Magi 2,400 (HIVE->BTC goes through HBD)', async () => {
-		expect(await rcLimitOf(undefined, 50_000)).toBe(2_400);
+	it('gives a two-hop swap that stays on Magi 3,200 (HIVE->BTC goes through HBD)', async () => {
+		expect(await rcLimitOf(undefined, 50_000)).toBe(3_200);
 	});
 
 	it('gives a one-hop swap that stays on Magi 1,400, so an HBD input keeps less HBD back', async () => {
@@ -158,10 +159,38 @@ describe('getHiveSwapOp rc_limit with return_address on HIVE', () => {
 	});
 });
 
+describe('hiveSwapRcLimit with a custom token (12-17 mainnet dry runs)', () => {
+	const tok = {
+		...Coin.hbd,
+		value: '3sp',
+		label: '3SP',
+		unit: '3SP',
+		decimalPlaces: 0
+	} as typeof Coin.hbd;
+	const tok2 = {
+		...Coin.hbd,
+		value: 'starpro',
+		label: 'STARPRO',
+		unit: 'STARPRO'
+	} as typeof Coin.hbd;
+	it('one hop through a custom pool gets 1,700 (it used up to 1,103)', () => {
+		expect(hiveSwapRcLimit(tok, Coin.hbd)).toBe(1_700);
+		expect(hiveSwapRcLimit(Coin.hbd, tok)).toBe(1_700);
+	});
+	it('custom to custom, or to any non-HBD asset, is two hops: 3,200 (it used up to 2,112)', () => {
+		expect(hiveSwapRcLimit(tok, tok2)).toBe(3_200);
+		expect(hiveSwapRcLimit(tok, Coin.eth)).toBe(3_200);
+	});
+	it('a native one hop keeps 1,400', () => {
+		expect(hiveSwapRcLimit(Coin.hive, Coin.hbd)).toBe(1_400);
+		expect(hiveSwapRcLimit(Coin.hbd, Coin.usdc)).toBe(1_400);
+	});
+});
+
 describe('hiveSwapRcLimit for a swap paid from the Hive wallet', () => {
 	it('adds the self-call headroom to a HIVE input', () => {
 		expect(hiveSwapRcLimit(Coin.hive, Coin.hbd, undefined, undefined, true)).toBe(1_400 + 600);
-		expect(hiveSwapRcLimit(Coin.hive, Coin.btc, undefined, undefined, true)).toBe(2_400 + 600);
+		expect(hiveSwapRcLimit(Coin.hive, Coin.btc, undefined, undefined, true)).toBe(3_200 + 600);
 	});
 	it('adds none to an HBD input (the node holds rc_limit back from an HBD draw)', () => {
 		expect(hiveSwapRcLimit(Coin.hbd, Coin.hive, undefined, undefined, true)).toBe(1_400);
@@ -273,7 +302,7 @@ describe('hivePaidSwapRcNeeded: measured, not capped', () => {
 			rc_used: 100
 		};
 		expect(await hivePaidSwapRcNeeded('hive:a', Coin.hive, Coin.hbd, 'HIVE')).toBe(1_400);
-		expect(await hivePaidSwapRcNeeded('hive:a', Coin.btc, Coin.eth)).toBe(2_400);
+		expect(await hivePaidSwapRcNeeded('hive:a', Coin.btc, Coin.eth)).toBe(3_200);
 	});
 
 	it('falls back when the node is unreachable or answers nothing', async () => {

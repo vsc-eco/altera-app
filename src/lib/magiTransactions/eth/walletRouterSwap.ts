@@ -14,6 +14,7 @@ import { isVscTestnet } from '../../../client';
 import { BTC_MAPPING_CONTRACT_ID, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants';
 import { toChainUnits } from '$lib/currency/chainAmount';
 import { isEvmBridgeCoin } from '../evmBridge';
+import { isNativeAsset } from '$lib/pools/assets';
 import { CoinAmount } from '$lib/currency/CoinAmount';
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 import {
@@ -40,6 +41,7 @@ import {
 	evmSwapRcLimit,
 	EVM_APPROVE_RC_LIMIT,
 	EVM_SWAP_MIN_RC,
+	EVM_CUSTOM_SWAP_MIN_RC,
 	EVM_TWO_HOP_SWAP_MIN_RC
 } from './evmSwap';
 
@@ -79,9 +81,7 @@ export function walletRouterSwapInstruction(
 	// The contract checks min_amount_out after the Altera fee comes off, so
 	// scale the quote's pre-fee minimum down by the same bps.
 	const min =
-		feeQualifies && storeMin
-			? applyAlteraFeeBig(BigInt(storeMin)).toString()
-			: (storeMin ?? '0');
+		feeQualifies && storeMin ? applyAlteraFeeBig(BigInt(storeMin)).toString() : (storeMin ?? '0');
 	const instruction: Record<string, string | number> = {
 		type: 'swap',
 		version: '1.0.0',
@@ -134,7 +134,11 @@ export function buildWalletRouterSwapOps(
 		isNativeIn ? 0 : EVM_APPROVE_RC_LIMIT,
 		swap.destinationChain === 'BTC' || ethPayout,
 		ethPayout ? EVM_PAYOUT_SWAP_MIN_RC : ctx.btcPayoutMinRc,
-		twoHop ? EVM_TWO_HOP_SWAP_MIN_RC : EVM_SWAP_MIN_RC
+		twoHop
+			? EVM_TWO_HOP_SWAP_MIN_RC
+			: !isNativeAsset(swap.fromCoin.value) || !isNativeAsset(swap.toCoin.value)
+				? EVM_CUSTOM_SWAP_MIN_RC
+				: EVM_SWAP_MIN_RC
 	);
 	if (!sizing.ok) {
 		return {
@@ -178,8 +182,7 @@ export async function prepareWalletRouterSwap(
 	swap: WalletRouterSwap,
 	fallbackRc?: number
 ): Promise<WalletRouterSwapOps> {
-	const feeQualifies =
-		swapPaysAlteraFee();
+	const feeQualifies = swapPaysAlteraFee();
 	const availableRc = (await fetchAccountRc(swap.caller)) ?? fallbackRc ?? 0;
 	if (
 		swap.destinationChain === 'ETH' &&

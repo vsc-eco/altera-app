@@ -117,6 +117,43 @@ describe('buildWalletRouterSwapOps: the swap QuickSwap has always sent', () => {
 		expect(r.ops[0].payload.contract_id).toBe('vsc1token');
 	});
 
+	// 12-17 mainnet dry runs: a custom token's one hop used up to 1,103 RC and
+	// a two-hop pair up to 2,112, over the 1,000 and 1,600 floors: an account
+	// between them was let through to run out and lose its spendable RC.
+	it('a custom-token swap is refused below what it costs, one hop or two', () => {
+		const tok = {
+			...Coin.hbd,
+			value: 'LASSECASH',
+			label: 'LASSECASH',
+			unit: 'LASSECASH'
+		} as typeof Coin.hbd;
+		const tok2 = {
+			...Coin.hbd,
+			value: 'STARPRO',
+			label: 'STARPRO',
+			unit: 'STARPRO'
+		} as typeof Coin.hbd;
+		const swap = (fromCoin: typeof Coin.hbd, toCoin: typeof Coin.hbd, availableRc: number) =>
+			buildWalletRouterSwapOps(
+				{
+					caller: EVM,
+					fromCoin,
+					toCoin,
+					amount: new CoinAmount(1000, fromCoin, true),
+					minAmountOut: '1',
+					mappedContractId: 'vsc1token'
+				},
+				{ feeQualifies: false, availableRc }
+			);
+		// The allowance op takes its 1,000 first.
+		expect(swap(tok, Coin.hbd, 1000 + 1199).ok).toBe(false);
+		expect(swap(tok, Coin.hbd, 1000 + 1200).ok).toBe(true);
+		expect(swap(tok2, tok, 1000 + 2199).ok).toBe(false);
+		expect(swap(tok2, tok, 1000 + 2200).ok).toBe(true);
+		// A native one hop keeps its 1,000.
+		expect(swap(Coin.btc, Coin.hbd, 1000 + 1000).ok).toBe(true);
+	});
+
 	it('kept on Magi: no destination_chain, the caller is paid (a Bitcoin wallet too)', () => {
 		const instr = walletRouterSwapInstruction(
 			{

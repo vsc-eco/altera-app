@@ -51,10 +51,16 @@ export const EVM_SWAP_MAX_RC = 10_000;
  *  (11-21) used less: BTC->HBD 896, ETH->HBD 856, HBD->BTC 630 RC; it is the
  *  1,000 it always was, so nothing that worked is refused. */
 export const EVM_SWAP_MIN_RC = 1000;
-/** The same for a two-hop swap (through HBD): the most one used, BTC->ETH
- *  1,550 RC (ETH->BTC 1,465, USDC->BTC 1,440), rounded up. Below it a
- *  two-hop swap ran out and was charged all the spendable RC. */
-export const EVM_TWO_HOP_SWAP_MIN_RC = 1600;
+/** The same for one hop through a custom token's pool: up to 1,103 RC on
+ *  12-17 (LASSECASH->HBD), so 1,000 let it through to run out. */
+export const EVM_CUSTOM_SWAP_MIN_RC = 1200;
+/** The same for a two-hop swap (through HBD): the most one used, rounded up.
+ *  Below it a two-hop swap ran out and was charged all the spendable RC.
+ *  11-21: BTC->ETH 1,550 (1,600). 12-17, all 56 pairs on mainnet: BTC->ETH
+ *  1,838, and a custom token in or out of a mapped asset or another custom
+ *  token up to 2,112 (STARPRO->LASSECASH), so 1,600 let those through to
+ *  run out. */
+export const EVM_TWO_HOP_SWAP_MIN_RC = 2200;
 
 /**
  * The swap's rc_limit for an EVM account. It has no free RC, so the node reserves the

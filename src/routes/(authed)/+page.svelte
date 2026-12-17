@@ -100,6 +100,33 @@
 		max-width: 470px;
 	}
 
+	/* The Review button, as the owner's swap redesign (17.12) draws it: the
+	   card's full width, tall, the accent gradient with a top highlight;
+	   greyed while the card is incomplete. It stays the machine's own button
+	   (NavButtons), so Review and its checks are untouched. */
+	.swap-screen :global(#send-footer.bar-fixed) {
+		padding: 12px 0 0;
+	}
+	.swap-screen :global(#send-footer .button-wrapper) {
+		width: 100%;
+		max-width: 100%;
+	}
+	.swap-screen :global(#send-footer .button-wrapper button) {
+		height: 60px;
+		width: 100%;
+		border-radius: 24px;
+		font-size: 19px;
+		font-weight: 700;
+		box-shadow:
+			0 1px 0 rgba(255, 255, 255, 0.35) inset,
+			0 8px 24px -8px rgba(111, 106, 248, 0.5);
+	}
+	.swap-screen :global(#send-footer .button-wrapper button:disabled) {
+		box-shadow: none;
+		background: var(--alt-dis-bg, rgba(255, 255, 255, 0.06));
+		color: var(--alt-dis-tx, #9a9ab8);
+	}
+
 	.eyebrow {
 		display: inline-flex;
 		align-items: center;

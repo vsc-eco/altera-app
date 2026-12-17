@@ -130,6 +130,11 @@ function mount(from: Side, to: Side, amount = '') {
 }
 
 const advancedBox = () => screen.getByRole('checkbox', { name: 'Advanced' }) as HTMLInputElement;
+/** The address field: empty until typed, never the login (owner 17.12). */
+const recipientValue = () =>
+	(screen.getByRole('textbox', { name: 'Recipient address' }) as HTMLTextAreaElement).value;
+/** "on Bitcoin" on the Buy panel: where the output settles. */
+const buyChain = () => document.querySelectorAll('.section-chain')[1]?.textContent ?? '';
 /** Open Advanced if it is not already (so develop is judged with its panel shown too). */
 async function ensureAdvanced() {
 	await new Promise((r) => setTimeout(r, 300));
@@ -286,7 +291,7 @@ describe('FX-5: a custom token can be paid to someone else', () => {
 		// No "my own wallet" card: the field is the only way to name a receiver.
 		expect(document.querySelector('button.dest-card')).toBeNull();
 		const box = (await waitFor(() => {
-			const t = document.querySelector('.dest-address-section textarea');
+			const t = document.querySelector('.recipient-field textarea');
 			expect(t).not.toBeNull();
 			return t;
 		})) as HTMLTextAreaElement;
@@ -428,7 +433,8 @@ describe('FX-6: a flip with Advanced off never settles the payout on Magi', () =
 		);
 		await new Promise((r) => setTimeout(r, 300));
 		expect(advancedBox().checked).toBe(false);
-		expect(body()).toMatch(/To not set yet · Mainnet/);
+		expect(recipientValue()).toBe('');
+		expect(buyChain()).toBe('on Bitcoin');
 		expect(body()).not.toMatch(/\(you\)/);
 		expect(st.toUsername).toBe('');
 
@@ -437,13 +443,15 @@ describe('FX-6: a flip with Advanced off never settles the payout on Magi', () =
 		await new Promise((r) => setTimeout(r, 300));
 		expect(st.to?.network.value).toBe(Network.hiveMainnet.value);
 		expect(advancedBox().checked).toBe(false);
-		expect(body()).toMatch(/To not set yet · Mainnet/);
+		expect(recipientValue()).toBe('');
+		expect(buyChain()).toBe('on Hive');
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Swap token positions' }));
 		await waitFor(() => expect(st.to?.coin.value).toBe(Coin.btc.value));
 		await new Promise((r) => setTimeout(r, 300));
 		expect(st.to?.network.value).toBe(Network.btcMainnet.value);
-		expect(body()).toMatch(/To not set yet · Mainnet/);
+		expect(recipientValue()).toBe('');
+		expect(buyChain()).toBe('on Bitcoin');
 		expect(st.toUsername).toBe('');
 	});
 });
@@ -511,7 +519,8 @@ describe('the simple card has an address field', () => {
 		);
 
 		await fireEvent.input(box, { target: { value: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq' } });
-		await waitFor(() => expect(body()).toMatch(/To bc1qar0s/));
+		await waitFor(() => expect(st.toUsername).toBe('bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'));
+		expect(screen.getByRole('img', { name: 'Valid address' })).toBeTruthy();
 		expect(document.querySelector('.recipient-field .dest-error')).toBeNull();
 		expect(advancedBox().checked).toBe(false);
 		expect(st.to?.network.value).toBe(Network.btcMainnet.value);
@@ -529,7 +538,7 @@ describe('the simple card has an address field', () => {
 		await new Promise((r) => setTimeout(r, 300));
 		expect(box.value).toBe('');
 		expect(body()).not.toMatch(/\(you\)/);
-		expect(body()).toMatch(/To not set yet/);
+		expect(screen.queryByRole('img', { name: 'Valid address' })).toBeNull();
 		expect(st.toUsername).toBe('');
 		expect(screen.queryByRole('button', { name: 'Send to another address' })).toBeNull();
 		expect(screen.queryByRole('button', { name: 'Send to my wallet' })).toBeNull();
@@ -537,7 +546,7 @@ describe('the simple card has an address field', () => {
 
 		await fireEvent.input(box, { target: { value: 'alice' } });
 		await waitFor(() => expect(st.toUsername).toBe('alice'));
-		expect(body()).toMatch(/To alice/);
+		expect(box.value).toBe('alice');
 		expect(advancedBox().checked).toBe(false);
 	});
 
@@ -686,5 +695,98 @@ describe('a source the connected wallet cannot pay from asks for that wallet', (
 		);
 		await waitFor(() => expect(document.querySelector('.hive-connect-notice')).not.toBeNull());
 		expect(notice()).toBeNull();
+	});
+});
+
+/**
+ * Owner 17.12, the swap redesign: the slippage choice sits next to the
+ * Advanced box and works with Advanced off (develop had it only inside
+ * Advanced, and turning Advanced off threw the choice away); the wallet
+ * notice lives inside the Sell panel; the line under the panels gives the
+ * rate the panels show and opens into every fee row.
+ */
+describe('Owner 17.12 redesign: one card', () => {
+	const slippageBtn = () => screen.getByRole('button', { name: /^Max slippage/ });
+
+	it('the slippage button is there with Advanced off and opens the chips', async () => {
+		mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet }
+		);
+		await new Promise((r) => setTimeout(r, 300));
+		expect(advancedBox().checked).toBe(false);
+		expect(slippageBtn().textContent?.trim()).toBe('1%');
+		expect(slippageBtn().getAttribute('aria-expanded')).toBe('false');
+		expect(screen.queryByRole('group', { name: 'Slippage tolerance' })).toBeNull();
+		await fireEvent.click(slippageBtn());
+		expect(slippageBtn().getAttribute('aria-expanded')).toBe('true');
+		expect(screen.getByRole('group', { name: 'Slippage tolerance' })).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: '3%' }));
+		await waitFor(() => expect(slippageBtn().textContent?.trim()).toBe('3%'));
+	});
+
+	it('a chosen slippage survives Advanced going on and off', async () => {
+		mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet }
+		);
+		await new Promise((r) => setTimeout(r, 300));
+		await fireEvent.click(slippageBtn());
+		await fireEvent.click(screen.getByRole('button', { name: '0.5%' }));
+		await fireEvent.click(advancedBox());
+		await waitFor(() => expect(advancedBox().checked).toBe(true));
+		await fireEvent.click(advancedBox());
+		await waitFor(() => expect(advancedBox().checked).toBe(false));
+		expect(slippageBtn().textContent?.trim()).toBe('0.5%');
+	});
+
+	it('the wallet notice is inside the Sell panel', async () => {
+		mount(
+			{ coin: Coin.eth, network: Network.ethMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			'0.01'
+		);
+		await waitFor(() => expect(document.querySelector('.wallet-connect-notice')).not.toBeNull());
+		const sell = document.querySelectorAll('.swap-section')[0];
+		expect(sell.querySelector('.wallet-connect-notice')).not.toBeNull();
+		expect(
+			document.querySelectorAll('.swap-section')[1].querySelector('.wallet-connect-notice')
+		).toBeNull();
+	});
+
+	it('the rate line is the Buy amount over the Sell amount, and opens every fee row', async () => {
+		const { st } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet }
+		);
+		await until(() => h.calls.length > 1);
+		await new Promise((r) => setTimeout(r, 300));
+		st.fromAmount = '100';
+		await until(() => !!st.minAmountOut);
+		await new Promise((r) => setTimeout(r, 300));
+		const rate = Number((Number(st.toAmount) / 100).toPrecision(4)).toLocaleString('en-US', {
+			maximumFractionDigits: 10
+		});
+		const summary = document.querySelector('.swap-fees .summary') as HTMLButtonElement;
+		await waitFor(() =>
+			expect(summary.querySelector('.summary-rate')?.textContent).toBe(`1 HIVE ≈ ${rate} HBD`)
+		);
+		// The time is Review's own label, from the same inputs.
+		const { swapSettlementLabel } = await import('$lib/sendswap/utils/getNetwork');
+		const eta = swapSettlementLabel({
+			rail: st.rail,
+			from: st.from?.network,
+			to: st.to?.network,
+			btcInvolved: false
+		});
+		expect(eta).not.toBe('');
+		expect(summary.textContent).toContain(eta);
+		const details = document.getElementById('swap-fee-details')!;
+		expect(details.hidden).toBe(true);
+		await fireEvent.click(summary);
+		expect(details.hidden).toBe(false);
+		expect(details.textContent).toMatch(/Max slippage/);
+		expect(details.textContent).toMatch(/Min received/);
+		expect(details.textContent).toMatch(/Exchange fee[^%]*0\.25%/);
 	});
 });

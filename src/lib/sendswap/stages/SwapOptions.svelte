@@ -2,7 +2,6 @@
 	import SwapFees from './SwapFees.svelte';
 	import SwapAmountField from './SwapAmountField.svelte';
 	import { getAuth } from '$lib/auth/store';
-	import { getAccountNameFromAddress } from '$lib/getAccountName';
 	import {
 		getFee,
 		getTxSessionId,
@@ -27,7 +26,18 @@
 	} from '$lib/sendswap/utils/sendOptions';
 	import AmountInput from '$lib/currency/AmountInput.svelte';
 	import PillButton from '$lib/PillButton.svelte';
-	import { ArrowDown, ArrowUpDown, ChevronRight, Search, X } from '@lucide/svelte';
+	import {
+		ArrowDown,
+		ArrowUpDown,
+		ChevronRight,
+		Search,
+		SlidersHorizontal,
+		X
+	} from '@lucide/svelte';
+	import SlippageControl from './SlippageControl.svelte';
+	import { Hint } from '$lib/ui';
+	import { bpsToPct } from '$lib/calc';
+	import { swapSettlementLabel } from '$lib/sendswap/utils/getNetwork';
 	import { CoinAmount, formatUsd, formatUsdCost } from '$lib/currency/CoinAmount';
 	import { usdPerUnit } from '$lib/currency/convert';
 	import Dialog from '$lib/zag/Dialog.svelte';
@@ -79,7 +89,6 @@
 		type CustomToken
 	} from '$lib/tokens/customTokens';
 	import { customTokenBalances, refreshCustomTokenBalances } from '$lib/tokens/customTokenBalances';
-	import CoinNetworkIcon from '$lib/currency/CoinNetworkIcon.svelte';
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
 	import { browser } from '$app/environment';
 	import {
@@ -285,6 +294,9 @@
 	let swapResult: SwapCalcResult | null = $state(null);
 	const DEFAULT_SLIPPAGE_BPS = 100; // 1%
 	let slippageBps = $state(DEFAULT_SLIPPAGE_BPS);
+	/** The slippage chips under the card header, opened by its button. */
+	let slippageOpen = $state(false);
+	const slippageText = $derived(`${parseFloat(bpsToPct(slippageBps).toFixed(2))}%`);
 	// Mirror slippage into the shared store regardless of pair. The
 	// calculate-swap effect below only runs for HIVE↔HBD pairs, so for
 	// BTC pairs (or any other route that doesn't have live pool math
@@ -603,6 +615,56 @@
 	/** The modelled effective rate for the fee label (both hops summed). */
 	let swapFeePct = $derived.by(() => swapFeeLabelPct(swapResult?.feeBps));
 
+	/**
+	 * "1 HIVE ≈ 0.0000058 BTC": the rate the two panels show, the Buy amount
+	 * over the Sell amount, for the line under them (owner's redesign). Read
+	 * off the swap's own two amounts, the ones the panels show and the quote
+	 * uses, so it cannot disagree with them; null until both are there.
+	 */
+	const rateLine = $derived.by(() => {
+		const from = txState.from?.coin;
+		const to = txState.to?.coin;
+		const paid = txState.fromAmount;
+		if (!from || !to || !swapResult || !paid) return null;
+		const sold = new CoinAmount(paid, from).toNumber();
+		const bought = outputAmount.toNumber();
+		if (!(sold > 0) || !(bought > 0)) return null;
+		const rate = Number((bought / sold).toPrecision(4)).toLocaleString('en-US', {
+			maximumFractionDigits: 10
+		});
+		return `1 ${coinDisplayLabel(from)} ≈ ${rate} ${coinDisplayLabel(to)}`;
+	});
+
+	/** How long it takes, as Review says it (`swapSettlementLabel`). */
+	const settlementTime = $derived(
+		swapSettlementLabel({
+			rail: txState.rail,
+			from: txState.from?.network,
+			to: txState.to?.network,
+			btcInvolved:
+				txState.from?.coin.value === Coin.btc.value || txState.to?.coin.value === Coin.btc.value
+		})
+	);
+
+	/** The chain a panel is on, as a reader names it: "on Hive", "on Magi". */
+	function chainName(net: Network | undefined): string | undefined {
+		if (!net) return undefined;
+		switch (net.value) {
+			case Network.hiveMainnet.value:
+				return 'Hive';
+			case Network.btcMainnet.value:
+				return 'Bitcoin';
+			case Network.ethMainnet.value:
+				return 'Ethereum';
+			case Network.magi.value:
+				return 'Magi';
+			case Network.lightning.value:
+				return 'Lightning';
+			default:
+				return net.label;
+		}
+	}
+
 	const auth = $derived(getAuth()());
 
 	/**
@@ -720,7 +782,8 @@
 		if (browser && remember) localStorage.setItem(ADVANCED_KEY, on ? '1' : '0');
 		if (on) return;
 		// The typed recipient stays: the field is on the card in both layouts.
-		slippageBps = DEFAULT_SLIPPAGE_BPS;
+		// So does the slippage: its button is on the card header in both
+		// layouts now (owner 17.12), not an Advanced control.
 		leaveMagi();
 		// The opening default for this login, as the page load reaches it: a
 		// mainnet the login cannot be paid on needs an address, else the payout
@@ -1774,21 +1837,6 @@
 			: undefined;
 	});
 
-	/**
-	 * Who gets paid, in one line, always on screen (M2).
-	 *
-	 * Every destination control lives under Advanced, which is off on a first
-	 * visit — so the card never said who the output was going to, and the
-	 * answer was not even constant: it depends on the login and on whether an
-	 * address was typed earlier. Showing it is also what makes the stale
-	 * `toUsername` class of bug visible instead of silent.
-	 */
-	const recipientSummary = $derived.by(() => {
-		const where = destNetwork.value === Network.magi.value ? 'Magi' : chainLabel;
-		const typed = destAddress.trim();
-		return typed ? { who: getAccountNameFromAddress(typed), where } : { who: 'not set yet', where };
-	});
-
 	let dialogOpen = $state(false);
 	let toggle = $state<(open?: boolean) => void>(() => {});
 	let currentlyOpen: 'from' | 'to' = $state('from');
@@ -2387,16 +2435,26 @@
 </Dialog>
 
 <div class="swap-layout">
-	<!-- ── Swap Card ── -->
-	<div class="swap-col-left">
-		<div class="quick-swap-card">
-			<!-- Card header: the one switch that reveals every expert control on
-			     this screen. The visible "Swap" title is gone — the nav tab and
-			     the submit button both already say it, so a third one on the
-			     same screen was noise. The heading stays for screen readers,
-			     which have no tab or button in view to borrow the name from. -->
-			<div class="card-head">
-				<h2 class="card-title-a11y">Swap</h2>
+	<!-- The owner's swap redesign (17.12): one card. Header with the slippage
+	     button and Advanced; Sell and Buy with the flip arrow on their seam;
+	     who gets paid; the rate line that opens into every fee row. Advanced
+	     adds the settlement-network choice above the address, inside the same
+	     card. Review stays the machine's own button, right under the card. -->
+	<section class="quick-swap-card" aria-labelledby="swap-card-title">
+		<div class="card-head">
+			<h2 class="card-title" id="swap-card-title">Swap</h2>
+			<div class="card-tools">
+				<button
+					type="button"
+					class={['slippage-btn', { open: slippageOpen }]}
+					aria-expanded={slippageOpen}
+					aria-controls="swap-slippage"
+					aria-label="Max slippage {slippageText}"
+					onclick={() => (slippageOpen = !slippageOpen)}
+				>
+					<SlidersHorizontal size={16} />
+					<span>{slippageText}</span>
+				</button>
 				<label class="advanced-toggle">
 					<input
 						type="checkbox"
@@ -2406,14 +2464,30 @@
 					Advanced
 				</label>
 			</div>
-			<!-- You pay -->
+		</div>
+
+		{#if slippageOpen}
+			<div class="slippage-panel" id="swap-slippage">
+				<span class="slippage-label">
+					Max slippage
+					<Hint
+						size={14}
+						label="About slippage"
+						text="How far the price may move against you between signing and execution before the swap is cancelled instead. Too low and it fails; too high and you can be filled at a worse rate."
+					/>
+				</span>
+				<SlippageControl bind:slippageBps />
+			</div>
+		{/if}
+
+		<div class="amounts">
 			<SwapAmountField
-				label="You pay"
+				label="Sell"
+				variant="sell"
 				hint="The asset leaving your wallet, and how much of it. Everything below updates from this amount."
-				networkLabel={txState.from?.network.label}
-				external={!!txState.from && txState.from.network.value !== 'magi'}
+				networkLabel={chainName(txState.from?.network)}
 				balance={txState.from && maxAmount
-					? `Balance: ${maxAmount.toPrettyAmountString()} ${coinDisplayLabel(txState.from.coin)}`
+					? `${maxAmount.toPrettyAmountString()} ${coinDisplayLabel(txState.from.coin)}`
 					: undefined}
 				coinIcon={txState.from?.coin.icon}
 				coinLabel={txState.from ? coinDisplayLabel(txState.from.coin) : undefined}
@@ -2426,25 +2500,10 @@
 				amount={fromAmountInput}
 				errors={fromErrors}
 				minimum={paySideMinimumLine}
+				notice={hiveSourceNeedsConnect || sourceNeedsWallet ? sourceNotice : undefined}
 			/>
 
-			<!-- The Hive signature this source needs, asked for where the source
-			     is chosen. Review is held back until it exists; `send()` refuses
-			     the same combination as a backstop. -->
-			{#if hiveSourceNeedsConnect && txState.from}
-				<HiveSourceConnectNotice assetLabel={coinDisplayLabel(txState.from.coin)} />
-			{/if}
-
-			<!-- Paying from Ethereum or Bitcoin with a login that is not that
-			     wallet: connect it. Review is held until it is. -->
-			{#if sourceNeedsWallet && txState.from}
-				<WalletSourceConnectNotice
-					wallet={sourceNeedsWallet}
-					assetLabel={coinDisplayLabel(txState.from.coin)}
-				/>
-			{/if}
-
-			<!-- Swap Arrow -->
+			<!-- On the seam between the two panels, as in the design. -->
 			<div class="swap-toggle-wrapper">
 				<button
 					type="button"
@@ -2453,17 +2512,16 @@
 					onclick={swapPositions}
 					aria-label="Swap token positions"
 				>
-					<span class="arrow-icon arrow-single"><ArrowDown size={16} /></span>
-					<span class="arrow-icon arrow-swap"><ArrowUpDown size={16} /></span>
+					<span class="arrow-icon arrow-single"><ArrowDown size={18} /></span>
+					<span class="arrow-icon arrow-swap"><ArrowUpDown size={18} /></span>
 				</button>
 			</div>
 
-			<!-- You receive -->
 			<SwapAmountField
-				label="You receive"
+				label="Buy"
+				variant="buy"
 				hint="The estimate at the current pool price, after fees. The exact amount is set when the swap executes — 'Min received' below is the floor you are protected to."
-				networkLabel={txState.to?.network.label}
-				external={!!txState.to && txState.to.network.value !== 'magi'}
+				networkLabel={chainName(txState.to?.network)}
 				coinIcon={txState.to?.coin.icon}
 				coinLabel={txState.to ? coinDisplayLabel(txState.to.coin) : undefined}
 				onPickToken={() => openDialog('to')}
@@ -2477,199 +2535,131 @@
 				minimum={receiveSideMinimumLine}
 				arrives={payoutRows ? `Arrives on ${payoutRows.chain}: ${payoutRows.arrives}` : null}
 			/>
-
-			<!-- Who gets paid. Not gated on Advanced: the controls are expert,
-			     the answer is not. -->
-			<div class="recipient-bar">
-				<span class="recipient-label">To</span>
-				<span class="recipient-who">{recipientSummary.who}</span>
-				<span class="tag-sep">&middot;</span>
-				<span class="recipient-where sm-caption">{recipientSummary.where}</span>
-			</div>
-
-			<!-- The address, on the card. The simple layout had no field at all: a
-			     payout the login cannot receive read "To not set yet" and the only
-			     way in was Advanced, which also brings in Magi. -->
-			{#if !advanced}
-				<div class="recipient-field">
-					<textarea
-						bind:this={destAddressInput}
-						bind:value={destAddress}
-						aria-label="Recipient address"
-						placeholder="Paste {recipientHint(recipientTarget)}... *"
-						rows="2"
-						spellcheck="false"
-						autocapitalize="off"
-						aria-invalid={!!destError}
-						class:empty-required={!destAddress?.trim()}
-						class:invalid={!!destError}
-					></textarea>
-					{#if destError}
-						<p class="dest-error sm-caption">{destError}</p>
-					{:else if evmPayout && destAddress.trim() && !destValid}
-						<p class="dest-error sm-caption">
-							Not a valid Ethereum address: 0x and 40 hex characters (a mixed-case address must
-							match its checksum).
-						</p>
-					{/if}
-				</div>
-			{/if}
-
-			<!-- Route Info -->
-			{#if txState.from && txState.to}
-				<div class="route-info">
-					<span class="route-tags">
-						<span class="tag native">Native</span>
-						<span class="tag-sep">&middot;</span>
-						<span class="tag muted">No wrap</span>
-					</span>
-				</div>
-			{/if}
 		</div>
-	</div>
 
-	<!-- ── CENTER RIGHT: Deliver To ── -->
-	<div class="swap-col-right">
-		<!-- Deliver To Section. An expert control: the default swap keeps the
-		     asset on Magi in the user's own account, so it only appears under
-		     Advanced. The quote summary below it is NOT gated — it shares this
-		     column but is what every user reads before confirming. -->
+		<!-- Advanced: which chain the output settles on. It governs the address
+		     below, so it sits right above it. -->
 		{#if advanced}
-			<div class="deliver-to-card">
-				<!-- "Change" on the recipient bar opens this box by switching
-				     Advanced on. Without the reverse here, the only way back to
-				     the simple layout is the Advanced checkbox at the top of the
-				     other card — which is not where the reader is looking, and
-				     is not obviously the thing that opened this. -->
-				<div class="deliver-head">
-					<span class="deliver-label">DELIVER TO</span>
+			<div class="dest-network-row">
+				<span class="dest-network-label">Settlement network</span>
+				<div class="dest-network-toggle">
 					<button
-						type="button"
-						class="deliver-hide"
-						onclick={() => setAdvanced(false)}
-						title="Back to the simple layout: mainnet only, default slippage"
+						class:active={destNetwork.value !== Network.magi.value}
+						disabled={mainnetDestImpossible}
+						title={mainnetDestBlocked}
+						onclick={() => setDestNetworkChoice('mainnet')}>{chainLabel}</button
 					>
-						Hide
-					</button>
+					<button
+						class:active={destNetwork.value === Network.magi.value}
+						onclick={() => setDestNetworkChoice('magi')}>Magi Network</button
+					>
 				</div>
-
-				{#if txState.to}
-					<div class="dest-header">
-						<CoinNetworkIcon
-							coin={toCoin}
-							network={txState.to?.network ?? Network.magi}
-							size={28}
-						/>
-						<h3>Where should {coinDisplayLabel(toCoin)} go?</h3>
-					</div>
-				{/if}
-
-				<!-- Settlement network. Governs BOTH destinations below: whether
-				     the output is paid to the user or to a typed address is a
-				     separate question from which chain it lands on. -->
-				<div class="dest-network-row">
-					<span class="dest-network-label">Settlement network</span>
-					<div class="dest-network-toggle">
-						<button
-							class:active={destNetwork.value !== Network.magi.value}
-							disabled={mainnetDestImpossible}
-							title={mainnetDestBlocked}
-							onclick={() => setDestNetworkChoice('mainnet')}>{chainLabel}</button
-						>
-						<button
-							class:active={destNetwork.value === Network.magi.value}
-							onclick={() => setDestNetworkChoice('magi')}>Magi Network</button
-						>
-					</div>
-				</div>
-
 				{#if mainnetDestBlocked && destNetworkChoice === 'mainnet'}
 					<p class="dest-hint sm-caption">{mainnetDestBlocked}</p>
 				{/if}
-
-				<!-- Address Section -->
-				<div class="dest-address-section">
-					<textarea
-						bind:this={destAddressInput}
-						bind:value={destAddress}
-						placeholder="Paste {recipientHint(recipientTarget)}... *"
-						rows="2"
-						spellcheck="false"
-						autocapitalize="off"
-						aria-invalid={!!destError}
-						class:empty-required={!destAddress?.trim()}
-						class:invalid={!!destError}
-					></textarea>
-					{#if destError}
-						<p class="dest-error sm-caption">{destError}</p>
-					{:else if evmPayout}
-						<!-- A payout on Ethereum is not just "it arrives": the bridge's
-						     proving fee and the chain's gas come out of the amount, and
-						     below its minimum withdrawal it cannot go at all. -->
-						{@const unit = coinDisplayLabel(evmPayout.coin)}
-						{@const dec = evmPayout.coin.decimalPlaces}
-						<p class="dest-hint sm-caption">
-							{unit} is sent to this address on {ETH_NETWORK} by the bridge. {ETH_PAYOUT_NOTE} Its proving
-							fee ({shortUnits(evmPayout.proofFee, dec)}
-							{unit}) and the Ethereum gas come out of the amount.
-							{#if payoutLine?.arrives != null && payoutLine.gas != null}
-								Ethereum gas now: {shortUnits(payoutLine.gas, dec)}
-								{unit}. Arrives: about {shortUnits(payoutLine.arrives, dec)}
-								{unit}.
-							{:else if payoutGas.status === 'legacy'}
-								The bridge takes the most the Ethereum gas can cost{evmPayout.coin.value ===
-								Coin.usdc.value
-									? ' (up to half its minimum withdrawal, in USDC)'
-									: ''} and returns the unused part to your Magi account after the payout settles.
-							{:else if payoutGas.status === 'unavailable'}
-								The bridge is waiting for a fresh Ethereum block: the payout goes out as soon as it
-								can, usually within minutes.
-							{/if}
-						</p>
-						{#if payoutLine?.heavy}
-							<p class="dest-error sm-caption">
-								Ethereum gas is more than a tenth of this payout: a larger swap loses less to it.
-							</p>
-						{/if}
-						{#if destAddress.trim() && !destValid}
-							<p class="dest-error sm-caption">
-								Not a valid Ethereum address: 0x and 40 hex characters (a mixed-case address must
-								match its checksum).
-							</p>
-						{/if}
-						<!-- Under the minimum withdrawal: said on the receive field
-						     (toErrors), where it shows with Advanced off too. -->
-					{:else}
-						<p class="dest-hint sm-caption">
-							{coinDisplayLabel(toCoin)} arrives on {destNetwork.value === Network.magi.value
-								? 'Magi'
-								: chainLabel} &mdash; accepts {recipientHint(recipientTarget)}
-						</p>
-					{/if}
-				</div>
 			</div>
 		{/if}
-		<!-- Fees Section (collapsible) -->
+
+		<!-- Who gets paid. Always empty until typed (owner 17.12): never the
+		     login, whichever layout. -->
+		<div class="recipient-field">
+			<div class={['to-row', { invalid: !!destError }]}>
+				<label class="to-label" for="swap-recipient">To</label>
+				<textarea
+					id="swap-recipient"
+					bind:this={destAddressInput}
+					bind:value={destAddress}
+					aria-label="Recipient address"
+					placeholder="Paste {recipientHint(recipientTarget)}"
+					rows="1"
+					spellcheck="false"
+					autocapitalize="off"
+					aria-invalid={!!destError}
+					class:invalid={!!destError}
+				></textarea>
+				{#if destAddress.trim() && destValid}
+					<svg
+						class="to-valid"
+						width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2.5"
+						role="img"
+						aria-label="Valid address"><path d="M5 12l5 5L20 7"></path></svg
+					>
+				{/if}
+			</div>
+			{#if destError}
+				<p class="dest-error sm-caption">{destError}</p>
+			{:else if evmPayout}
+				<!-- A payout on Ethereum is not just "it arrives": the bridge's
+				     proving fee and the chain's gas come out of the amount, and
+				     below its minimum withdrawal it cannot go at all. -->
+				{#if advanced}
+					{@const unit = coinDisplayLabel(evmPayout.coin)}
+					{@const dec = evmPayout.coin.decimalPlaces}
+					<p class="dest-hint sm-caption">
+						{unit} is sent to this address on {ETH_NETWORK} by the bridge. {ETH_PAYOUT_NOTE} Its proving
+						fee ({shortUnits(evmPayout.proofFee, dec)}
+						{unit}) and the Ethereum gas come out of the amount.
+						{#if payoutLine?.arrives != null && payoutLine.gas != null}
+							Ethereum gas now: {shortUnits(payoutLine.gas, dec)}
+							{unit}. Arrives: about {shortUnits(payoutLine.arrives, dec)}
+							{unit}.
+						{:else if payoutGas.status === 'legacy'}
+							The bridge takes the most the Ethereum gas can cost{evmPayout.coin.value ===
+							Coin.usdc.value
+								? ' (up to half its minimum withdrawal, in USDC)'
+								: ''} and returns the unused part to your Magi account after the payout settles.
+						{:else if payoutGas.status === 'unavailable'}
+							The bridge is waiting for a fresh Ethereum block: the payout goes out as soon as it
+							can, usually within minutes.
+						{/if}
+					</p>
+					{#if payoutLine?.heavy}
+						<p class="dest-error sm-caption">
+							Ethereum gas is more than a tenth of this payout: a larger swap loses less to it.
+						</p>
+					{/if}
+				{/if}
+				{#if destAddress.trim() && !destValid}
+					<p class="dest-error sm-caption">
+						Not a valid Ethereum address: 0x and 40 hex characters (a mixed-case address must match
+						its checksum).
+					</p>
+				{/if}
+				<!-- Under the minimum withdrawal: said on the receive field
+				     (toErrors), where it shows with Advanced off too. -->
+			{:else if advanced}
+				<p class="dest-hint sm-caption">
+					{coinDisplayLabel(toCoin)} arrives on {destNetwork.value === Network.magi.value
+						? 'Magi'
+						: chainLabel} &mdash; accepts {recipientHint(recipientTarget)}
+				</p>
+			{/if}
+		</div>
+
+		<!-- The rate line, opening into every fee row. -->
 		{#if txState.from && txState.to}
 			{@const toDec = txState.to.coin.decimalPlaces}
 			{@const toUnit = coinDisplayLabel(txState.to.coin)}
 			<SwapFees
-				bind:slippageBps
+				{slippageBps}
 				{advanced}
+				{rateLine}
+				eta={settlementTime}
 				{priceImpactPct}
 				expectedOutput={swapResult
 					? `${formatSmallUnits(shownExpectedOutput, toDec)} ${toUnit}`
 					: undefined}
-				expectedOutputUsd={expectedOutputUsd !== null
-					? `\u2248 ${formatUsd(expectedOutputUsd)}`
-					: null}
+				expectedOutputUsd={expectedOutputUsd !== null ? `≈ ${formatUsd(expectedOutputUsd)}` : null}
 				minAmountOut={swapResult
 					? `${formatSmallUnits(shownMinAmountOut, toDec)} ${toUnit}`
 					: undefined}
-				minAmountOutUsd={minAmountOutUsd !== null ? `\u2248 ${formatUsd(minAmountOutUsd)}` : null}
-				protocolFeeUsd={totalSwapFeeUsd !== null
-					? `\u2248 ${formatUsdCost(totalSwapFeeUsd)}`
-					: null}
+				minAmountOutUsd={minAmountOutUsd !== null ? `≈ ${formatUsd(minAmountOutUsd)}` : null}
+				protocolFeeUsd={totalSwapFeeUsd !== null ? `≈ ${formatUsdCost(totalSwapFeeUsd)}` : null}
 				{swapFeePct}
 				twoHop={!!swapResult?.hop1Fee}
 				{exchangeFeePct}
@@ -2681,8 +2671,23 @@
 				valueLossPct={swapValueLossPct}
 			/>
 		{/if}
-	</div>
+	</section>
 </div>
+
+<!-- What the source needs before it can be paid, inside the Sell panel. The
+     Hive signature, or the EVM/Bitcoin wallet. Review is held back until it
+     exists; `send()` refuses the same combination as a backstop. -->
+{#snippet sourceNotice()}
+	{#if hiveSourceNeedsConnect && txState.from}
+		<HiveSourceConnectNotice assetLabel={coinDisplayLabel(txState.from.coin)} />
+	{/if}
+	{#if sourceNeedsWallet && txState.from}
+		<WalletSourceConnectNotice
+			wallet={sourceNeedsWallet}
+			assetLabel={coinDisplayLabel(txState.from.coin)}
+		/>
+	{/if}
+{/snippet}
 
 <!-- Sits here, after the card and before the machine's own NavButtons, so the
      reason reads directly above the button it explains (L4). -->
@@ -2795,81 +2800,134 @@
 {/snippet}
 
 <style lang="scss">
-	.recipient-bar {
-		box-sizing: border-box;
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: 0.375rem;
-		margin: 0.5rem 0 0;
-		padding: 0.5rem 0.75rem;
-		border-radius: 12px;
-		background: var(--alt-field-2, rgba(0, 0, 0, 0.18));
-		font-size: var(--text-sm);
-	}
-	.recipient-label {
-		color: var(--dash-text-muted);
-	}
-	.recipient-who {
-		font-weight: 600;
-		color: var(--dash-text-primary);
-		overflow-wrap: anywhere;
-	}
-	.recipient-where {
-		color: var(--dash-text-muted);
-	}
+	/* ═══ The card: the owner's swap redesign (17.12) ═══
+	   Colours are custom properties on the card so the two panels and the
+	   fee line (SwapAmountField, SwapFees) read them too, and the light and
+	   flat themes swap them in one place. Dark is the design's own palette. */
+	.quick-swap-card {
+		--swap-card-bg: linear-gradient(160deg, rgba(30, 28, 70, 0.94), rgba(16, 15, 38, 0.96));
+		--swap-card-ring: linear-gradient(
+			145deg,
+			rgba(190, 184, 255, 0.45),
+			rgba(255, 255, 255, 0.07) 32%,
+			rgba(255, 255, 255, 0.04) 62%,
+			rgba(123, 116, 255, 0.3)
+		);
+		--swap-card-shadow:
+			0 24px 48px -24px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.1) inset;
+		--swap-muted: #b4b4cc;
+		--swap-text-2: #c3c3d8;
+		--swap-placeholder: #5f5f7a;
+		--swap-sell-bg: linear-gradient(
+			135deg,
+			rgba(255, 255, 255, 0.09) 0%,
+			rgba(255, 255, 255, 0.03) 100%
+		);
+		--swap-sell-border: rgba(255, 255, 255, 0.12);
+		--swap-buy-bg: rgba(0, 0, 0, 0.28);
+		--swap-buy-border: rgba(255, 255, 255, 0.06);
+		--swap-pill-bg: rgba(255, 255, 255, 0.08);
+		--swap-pill-border: rgba(255, 255, 255, 0.14);
+		--swap-pill-hover: rgba(255, 255, 255, 0.14);
+		--swap-flip-bg: #24224f;
+		--swap-flip-hover: #2e2b66;
+		--swap-flip-ring: #191838;
+		--swap-flip-tx: #ffffff;
+		--swap-accent: #6f6af8;
 
-	.recipient-field {
+		position: relative;
+		box-sizing: border-box;
+		width: 100%;
 		display: flex;
 		flex-direction: column;
-		gap: 0.375rem;
-		margin: 0.5rem 0 0;
-		textarea {
-			width: 100%;
-			box-sizing: border-box;
-			padding: 0.625rem;
-			border: 1px solid var(--dash-input-border);
-			border-radius: 12px;
-			background-color: var(--dash-swap-field-bg);
-			color: var(--dash-text-primary);
-			font: inherit;
-			font-size: var(--text-sm);
-			resize: vertical;
-		}
-		.dest-error {
-			margin: 0;
-		}
+		gap: 8px;
+		padding: 10px;
+		border-radius: 32px;
+		border: 1px solid transparent;
+		background:
+			var(--swap-card-bg) padding-box,
+			var(--swap-card-ring) border-box;
+		box-shadow: var(--swap-card-shadow);
+		color: var(--alt-tx, #ffffff);
+	}
+	/* Flat dark: the same card without the glass. */
+	:global(.alt-flat:not(.alt-light)) .quick-swap-card {
+		/* A plain colour is not allowed in the first of two background
+		   layers, so even a flat fill is written as a gradient. */
+		--swap-card-bg: linear-gradient(#13131c, #13131c);
+		--swap-card-ring: linear-gradient(#22222f, #22222f);
+		--swap-card-shadow: none;
+		--swap-sell-bg: #1b1b27;
+		--swap-sell-border: #262636;
+		--swap-buy-bg: #0c0c14;
+		--swap-buy-border: #1b1b27;
+		--swap-flip-ring: #13131c;
+	}
+	/* Light: white card, lavender panels, the accent for the arrow. */
+	:global(.alt-light) .quick-swap-card {
+		--swap-card-bg: linear-gradient(#ffffff, #ffffff);
+		--swap-card-ring: linear-gradient(
+			145deg,
+			rgba(111, 106, 248, 0.38),
+			rgba(111, 106, 248, 0.1) 40%,
+			rgba(111, 106, 248, 0.22)
+		);
+		--swap-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 16px 40px -16px rgba(111, 106, 248, 0.25);
+		--swap-muted: #6b6b85;
+		--swap-text-2: #4b5563;
+		--swap-placeholder: #a5a5bd;
+		--swap-sell-bg: linear-gradient(135deg, rgba(111, 106, 248, 0.08), rgba(111, 106, 248, 0.03));
+		--swap-sell-border: rgba(111, 106, 248, 0.16);
+		--swap-buy-bg: #f3f2fa;
+		--swap-buy-border: rgba(111, 106, 248, 0.1);
+		--swap-pill-bg: #ffffff;
+		--swap-pill-border: rgba(111, 106, 248, 0.22);
+		--swap-pill-hover: rgba(111, 106, 248, 0.08);
+		--swap-flip-bg: #ffffff;
+		--swap-flip-hover: #f0efff;
+		--swap-flip-ring: #ffffff;
+		--swap-flip-tx: #4f48d6;
 	}
 
-	.review-blocker {
-		margin: 0 0 0.25rem;
-		text-align: center;
-		color: var(--dash-text-muted);
-	}
-
-	/* ── Card header: the Advanced switch ──────────────────────────────── */
+	/* ── Header: title, slippage, Advanced ── */
 	.card-head {
 		display: flex;
 		align-items: center;
-		/* The title is hidden, so the switch is the only thing laid out here;
-		   `space-between` would send it to the left edge. */
-		justify-content: flex-end;
+		justify-content: space-between;
 		gap: 0.5rem;
-		padding: 6px 8px 10px 14px;
+		padding: 6px 6px 4px 10px;
 	}
-	/* Kept in the accessibility tree, out of the layout. Clipped rather than
-	   `display: none`, which would drop it from the tree along with the
-	   document outline it gives the card. */
-	.card-title-a11y {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		margin: -1px;
-		padding: 0;
-		border: 0;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
+	.card-title {
+		margin: 0;
+		font-size: 16px;
+		font-weight: 700;
+		color: var(--alt-tx, #ffffff);
+	}
+	.card-tools {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+	.slippage-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 34px;
+		padding: 0 10px;
+		border: 1px solid transparent;
+		border-radius: 999px;
+		background: transparent;
+		color: var(--swap-muted);
+		font: inherit;
+		font-size: 13px;
+		font-weight: 600;
+		cursor: pointer;
+		&:hover,
+		&.open {
+			color: var(--alt-tx, #ffffff);
+			background: var(--swap-pill-bg);
+			border-color: var(--swap-pill-border);
+		}
 	}
 	.advanced-toggle {
 		display: inline-flex;
@@ -2880,87 +2938,75 @@
 		border-radius: 999px;
 		font-size: 13px;
 		font-weight: 600;
-		color: var(--dash-text-secondary);
+		color: var(--swap-muted);
 		cursor: pointer;
 		user-select: none;
 	}
 	.advanced-toggle:hover {
-		color: var(--dash-text-primary);
+		color: var(--alt-tx, #ffffff);
 	}
-	/* Size, shape and colour come from the `.alt-root input[type='checkbox']`
-	   rule in redesign.scss, so every checkbox on the new shell matches. */
+	/* Size, shape and colour of the box come from the `.alt-root
+	   input[type='checkbox']` rule in redesign.scss, so every checkbox on the
+	   new shell matches. */
+	.slippage-panel {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 8px;
+		padding: 12px 14px;
+		border-radius: 18px;
+		background: var(--swap-buy-bg);
+		border: 1px solid var(--swap-buy-border);
+	}
+	.slippage-label {
+		display: inline-flex;
+		align-items: center;
+		font-size: 14px;
+		color: var(--swap-text-2);
+	}
 
 	/* ═══ Layout ═══ */
 	.swap-layout {
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
-		max-width: 480px;
-		min-width: 320px;
 		width: 100%;
+		min-width: 0;
 		margin: 0 auto;
-		padding: 0.5rem;
 		box-sizing: border-box;
 	}
-	/* On wide screens (sidebar visible) give the card a bit more room */
-	@media screen and (min-width: 860px) {
-		.swap-layout {
-			max-width: 560px;
-		}
-	}
-	.swap-col-left {
-		display: flex;
-		flex-direction: column;
-		gap: 0;
-		min-width: 0;
-	}
-	.swap-col-right {
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
-		min-width: 0;
-		padding-bottom: 16px;
-	}
 
-	/* ── Quick Swap Card ── */
-	.quick-swap-card {
-		background: var(--dash-card-bg);
-		border: 1px solid var(--dash-card-border);
-		border-radius: 27px;
-		box-shadow: var(--dash-card-shadow);
-		padding: 1rem;
-		width: 100%;
-		box-sizing: border-box;
-		display: flex;
-		flex-direction: column;
-		gap: 0;
-	}
-
-	/* ── Swap Toggle ── */
-	.swap-toggle-wrapper {
-		display: flex;
-		justify-content: center;
-		padding: 0.125rem 0;
+	/* ── Sell / Buy, the flip arrow on their seam ── */
+	.amounts {
 		position: relative;
-		z-index: 1;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+	.swap-toggle-wrapper {
+		position: relative;
+		height: 0;
+		z-index: 2;
 	}
 	.swap-arrow-btn {
 		all: unset;
-		width: 2.25rem;
-		height: 2.25rem;
-		border-radius: 50%;
-		border: 1px solid rgba(111, 106, 248, 0.4);
-		background: var(--dash-card-bg);
-		color: #6f6af8;
+		box-sizing: border-box;
+		position: absolute;
+		left: 50%;
+		top: -2px;
+		transform: translate(-50%, -50%);
+		width: 48px;
+		height: 48px;
+		border-radius: 14px;
+		border: 4px solid var(--swap-flip-ring);
+		background: var(--swap-flip-bg);
+		box-shadow: 0 0 0 1px rgba(169, 163, 255, 0.3);
+		color: var(--swap-flip-tx);
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		cursor: pointer;
-		transition:
-			background-color 0.25s,
-			border-color 0.25s,
-			color 0.25s;
-		position: relative;
+		transition: background-color 0.2s ease;
 
 		.arrow-icon {
 			position: absolute;
@@ -2977,9 +3023,7 @@
 		}
 
 		&:hover:not(:disabled) {
-			background: #6f6af8;
-			border-color: #6f6af8;
-			color: #fff;
+			background: var(--swap-flip-hover);
 			.arrow-single {
 				opacity: 0;
 			}
@@ -2988,49 +3032,79 @@
 			}
 		}
 		&:active:not(:disabled) {
-			transform: scale(0.9);
+			transform: translate(-50%, -50%) scale(0.92);
 		}
 		&.disabled,
 		&:disabled {
 			cursor: not-allowed;
-			color: var(--dash-text-muted);
-			border-color: var(--dash-card-border);
+			color: var(--swap-muted);
 		}
 	}
 
-	/* ── Same Coin Error ── */
-	/* ── Route Info ── */
-	.route-info {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 0.5rem;
-		padding: 0.375rem 0 0.125rem;
-		font-size: 0.75rem;
+	/* Why Review is off, between the card and the button it explains. */
+	.review-blocker {
+		margin: 12px 0 0;
+		text-align: center;
+		color: var(--alt-tx-2, var(--dash-text-muted));
 	}
-	.route-tags {
+
+	/* ── To: who gets paid ── */
+	.recipient-field {
 		display: flex;
-		align-items: center;
-		gap: 0.375rem;
-	}
-	.tag.native {
-		color: var(--dash-accent-green);
-		font-weight: 500;
-		&::before {
-			content: '';
-			display: inline-block;
-			width: 6px;
-			height: 6px;
-			border-radius: 50%;
-			background-color: var(--dash-accent-green);
-			margin-right: 0.25rem;
+		flex-direction: column;
+		gap: 6px;
+		.dest-error,
+		.dest-hint {
+			margin: 0 12px;
 		}
 	}
-	.tag-sep {
-		color: var(--dash-text-muted);
+	.to-row {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		min-height: 56px;
+		padding: 0 18px 0 20px;
+		border-radius: 22px;
+		background: var(--swap-buy-bg);
+		border: 1px solid var(--swap-buy-border);
+		transition: border-color 0.15s ease;
+		&:focus-within {
+			border-color: rgba(111, 106, 248, 0.55);
+		}
+		&.invalid {
+			border-color: var(--alt-red, #ff6b6b);
+		}
 	}
-	.tag.muted {
-		color: var(--dash-text-muted);
+	.to-label {
+		flex-shrink: 0;
+		font-size: 14px;
+		color: var(--swap-muted);
+	}
+	.to-row textarea {
+		flex: 1;
+		min-width: 0;
+		box-sizing: border-box;
+		padding: 17px 0;
+		border: 0;
+		background: transparent;
+		color: var(--alt-tx, #ffffff);
+		font-family: 'DM Mono', 'Noto Sans Mono Variable', ui-monospace, monospace;
+		font-size: 14px;
+		line-height: 1.4;
+		resize: none;
+		field-sizing: content;
+		overflow-wrap: anywhere;
+		&::placeholder {
+			color: var(--swap-placeholder);
+			font-family: 'Nunito Sans', system-ui, sans-serif;
+		}
+		&:focus {
+			outline: none;
+		}
+	}
+	.to-valid {
+		flex-shrink: 0;
+		color: var(--alt-green, #4ade80);
 	}
 
 	.section-error-inline {
@@ -3040,113 +3114,48 @@
 		font-weight: 500;
 		margin-left: auto;
 	}
-	/* ═══ Right Column: Deliver To ═══ */
-	.deliver-to-card {
-		background: var(--dash-card-bg);
-		border: 1px solid var(--dash-card-border);
-		border-radius: 27px;
-		box-shadow: var(--dash-card-shadow);
-		padding: 1rem;
-		display: flex;
-		flex-direction: column;
-		gap: 1rem;
-	}
-	.deliver-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.5rem;
-	}
-	.deliver-label {
-		color: var(--dash-text-muted);
-		font-size: 0.7rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-	}
-	/* Deliberately the same affordance as the "Change" link that opens this,
-	   so the pair reads as one toggle rather than two unrelated controls. */
-	.deliver-hide {
-		border: none;
-		background: transparent;
-		padding: 0 0.25rem;
-		font: inherit;
-		font-size: var(--text-sm);
-		color: var(--dash-accent-purple);
-		cursor: pointer;
-		text-decoration: underline;
-	}
-	.dest-header {
-		display: flex;
-		align-items: center;
-		gap: 0.625rem;
-		flex-wrap: wrap;
-		h3 {
-			margin: 0;
-			font-size: var(--text-xl);
-			font-weight: 600;
-			color: var(--dash-text-primary);
-		}
-	}
-
-	/* ── Address Section ── */
-	.dest-address-section {
-		display: flex;
-		flex-direction: column;
-		gap: 0.625rem;
-		textarea {
-			width: 100%;
-			box-sizing: border-box;
-			padding: 0.625rem;
-			border: 1px solid var(--dash-input-border);
-			border-radius: 12px;
-			background-color: var(--dash-swap-field-bg);
-			color: var(--dash-text-primary);
-			font: inherit;
-			font-size: var(--text-sm);
-			resize: none;
-			transition: border-color 0.15s ease;
-			&::placeholder {
-				color: var(--dash-text-muted);
-			}
-			&.empty-required {
-				border-color: rgba(226, 89, 91, 0.5);
-			}
-		}
-	}
+	/* ── Advanced: the settlement network, inside the card ── */
 	.dest-network-row {
 		display: flex;
 		flex-direction: column;
-		gap: 0.375rem;
+		gap: 8px;
+		padding: 12px 14px;
+		border-radius: 18px;
+		background: var(--swap-buy-bg);
+		border: 1px solid var(--swap-buy-border);
+		.dest-hint {
+			margin: 0;
+		}
 	}
 	.dest-network-label {
-		font-size: var(--text-sm);
-		color: var(--dash-text-muted);
+		font-size: 14px;
+		color: var(--swap-text-2);
 	}
 	.dest-network-toggle {
 		display: flex;
-		gap: 0;
-		border: 1px solid var(--dash-input-border);
-		border-radius: 12px;
-		overflow: hidden;
+		gap: 6px;
 		button {
 			flex: 1;
-			padding: 0.5rem 0.75rem;
-			border: none;
+			height: 36px;
+			padding: 0 12px;
+			border: 1px solid var(--swap-pill-border);
+			border-radius: 12px;
 			background: transparent;
-			color: var(--dash-text-muted);
+			color: var(--alt-tx, #ffffff);
 			font: inherit;
-			font-size: var(--text-sm);
+			font-size: 13px;
+			font-weight: 600;
 			cursor: pointer;
 			transition:
 				background-color 0.15s ease,
-				color 0.15s ease;
+				border-color 0.15s ease;
 			&.active {
-				background-color: var(--dash-accent-purple);
-				color: var(--dash-text-primary);
+				background: var(--swap-accent);
+				border-color: var(--swap-accent);
+				color: #ffffff;
 			}
 			&:not(.active):hover:not(:disabled) {
-				background-color: var(--dash-surface);
+				background: var(--swap-pill-hover);
 			}
 			&:disabled {
 				opacity: 0.45;
@@ -3157,12 +3166,9 @@
 	.dest-error {
 		color: var(--alt-red, #ff6b6b);
 	}
-	textarea.invalid {
-		border-color: var(--alt-red, #ff6b6b);
-	}
 	.dest-hint {
 		margin: 0;
-		color: var(--dash-text-muted);
+		color: var(--swap-muted, var(--dash-text-muted));
 	}
 
 	/* ── Dialog: Token Grid ── */
@@ -3401,17 +3407,11 @@
 
 	@media screen and (max-width: 36rem) {
 		.quick-swap-card {
-			padding: 1rem;
+			padding: 8px;
+			border-radius: 26px;
 		}
-		.deliver-to-card {
-			padding: 1rem;
-		}
-		.dest-header h3 {
-			font-size: var(--text-lg);
-		}
-		.dest-network-toggle button {
-			padding: 0.375rem 0.5rem;
-			font-size: var(--text-xs);
+		.to-row {
+			padding: 0 14px 0 16px;
 		}
 		.waiting-overlay .waiting-card {
 			margin-top: 15%;

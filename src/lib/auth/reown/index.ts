@@ -265,6 +265,78 @@ export function openModal(namespace?: 'eip155' | 'bip122') {
 }
 
 /**
+ * `openModal`, asked again until the dialog has actually stayed open.
+ *
+ * Where the page has not built AppKit yet (a Hive login never needs it), the
+ * first call builds it and AppKit restores any stored session. When that
+ * session is one the wallet no longer allows, AppKit opens the dialog and
+ * closes it again on its own about a tenth of a second later (Chrome, 17.12:
+ * open at +0.4 s, closed at +0.52 s), and the user sees nothing. So an open
+ * that lasts under half a second is not counted, and the open is asked again,
+ * on AppKit reporting itself ready and once a second as a backstop, for up to
+ * 15 seconds. A dialog that stayed open is never reopened: closing it is the
+ * user's answer.
+ */
+export function openModalUntilShown(namespace?: 'eip155' | 'bip122') {
+	openModal(namespace);
+	const ask = () => modal!.open(namespace ? { namespace } : undefined);
+	let shown = false;
+	let openedAt: number | undefined = modal?.getState().open ? Date.now() : undefined;
+	const unsub = modal!.subscribeState((state) => {
+		if (shown) return;
+		if (state.open) {
+			openedAt ??= Date.now();
+		} else if (openedAt !== undefined) {
+			if (Date.now() - openedAt >= 500) shown = true;
+			openedAt = undefined;
+		} else if (state.initialized && !state.loading) {
+			ask();
+		}
+	});
+	const started = Date.now();
+	const timer = setInterval(() => {
+		if (openedAt !== undefined && Date.now() - openedAt >= 500) shown = true;
+		if (shown || Date.now() - started > 15_000) {
+			clearInterval(timer);
+			unsub();
+			return;
+		}
+		if (openedAt === undefined) ask();
+	}, 1000);
+}
+
+/**
+ * Run `fn` every time the wallet dialog closes after being open. Returns a
+ * canceller.
+ *
+ * For a decision that must wait until the user is done with the dialog. While
+ * it is open, AppKit can report an account that is not a connection the user
+ * made: opening it restores a stored session, "connected" for a moment and
+ * then dropped when the wallet does not confirm it. Read at close, the account
+ * is what the user actually ended up with. Every close, not just the first:
+ * AppKit also opens and closes the dialog by itself while that session fails
+ * (see `openModalUntilShown`), and the close that matters is the user's.
+ */
+export function onModalClose(fn: () => void): () => void {
+	initModal();
+	let open = !!modal?.getState().open;
+	let cancelled = false;
+	const unsub = modal!.subscribeState((state) => {
+		if (cancelled) return;
+		if (state.open) {
+			open = true;
+		} else if (open) {
+			open = false;
+			fn();
+		}
+	});
+	return () => {
+		cancelled = true;
+		unsub();
+	};
+}
+
+/**
  * Drop the wallet session because the Magi network changed under it.
  *
  * A wallet login belongs to one chain: a Bitcoin DID carries that chain's

@@ -162,3 +162,37 @@ export function needsEvmWallet(network: string, auth: AuthStateLike): boolean {
 	if (!canPayFrom(network, auth.value)) return false;
 	return !auth.value.did?.startsWith('did:pkh:eip155:');
 }
+
+/** The wallet a source chain is paid from, as the card names it. */
+export type SourceWallet = 'hive' | 'evm' | 'btc';
+
+/**
+ * Which wallet has to be the login before a swap can be paid from `network`,
+ * or `undefined` when the login already is that wallet (or the source is Magi).
+ *
+ * The owner's rule (17.12): the asset being paid must be in the wallet that is
+ * connected. HIVE/HBD on Hive are paid by a Hive login, ETH/USDC on Ethereum by
+ * an EVM wallet login, BTC on Bitcoin by a Bitcoin wallet login. Any other
+ * pairing gets one instruction, to connect that wallet, and Review stays shut
+ * until it is. It replaces the two routes that let a login pay from a chain it
+ * is not on: a browser Ethereum wallet signing beside a Hive login at Review,
+ * and a hand-paid Bitcoin deposit address for a Hive or EVM login.
+ *
+ * Only for a login we have actually resolved, as the rules above:
+ * `{ status: 'pending' }` is the first frame of every page load, and logged out
+ * the card's own Connect button is the instruction.
+ */
+export function walletNeededToPay(network: string, auth: AuthStateLike): SourceWallet | undefined {
+	if (auth?.status !== 'authenticated' || !auth.value) return undefined;
+	const did = auth.value.did ?? '';
+	if (network === Network.hiveMainnet.value) {
+		return auth.value.provider === 'aioha' ? undefined : 'hive';
+	}
+	if (network === Network.ethMainnet.value) {
+		return did.startsWith('did:pkh:eip155:') ? undefined : 'evm';
+	}
+	if (network === Network.btcMainnet.value) {
+		return did.startsWith('did:pkh:bip122:') ? undefined : 'btc';
+	}
+	return undefined;
+}

@@ -44,6 +44,12 @@ export function checkReceiverFormat(args: {
 	const addr = (args.address ?? '').trim();
 	if (!addr) return { ok: true };
 
+	// A Hive name is typed bare: "@name" used to pass as "name", two spellings
+	// of one account in a field that pays it (owner, 17.12).
+	if (addr.startsWith('@')) {
+		return { ok: false, reason: `Type the name without the @: ${addr.replace(/^@+/, '')}` };
+	}
+
 	if (args.toCoin === Coin.btc.value) {
 		const net = args.testnet ? BtcNetwork.testnet : BtcNetwork.mainnet;
 		if (validateBtcAddr(addr, net)) return { ok: true };

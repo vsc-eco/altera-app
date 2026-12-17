@@ -103,6 +103,63 @@ describe('checkReceiverFormat: everything else', () => {
 	});
 });
 
+/** Owner, 17.12: a Hive name is typed bare; "@alice" is not a second spelling. */
+describe('checkReceiverFormat: a leading @ is refused', () => {
+	it('refuses "@alice" and says to drop the @', () => {
+		const r = check({ address: '@alice' });
+		expect(r.ok).toBe(false);
+		expect(!r.ok && r.reason).toBe('Type the name without the @: alice');
+	});
+
+	it('refuses it for every payout, with the same reason', () => {
+		for (const o of [{}, { toCoin: Coin.btc.value }, { isEvmPayout: true }]) {
+			const r = check({ ...o, address: '  @@alice ' });
+			expect(r.ok).toBe(false);
+			expect(!r.ok && r.reason).toBe('Type the name without the @: alice');
+		}
+	});
+});
+
+/**
+ * The quick swap on the dashboard: the receiver is never filled in from the
+ * login, and a source is offered only to the wallet that holds it.
+ */
+describe('QuickSwap: no receiver pre-fill, sources from the connected wallet only', () => {
+	const src = readFileSync(resolve(process.cwd(), 'src/lib/cards/QuickSwap.svelte'), 'utf-8');
+
+	it('never writes the login into the receiver', () => {
+		expect(src).not.toMatch(/lastAutofilledReceiver/);
+		expect(src).not.toMatch(/txState\.toUsername\s*=\s*walletReceiver/);
+	});
+
+	it('offers BTC only to a Bitcoin wallet login, HIVE/HBD only to a Hive login', () => {
+		const body = src.slice(
+			src.indexOf('const fromAllowedValues'),
+			src.indexOf('function isFromTokenAllowed')
+		);
+		expect(body).toMatch(
+			/provider === 'aioha'\) return new Set\(\[Coin\.hive\.value, Coin\.hbd\.value\]\)/
+		);
+		expect(body).toMatch(/did\.startsWith\('did:pkh:bip122:'\)/);
+		expect(body).not.toMatch(/\.\.\.btc/);
+	});
+
+	it('does not restore a saved source the login cannot pay, and refuses one at swap time', () => {
+		const start = src.slice(
+			src.indexOf('function applyStartDetails'),
+			src.indexOf('let swapDetailsInitialized')
+		);
+		expect(start).toMatch(/storedFrom && isFromTokenAllowed\(storedFrom\.coin\.value\)/);
+		const validate = src.slice(
+			src.indexOf('function validateSwap'),
+			src.indexOf('async function requestSwap')
+		);
+		expect(validate).toMatch(
+			/if \(!isFromTokenAllowed\(fromCoinDef\.value\)\) \{\s*setError\(blockedReason\(fromCoinDef\.value\)\);\s*return false;/
+		);
+	});
+});
+
 describe('receiverPlaceholder: the field says what it wants', () => {
 	it('names Bitcoin for a BTC payout, per network', () => {
 		expect(receiverPlaceholder({ ...base, toCoin: Coin.btc.value })).toBe(

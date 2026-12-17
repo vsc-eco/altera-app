@@ -184,6 +184,29 @@ describe('Notifications bell', () => {
 		expect(screen.getByText(/−1\.000/)).toBeTruthy();
 	});
 
+	it('FX-15: a debit stored with a negative amount reads "−6.000", never "−-6.000"', async () => {
+		// A 12-16 swap: 6 HBD deposited from Hive and swapped away in
+		// the same transaction, a net debit the feed stores as -6000.
+		seed({
+			'swap-tx': {
+				kind: 'tx',
+				type: 'deposit',
+				status: 'CONFIRMED',
+				to: 'contract:vsc1Brvi4YZHLkocYNAFd7Gf1JpsPjzNnv4i45',
+				opIndex: 0,
+				amount: -6000,
+				asset: 'hbd',
+				timestamp: '2026-12-16T16:23:06Z',
+				read: false
+			}
+		});
+		render(Notifications);
+		await waitFor(() => expect(screen.getByText(/6\.000/)).toBeTruthy());
+		const row = screen.getByText(/6\.000/).textContent ?? '';
+		expect(row).toContain('−6.000');
+		expect(row).not.toMatch(/−\s*-/);
+	});
+
 	it('reads a contract counterparty as a contract, not an @account', async () => {
 		seed({
 			'lottery-tx': {

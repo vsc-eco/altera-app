@@ -44,6 +44,7 @@ export {
 	SWAP_FEE_GUARD_PARITY_BPS,
 	swapFeeExceedsGuard,
 	swapFeeGuardMessage,
+	swapFeeGuardReason,
 	swapFeeLabelPct,
 	// Quote math
 	calculateSwap,

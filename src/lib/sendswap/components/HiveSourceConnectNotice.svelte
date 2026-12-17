@@ -17,14 +17,24 @@
 <script lang="ts">
 	import HiveLogin from '$lib/auth/HiveLogin.svelte';
 
-	let { assetLabel, networkLabel }: { assetLabel: string; networkLabel: string } = $props();
+	let {
+		assetLabel,
+		networkLabel,
+		magiOffered = true
+	}: {
+		assetLabel: string;
+		networkLabel: string;
+		/** The pickers list Magi (Advanced on). Off, the way to Magi is Advanced. */
+		magiOffered?: boolean;
+	} = $props();
 </script>
 
 <div class="hive-connect-notice">
 	<p class="hive-connect-text">
 		{assetLabel} on {networkLabel} is paid from a Hive account, which signs the swap. Enter your Hive
-		username and sign with a Hive wallet to pay from it — or pick Magi above to swap the {assetLabel}
-		you hold on Magi.
+		username and sign with a Hive wallet to pay from it — or {magiOffered
+			? 'pick Magi above'
+			: 'turn on Advanced'} to swap the {assetLabel} you hold on Magi.
 	</p>
 	<div class="hive-connect-action">
 		<HiveLogin label="Connect Hive account" />

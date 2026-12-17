@@ -3,7 +3,7 @@ import { APPROVE_RC_LIMIT } from '$lib/calc';
 import { SimulateContractCallsStore } from '$houdini';
 import { queryOnce } from '$lib/queryOnce';
 import type { CustomJsonOperation } from '@hiveio/dhive';
-import { Coin } from '$lib/sendswap/utils/sendOptions';
+import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 import { CoinAmount } from '$lib/currency/CoinAmount';
 import { vscNetworkId, DEX_ROUTER_CONTRACT_ID } from '../../../../client';
 import { BTC_MAPPING_CONTRACT_ID, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants';
@@ -14,13 +14,26 @@ export const ALTERA_FEE_BENEFICIARY = 'hive:altera.app';
 export const ALTERA_FEE_BPS = 25;
 
 /**
- * Master switch for the Altera exchange fee.
- *
- * OFF for now. Turning it on is a separate, deliberate change — the policy
- * below is implemented either way so that the switch is the only thing left
- * to flip, and so the card already shows what the transaction will do.
+ * Master switch for the Altera exchange fee. ON (owner 12-16: "turn on
+ * 0.25%"). Checked by mainnet dry run of the live router the same day: the
+ * pool takes 25 bps of the final output once, two hops included, pays it to
+ * the beneficiary, and checks min_amount_out after it.
  */
-export const ALTERA_FEE_ACTIVE = false;
+export const ALTERA_FEE_ACTIVE = true;
+
+/**
+ * Sources whose swap is started by a bridge, not by a router call Altera
+ * signs: BTC paid on Bitcoin (the mapping contract builds the router
+ * instruction from its own keys, btc-mapping mapping.go:25-41) and ETH/USDC
+ * paid on Ethereum (the EVM bridge's routeDeposit, from the calldata or the
+ * deposit recipient). Neither passes `beneficiary`/`ref_bps` on, so these
+ * swaps pay no Altera fee and the card must not show one. Charging them is a
+ * bridge change (owner's call), not something Altera can add.
+ */
+const BRIDGE_STARTED_SOURCES: ReadonlySet<string> = new Set([
+	Network.btcMainnet.value,
+	Network.ethMainnet.value
+]);
 
 /**
  * Does this swap pay the Altera fee?
@@ -39,17 +52,19 @@ export const ALTERA_FEE_ACTIVE = false;
  * takes `ref_bps` from the swap's final output, and on a two-hop route the
  * router passes `beneficiary`/`ref_bps` on the second hop only.
  *
- * Deliberately takes no arguments. Five places used to hold their own copy of
- * a fee rule and they had drifted apart; there is nothing left to disagree
- * about.
+ * One argument only, the source network, and only to say whether the swap is
+ * a router call at all (`BRIDGE_STARTED_SOURCES`): the transaction builders
+ * sign router calls and pass nothing, the screens pass the pair's source. Five
+ * places used to hold their own copy of a fee rule and they had drifted apart.
  */
-export function swapPaysAlteraFee(): boolean {
-	return ALTERA_FEE_ACTIVE;
+export function swapPaysAlteraFee(fromNetwork?: string): boolean {
+	return ALTERA_FEE_ACTIVE && !(fromNetwork && BRIDGE_STARTED_SOURCES.has(fromNetwork));
 }
 
-/** The fee as a percentage, for display. 0 while the switch is off. */
-export function alteraFeePct(): number {
-	return ALTERA_FEE_ACTIVE ? ALTERA_FEE_BPS / 100 : 0;
+/** The fee as a percentage, for display: 0 while the switch is off and for a
+ *  swap a bridge starts (`BRIDGE_STARTED_SOURCES`). */
+export function alteraFeePct(fromNetwork?: string): number {
+	return swapPaysAlteraFee(fromNetwork) ? ALTERA_FEE_BPS / 100 : 0;
 }
 
 /**
@@ -65,12 +80,22 @@ export function alteraFeePct(): number {
  * re-read the global switch quietly stopped scaling for it.
  */
 export function applyAlteraFee(amountSmallestUnits: number): number {
-	return Math.floor((amountSmallestUnits * (10000 - ALTERA_FEE_BPS)) / 10000);
+	return amountSmallestUnits - Math.floor((amountSmallestUnits * ALTERA_FEE_BPS) / 10000);
 }
 
-/** The same reduction for the bigint amounts the swap quote works in. */
+/**
+ * The same reduction for the bigint amounts the swap quote works in.
+ *
+ * The contract's own arithmetic (dex main.go:385-393): the FEE is floored and
+ * taken off, `out - floor(out * bps / 10000)`. Flooring the remainder instead,
+ * `floor(out * 9975 / 10000)`, read 1 unit under what arrives whenever the fee
+ * has a fraction (mainnet dry runs 12-16: 30,382 -> 30,307 HIVE units, the old
+ * formula 30,306; 5,121,604 -> 5,108,800 USDC units, old 5,108,799), and the
+ * card's expected output disagreed with Review's by that unit. It is
+ * non-decreasing in `out`, so as a minimum it holds exactly where the swap does.
+ */
 export function applyAlteraFeeBig(amountSmallestUnits: bigint): bigint {
-	return (amountSmallestUnits * BigInt(10000 - ALTERA_FEE_BPS)) / 10000n;
+	return amountSmallestUnits - (amountSmallestUnits * BigInt(ALTERA_FEE_BPS)) / 10000n;
 }
 
 /**

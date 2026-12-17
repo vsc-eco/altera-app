@@ -44,6 +44,7 @@
 	import { EVM_BRIDGE_ENABLED } from '$lib/constants';
 	import type NavButtons from '$lib/sendswap/components/NavButtons.svelte';
 	import { CoinAmount } from '$lib/currency/CoinAmount';
+	import { BTC_DEPOSIT_TIME_SENTENCE } from '$lib/sendswap/utils/getNetwork';
 
 	// Props contract matches DepositFlow.svelte so the StepsMachine wiring is
 	// a one-line swap. onHomePage / customButtons MUST stay $bindable — the
@@ -168,10 +169,10 @@
 			value: 'btc_mainnet',
 			label: 'Bitcoin Mainnet',
 			icon: '/btc/btc.svg',
-			eta: '≈ 10 min',
+			eta: '≈ 1 hour',
 			fee: 'network fee varies',
-			blurb:
-				'Send BTC to your vault deposit address. Credited after 1 confirmation, which averages about 10 minutes.',
+			// About 6 blocks, not 1 (getNetwork.ts BTC_DEPOSIT_TIME_SENTENCE, FX-11).
+			blurb: `Send BTC to your vault deposit address. ${BTC_DEPOSIT_TIME_SENTENCE}`,
 			supports: [Coin.btc.value]
 		},
 		{

@@ -24,6 +24,8 @@
 	import { TriangleAlert } from '@lucide/svelte';
 	import { Hint, Spinner, StatRow } from '$lib/ui';
 	import { impactLevel } from '$lib/calc';
+	import { ALTERA_FEE_ACTIVE } from '$lib/magiTransactions/hive/vscOperations/swap';
+	import { valueLossLevel, valueLossMessage } from '$lib/sendswap/utils/swapValue';
 	import SlippageControl from './SlippageControl.svelte';
 
 	let {
@@ -41,7 +43,9 @@
 		hasQuote,
 		poolLoadFailed = false,
 		poolLoadingRetry = false,
-		onRetry
+		onRetry,
+		payout = null,
+		valueLossPct = null
 	}: {
 		slippageBps: number;
 		/** Advanced reveals the slippage chips. The tolerance in force is
@@ -68,7 +72,25 @@
 		poolLoadFailed?: boolean;
 		poolLoadingRetry?: boolean;
 		onRetry?: () => void;
+		/** A swap paid out on another chain, whose bridge takes fees out of the
+		 *  output: what arrives replaces the output as the strong row (FX-1).
+		 *  All strings already formatted; `arrives`/`minArrives` say "less gas"
+		 *  themselves when the gas is not priced yet. */
+		payout?: {
+			chain: string;
+			fees: string;
+			feesHint: string;
+			arrives: string;
+			arrivesUsd?: string | null;
+			minArrives: string;
+			minArrivesUsd?: string | null;
+		} | null;
+		/** How much less the swap delivers than it costs at market prices
+		 *  (swapValue.ts); null when it cannot be measured. */
+		valueLossPct?: number | null;
 	} = $props();
+
+	const valueLevel = $derived(valueLossLevel(valueLossPct));
 
 	/**
 	 * Price impact is a cost, so a small one is not good news — it is simply
@@ -149,6 +171,22 @@
 		{/if}
 	</div>
 
+	<!-- FX-12: the price impact above is measured against the pool; this is
+	     the swap against the market, which an off-price pool hides from it. -->
+	{#if hasQuote && valueLossPct != null && valueLevel !== 'none'}
+		<div class="value-warning" class:severe={valueLevel === 'confirm'} role="alert">
+			<TriangleAlert size={14} />
+			<span>
+				{valueLossMessage(valueLossPct)}
+				<Hint
+					size={13}
+					label="About this warning"
+					text="Both sides are priced from market feeds, not from the pool, and what is compared is what arrives, after any bridge fees. A pool whose price is far from the market, or fees that are large against a small amount, make a swap worth much less than it costs. A larger amount, another route or waiting for the pool to come back to the market price usually helps."
+				/>
+			</span>
+		</div>
+	{/if}
+
 	{#if hasQuote}
 		<div class="fee-details">
 			<StatRow
@@ -177,21 +215,46 @@
 					tone={exchangeFeePct === 0 ? 'good' : 'warn'}
 					value={exchangeFeePct === 0 ? 'Free' : `${exchangeFeePct}%`}
 					hint={exchangeFeePct === 0
-						? "Altera's own fee for running the swap. It is currently switched off, so every pair is free."
-						: `Altera's own fee for running the swap: ${exchangeFeePct}% of the input, on every pair.`}
+						? ALTERA_FEE_ACTIVE
+							? "Altera's own fee is not charged on a swap paid straight from Bitcoin or Ethereum: the bridge starts that swap, not Altera."
+							: "Altera's own fee for running the swap. It is currently switched off, so every pair is free."
+						: `Altera's own fee for running the swap: ${exchangeFeePct}% of what you receive, taken once by the pool. Already taken out of the expected output above.`}
 				/>
 			{/if}
 
-			<StatRow
-				label="Min received"
-				strong
-				hint="The floor your slippage tolerance buys you. If the swap cannot deliver at least this much, it is cancelled on chain and you keep your funds."
-			>
-				<span class="stack">
-					<span>{minAmountOut}</span>
-					{#if minAmountOutUsd}<span class="usd-approx">{minAmountOutUsd}</span>{/if}
-				</span>
-			</StatRow>
+			{#if payout}
+				<StatRow label="Bridge fees" value={payout.fees} hint={payout.feesHint} />
+				<StatRow
+					label="Arrives on {payout.chain}"
+					strong
+					hint="What reaches the address on {payout.chain}: the swap's output less the bridge's fees. The swap itself is what the rows above describe."
+				>
+					<span class="stack">
+						<span>{payout.arrives}</span>
+						{#if payout.arrivesUsd}<span class="usd-approx">{payout.arrivesUsd}</span>{/if}
+					</span>
+				</StatRow>
+				<StatRow
+					label="Min received"
+					hint="The swap's floor less the bridge's fees at today's {payout.chain} gas. If the swap cannot deliver its floor it is cancelled on chain and you keep your funds; the gas is set when the bridge sends, so it can move a little."
+				>
+					<span class="stack">
+						<span>{payout.minArrives}</span>
+						{#if payout.minArrivesUsd}<span class="usd-approx">{payout.minArrivesUsd}</span>{/if}
+					</span>
+				</StatRow>
+			{:else}
+				<StatRow
+					label="Min received"
+					strong
+					hint="The floor your slippage tolerance buys you. If the swap cannot deliver at least this much, it is cancelled on chain and you keep your funds."
+				>
+					<span class="stack">
+						<span>{minAmountOut}</span>
+						{#if minAmountOutUsd}<span class="usd-approx">{minAmountOutUsd}</span>{/if}
+					</span>
+				</StatRow>
+			{/if}
 		</div>
 	{:else if poolLoadFailed || poolLoadingRetry}
 		<!-- Loading and failing used to share the amber box and the warning
@@ -273,6 +336,31 @@
 		span {
 			display: inline-flex;
 			align-items: center;
+			min-width: 0;
+		}
+	}
+
+	.value-warning {
+		box-sizing: border-box;
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0.375rem 1rem;
+		border-top: 1px solid var(--dash-card-border);
+		color: #d97706;
+		font-size: var(--text-sm);
+		font-weight: 600;
+
+		&.severe {
+			color: var(--dash-accent-red, #ff6b6b);
+		}
+		:global(svg) {
+			flex-shrink: 0;
+		}
+		span {
+			display: inline-flex;
+			align-items: center;
+			gap: 0.25rem;
 			min-width: 0;
 		}
 	}

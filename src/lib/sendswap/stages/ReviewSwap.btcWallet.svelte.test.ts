@@ -48,7 +48,10 @@ vi.mock('$lib/magiTransactions/bitcoin/walletSend', () => ({
 // An ETH payout sizes its recipient's gas from chain state. Not under test here,
 // and a fixed value keeps payout_gas_limit assertable.
 const gasLimit = vi.fn();
-vi.mock('$lib/magiTransactions/eth/payoutFee', () => ({
+// Only the gas-limit lookup is stubbed: Review also uses the module's pure
+// arrival math (payoutArrival) for an Ethereum payout.
+vi.mock('$lib/magiTransactions/eth/payoutFee', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$lib/magiTransactions/eth/payoutFee')>()),
 	ethPayoutGasLimit: (...a: unknown[]) => gasLimit(...a)
 }));
 

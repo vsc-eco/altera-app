@@ -403,7 +403,7 @@
 		return `${formatted} ${amt.getDisplayUnit()}`;
 	}
 
-	let exchangeFeePct = $derived(alteraFeePct());
+	let exchangeFeePct = $derived(alteraFeePct(txState.from?.network.value));
 
 	/**
 	 * Total swap fee across all hops in USD: the protocol tier AND the slip

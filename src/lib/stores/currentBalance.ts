@@ -134,6 +134,24 @@ export const evmMinWithdrawal = writable<{ eth: number; usdc: number | null }>({
 });
 
 /**
+ * What the EVM bridge uses to price a USDC withdrawal's Ethereum gas: the
+ * registry's gas limit (the fifth field of t-<chain>-<address>; 0 = its
+ * 65,000 default) and tgr-usdc, USDC smallest units per 1 ETH. null = not read.
+ * withdrawFee.ts turns them into what the withdrawal screens show.
+ */
+export const evmUsdcGas = writable<{ gasLimit: number | null; rate: bigint | null }>({
+	gasLimit: null,
+	rate: null
+});
+
+/**
+ * The gas limit the EVM bridge sends an ETH withdrawal with when it names none
+ * (its egl key, setETHGasLimit; 0 = unset, the bridge's 21,000 default). The
+ * withdraw screen names none. null = not read.
+ */
+export const evmEthGasLimit = writable<number | null>(null);
+
+/**
  * ETH and USDC held on Magi: the EVM bridge's ledger keys, stored as decimal
  * strings (wei / USDC's 6 places), under the account's canonical DID. Zero
  * when the bridge is not enabled on this network.
@@ -147,7 +165,7 @@ async function fetchEvmBalances(did: string): Promise<{ eth: number; usdc: numbe
 		const result = await queryOnce(new GetStateByKeysStore(), {
 			variables: {
 				contractId: EVM_BRIDGE_CONTRACT_ID,
-				keys: [ethKey, usdcKey, 'pf-eth', 'pf-usdc', usdcRegistryKey]
+				keys: [ethKey, usdcKey, 'pf-eth', 'pf-usdc', usdcRegistryKey, 'tgr-usdc', 'egl']
 			},
 			policy: 'NetworkOnly'
 		});
@@ -156,7 +174,16 @@ async function fetchEvmBalances(did: string): Promise<{ eth: number; usdc: numbe
 			eth: fromChainUnits(state['pf-eth'], Coin.eth),
 			usdc: fromChainUnits(state['pf-usdc'], Coin.usdc)
 		});
-		const usdcMinWithdrawal = Number((state[usdcRegistryKey] ?? '').split('|')[2]);
+		const usdcRegistry = (state[usdcRegistryKey] ?? '').split('|');
+		const usdcMinWithdrawal = Number(usdcRegistry[2]);
+		const usdcGasLimit = Number(usdcRegistry[4]);
+		const usdcRate = state['tgr-usdc'];
+		const egl = state['egl'];
+		evmEthGasLimit.set(egl && /^\d+$/.test(egl) ? Number(egl) : 0);
+		evmUsdcGas.set({
+			gasLimit: usdcRegistry.length > 4 && Number.isFinite(usdcGasLimit) ? usdcGasLimit : null,
+			rate: usdcRate && /^\d+$/.test(usdcRate) ? BigInt(usdcRate) : null
+		});
 		evmMinDeposit.set({
 			eth: EVM_MIN_ETH_DEPOSIT_WEI,
 			// MinDeposit() = MinWithdrawal / MinDepositDivisor (10)

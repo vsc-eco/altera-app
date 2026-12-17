@@ -20,6 +20,7 @@
 		type BtcBrowserWalletId
 	} from '$lib/magiTransactions/bitcoin/btcBrowserWallet';
 	import { requestBtcSwapDepositAddress } from '$lib/magiTransactions/bitcoin/swapDeposit';
+	import { BTC_DEPOSIT_TIME_SENTENCE } from '$lib/sendswap/utils/getNetwork';
 	import {
 		belowMinimumMessage,
 		bridgeMinimum,
@@ -301,13 +302,12 @@
 					<!-- "unique to you" and "do not save this address" read as a
 					     contradiction when they sit on the same screen. Both are
 					     true, so say them as one thought. The settlement figure
-					     also has to agree with the timeline beside it, which
-					     credits after 1 confirmation. -->
+					     also has to agree with the timeline beside it: about 6
+					     Bitcoin blocks (getNetwork.ts BTC_DEPOSIT_TIME_SENTENCE). -->
 					<p>
 						Send {Coin.btc.label} to this Bitcoin address from your wallet or exchange. It is derived
 						for you alone, and it changes when the vault rotates &mdash; so take a fresh one from this
-						screen each time rather than saving it. Deposits are credited after 1 confirmation, which
-						averages about 10 minutes.
+						screen each time rather than saving it. {BTC_DEPOSIT_TIME_SENTENCE}
 					</p>
 					<!-- This path has no amount field to enforce the floor on — the
 					     coin is sent from somewhere we do not control — so the

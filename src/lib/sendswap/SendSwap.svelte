@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { getAuth } from '$lib/auth/store';
 	import { getFromOption, getToOption, Coin, Network } from '$lib/sendswap/utils/sendOptions';
 	import { scanForBalance } from '$lib/sendswap/utils/sendUtils';
 	import {
@@ -16,7 +15,6 @@
 		resolveSourceNetwork
 	} from '$lib/sendswap/utils/sendOptions';
 	import SwapOptions from './stages/SwapOptions.svelte';
-	import { getUsernameFromAuth } from '$lib/getAccountName';
 	import Complete from '$lib/sendswap/stages/Complete.svelte';
 	import TransferOptions from './stages/TransferOptions.svelte';
 	import ReviewTransfer from './stages/ReviewTransfer.svelte';
@@ -31,8 +29,6 @@
 	import TransferSidebar from './stages/TransferSidebar.svelte';
 
 	const { txType }: { txType: 'transfer' | 'swap' } = $props();
-
-	const auth = $derived(getAuth()());
 
 	// txType is a fixed string set by the parent route and never changes for the
 	// lifetime of this component; use untrack to suppress the "captures initial
@@ -148,14 +144,12 @@
 		}
 	});
 
-	$effect(() => {
-		// sets username for swap
-		if (txType !== 'swap') return;
-		if (auth.value) {
-			const username = getUsernameFromAuth(auth);
-			if (username) txState.toUsername = username;
-		}
-	});
+	// Who a swap pays is SwapOptions' to set (`toUsername`: the typed address,
+	// else the signed-in account). The page used to write the Hive username here
+	// on every change of the login state, over the card's choice: a Hive login
+	// paying ETH on Ethereum to a typed 0x address starts the wallet module for
+	// the gas estimate, the login state changed, and the swap went out to
+	// "recipient": "<hive name>" with destination_chain ETH (12-16).
 
 	// Persist the user's source/target selection while on the swap page.
 	// Uses its own localStorage key so the dashboard QuickSwap selection

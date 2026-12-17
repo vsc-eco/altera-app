@@ -29,6 +29,7 @@
 		txState.fee = undefined;
 		txState.deductFee = false;
 		txState.maxFee = undefined;
+		txState.evmWithdrawFee = undefined;
 	}
 
 	// Page is always "open": initialise once at mount (parallel to DepositPage).

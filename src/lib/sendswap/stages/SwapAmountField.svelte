@@ -29,6 +29,7 @@
 		usd,
 		priceUnavailable = false,
 		minimum,
+		arrives = null,
 		amount,
 		errors
 	}: {
@@ -57,6 +58,12 @@
 		 * broken, so the two have to be able to appear together.
 		 */
 		minimum?: string | null;
+		/**
+		 * What reaches the other chain when a bridge takes its fees out of the
+		 * amount above, already formatted (FX-1). Right under the big number, so
+		 * that number is never read as what arrives.
+		 */
+		arrives?: string | null;
 		/** The AmountInput, wired by the host. */
 		amount: Snippet;
 		/** Inline error text for this side. */
@@ -104,6 +111,10 @@
 		{#if errors}{@render errors()}{/if}
 	</div>
 
+	{#if arrives}
+		<span class="section-arrives">{arrives}</span>
+	{/if}
+
 	{#if minimum}
 		<span class="section-minimum sm-caption">{minimum}</span>
 	{/if}
@@ -130,6 +141,11 @@
 	}
 	.section-minimum {
 		color: var(--dash-text-muted);
+	}
+	.section-arrives {
+		font-size: 0.85rem;
+		font-weight: 600;
+		color: var(--dash-text-primary);
 	}
 	.section-label {
 		display: inline-flex;

@@ -2,6 +2,7 @@ import { getContext, setContext } from 'svelte';
 import type { CoinAmount } from '$lib/currency/CoinAmount';
 import type { Coin, CoinOnNetwork, Network } from './sendOptions';
 import { getIntermediaryNetwork } from './getNetwork';
+import type { EvmWithdrawFee } from '$lib/magiTransactions/eth/withdrawFee';
 
 // ─── Base (fields every flow shares) ─────────────────────────────────────────
 
@@ -56,6 +57,14 @@ export class SwapTxState extends TxStateBase {
 	/** Modelled effective fee in bps — drives the overcharge safety guard. */
 	swapFeeBps: number | undefined = $state(undefined);
 	swapCalcPending: boolean = $state(false);
+	/** An Ethereum payout's gas as the bridge prices it now (smallest units of
+	 *  the output asset), set by the card while the payout is priced;
+	 *  undefined otherwise. Review subtracts it with the proving fee, so it
+	 *  shows what arrives on Ethereum, not the swap's output. */
+	evmPayoutGas: number | undefined = $state(undefined);
+	/** How much less the swap delivers than it costs at market prices, in
+	 *  percent (swapValue.ts); undefined when it cannot be measured. */
+	valueLossPct: number | undefined = $state(undefined);
 }
 
 // ─── Transfer (QuickSend dialog, /transfer page) ──────────────────────────────
@@ -88,6 +97,10 @@ export class WithdrawTxState extends TxStateBase {
 	deductFee: boolean = $state(false);
 	/** Cap on the network fee in the source coin's smallest units. */
 	maxFee: number | undefined = $state(undefined);
+	/** An ETH or USDC withdrawal to Ethereum: what the bridge takes, sends and
+	 *  gives back (withdrawFee.ts), set by EthereumWithdraw so Review and the
+	 *  receipt show the same figures. undefined for every other withdrawal. */
+	evmWithdrawFee: EvmWithdrawFee | undefined = $state(undefined);
 }
 
 // ─── sHBD stake / unstake (dashboard staking widget) ─────────────────────────

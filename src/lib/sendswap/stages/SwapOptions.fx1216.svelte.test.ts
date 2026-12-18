@@ -1206,7 +1206,9 @@ describe('Owner 17.12 drive: a swap paid from Ethereum that the bridge would ref
 		expect(body()).not.toMatch(/can settle on/);
 	});
 
-	it('USDC on Ethereum -> HBD on Magi: a Bitcoin receiver is too long for the deposit, a 0x one fits', async () => {
+	// The short keys (18.12) fit a Bitcoin wallet's Magi account on a P2WPKH
+	// address; a taproot one is 128 bytes before the floor's digits even so.
+	it('USDC on Ethereum -> HBD on Magi: a taproot receiver is too long for the deposit, bc1q and 0x fit', async () => {
 		h.auth = evmLogin;
 		const { st, editStage } = mount(
 			{ coin: Coin.usdc, network: Network.ethMainnet },
@@ -1220,7 +1222,9 @@ describe('Owner 17.12 drive: a swap paid from Ethereum that the bridge would ref
 		await typeInto(sellInput(), '5');
 		await until(() => !!st.toAmount && st.toAmount !== '0');
 		const box = await recipient();
-		await fireEvent.input(box, { target: { value: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq' } });
+		await fireEvent.input(box, {
+			target: { value: 'bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297' }
+		});
 		await waitFor(() =>
 			expect(body()).toMatch(
 				/Too long for a USDC deposit \(\d+ of 128 bytes\)\. Send to a Hive username instead\./
@@ -1228,8 +1232,12 @@ describe('Owner 17.12 drive: a swap paid from Ethereum that the bridge would ref
 		);
 		await new Promise((r) => setTimeout(r, 400));
 		expect(editStage).not.toHaveBeenLastCalledWith(true);
-		// A 0x receiver fits an HBD payout's instruction: the refusal goes and
+		// A P2WPKH receiver fits with the short keys: the refusal goes and
 		// Review opens.
+		await fireEvent.input(box, { target: { value: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq' } });
+		await waitFor(() => expect(body()).not.toMatch(/Too long for a USDC deposit/));
+		await waitFor(() => expect(editStage).toHaveBeenLastCalledWith(true));
+		// So does a 0x receiver.
 		await fireEvent.input(box, {
 			target: { value: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045' }
 		});

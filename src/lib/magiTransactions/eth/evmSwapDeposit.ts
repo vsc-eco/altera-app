@@ -265,18 +265,24 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 	// value would be stored and compared encoded. The pieces here are a DID, a
 	// coin value, a chain name and digits — none can contain "&" or "=".
 	// The bridge reads one-letter keys as the long ones (EXPLICIT-1 / D1,
-	// `expandInstructionKey`). A Bitcoin payout on the 128-byte deposit channel
-	// needs them: a 62-character taproot address with the long keys is 128
-	// bytes before the floor's digits run long.
-	const short = channel === 'deposit_recipient' && destinationChain === 'BTC';
+	// `expandInstructionKey`, on both the ETH and the USDC path). The 128-byte
+	// deposit channel needs them when the long form does not fit: a Bitcoin
+	// payout to a 62-character taproot address is 128 bytes before the floor's
+	// digits, and a payout on Magi to an EVM account (its full DID) is 124 plus
+	// the floor's digits. Everything that fits keeps the long keys.
+	const longParts = [
+		`swap_to=${recipient}`,
+		`asset_out=${input.toCoin}`,
+		`min_amount_out=${min}`,
+		`destination_chain=${destinationChain}`
+	];
+	const short =
+		channel === 'deposit_recipient' &&
+		(destinationChain === 'BTC' ||
+			new TextEncoder().encode(longParts.join('&')).length > MAX_DEPOSIT_RECIPIENT_BYTES);
 	const parts = short
 		? [`s=${recipient}`, `a=${input.toCoin}`, `m=${min}`, `c=${destinationChain}`]
-		: [
-				`swap_to=${recipient}`,
-				`asset_out=${input.toCoin}`,
-				`min_amount_out=${min}`,
-				`destination_chain=${destinationChain}`
-			];
+		: longParts;
 	if (parts.length > MAX_DEPOSIT_INSTRUCTIONS) {
 		// Unreachable with today's fields; the cap is the contract's, so the
 		// check belongs here rather than in a comment.

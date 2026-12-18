@@ -286,10 +286,55 @@ describe('buildEvmSwapInstruction: the USDC deposit-recipient channel', () => {
 	it('fits the 128-byte recipient bound, and says so when it does not', () => {
 		const ok = buildEvmSwapInstruction(usdcToHive);
 		expect(ok.ok && new TextEncoder().encode(ok.instruction).length).toBeLessThanOrEqual(128);
-		// A 70-digit floor is inside uint256 but pushes the string over the bound.
-		const over = buildEvmSwapInstruction({ ...usdcToHive, minAmountOut: '9'.repeat(70) });
+		// A 70-digit floor is inside uint256: over the bound with the long keys,
+		// inside it with the short ones.
+		const long = buildEvmSwapInstruction({ ...usdcToHive, minAmountOut: '9'.repeat(70) });
+		expect(long.ok && long.instruction).toBe(`s=hive:alice&a=hbd&m=${'9'.repeat(70)}&c=HIVE`);
+		// A 60-digit floor for an EVM account is over it even with the short keys.
+		const over = buildEvmSwapInstruction({
+			...usdcToHive,
+			recipient: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+			toNetwork: Network.magi.value,
+			minAmountOut: '9'.repeat(60)
+		});
 		expect(over.ok).toBe(false);
 		expect(!over.ok && over.error).toMatch(/128/);
+	});
+
+	// Owner on dev 18.12: USDC into STARPRO on Magi for an EVM account was
+	// refused, "129 of 128 bytes". The full DID with the long keys is 124 bytes
+	// before the floor's digits (STARPRO's is 5). The bridge reads the short
+	// keys on the USDC path too (deposit_contract.go -> routeDeposit ->
+	// expandInstructionKey), so they are used when the long form does not fit.
+	it('a payout on Magi to an EVM account fits, with the short keys', () => {
+		const r = buildEvmSwapInstruction({
+			...usdcToHive,
+			recipient: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+			toCoin: 'starpro',
+			toNetwork: Network.magi.value,
+			minAmountOut: '27773'
+		});
+		expect(r.ok).toBe(true);
+		if (!r.ok) return;
+		const did = 'did:pkh:eip155:1:0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
+		expect(r.instruction.toLowerCase()).toBe(`s=${did}&a=starpro&m=27773&c=MAGI`.toLowerCase());
+		expect(new TextEncoder().encode(r.instruction).length).toBeLessThanOrEqual(128);
+		// ETH pays through the unbounded calldata: the long keys, as before.
+		const viaCalldata = buildEvmSwapInstruction({
+			...usdcToHive,
+			fromCoin: Coin.eth.value,
+			channel: 'calldata',
+			recipient: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+			toCoin: 'starpro',
+			toNetwork: Network.magi.value,
+			minAmountOut: '27773'
+		});
+		expect(viaCalldata.ok && pairs(viaCalldata.instruction)).toEqual({
+			swap_to: r.ok && r.instruction.split('&')[0].slice(2),
+			asset_out: 'starpro',
+			min_amount_out: '27773',
+			destination_chain: 'MAGI'
+		});
 	});
 
 	// The calldata channel is unbounded and keeps the explicit DID; the deposit

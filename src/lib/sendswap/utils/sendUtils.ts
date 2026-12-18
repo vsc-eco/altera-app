@@ -193,8 +193,11 @@ export function getRecipientNetworks(did: string): NetworkOptionParam[] {
 		return [Network.hiveMainnet, Network.magi];
 	}
 	if (did.startsWith('did:pkh:eip155:1:')) {
+		// Ethereum for ETH and USDC only: `solveToNetworks` intersects this with
+		// the asset's own networks, so HIVE, HBD and BTC to an 0x stay on Magi.
 		return [
 			Network.magi,
+			Network.ethMainnet,
 			{
 				...Network.hiveMainnet,
 				disabled: true,
@@ -599,10 +602,16 @@ export function solveToNetworks(state: TxStateBase): Network[] {
 	// exists on Magi only (`resolveSendAssets` says the same). Without this the
 	// networks fell through to the RECIPIENT's list, so the route dropdown
 	// offered "Hive Mainnet" for a token that cannot leave Magi.
+	// ETH and USDC leave Magi for Ethereum through the EVM bridge (unmapETH /
+	// unmapERC20, the Withdraw page's call, which `send()` also builds for a
+	// transfer). The swap catalog lists them on Magi only, as it lists what the
+	// swap card trades, so a transfer adds Ethereum here.
 	const coinNetworks = state.from
 		? state.from.coin.value === Coin.unk.value
 			? undefined
-			: (getFromOption(state.from.coin.value)?.networks ?? [Network.magi])
+			: isEvmBridgeCoin(state.from.coin)
+				? [Network.magi, Network.ethMainnet]
+				: (getFromOption(state.from.coin.value)?.networks ?? [Network.magi])
 		: undefined;
 	const intersection =
 		recipientNetworks && coinNetworks
@@ -1241,7 +1250,11 @@ export async function send(
 				'$lib/magiTransactions/hive/vscOperations/evm'
 			);
 			const unmapAmount = new CoinAmount(amount, toCoin.coin);
-			const call = getEvmUnmapCall(toUsername, unmapAmount, deductFee || undefined);
+			// The bridge pays a bare 0x address. A transfer can name the receiver
+			// by its DID (a contact), so it is cut down here as the EVM wallet
+			// path does (getEVMOpType).
+			const ethTo = toUsername.startsWith('did:') ? toUsername.split(':').at(-1)! : toUsername;
+			const call = getEvmUnmapCall(ethTo, unmapAmount, deductFee || undefined);
 			setStatus('Estimating network resources…');
 			const estimate = await estimateCallRc({
 				callerDid: auth.value.did,
@@ -1271,7 +1284,7 @@ export async function send(
 			sendOp = getEvmUnmapOp(
 				auth.value.username!,
 				auth.value.did,
-				toUsername,
+				ethTo,
 				unmapAmount,
 				rcLimit,
 				deductFee || undefined

@@ -123,7 +123,9 @@
 	});
 	// An ETH or USDC withdrawal to Ethereum: what arrives (less the gas the
 	// bridge holds, unless ETH's gas went on top), as Review showed it.
-	const evmWithdraw = $derived(txState.kind === 'withdraw' ? txState.evmWithdrawFee : undefined);
+	const evmWithdraw = $derived(
+		txState.kind === 'withdraw' || txState.kind === 'transfer' ? txState.evmWithdrawFee : undefined
+	);
 	/**
 	 * A swap paid out on Ethereum (ETH or USDC): the bridge takes its proving
 	 * fee and the gas out of the swap's output, so what arrives is less, as the

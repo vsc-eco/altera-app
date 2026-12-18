@@ -81,6 +81,10 @@ export class TransferTxState extends TxStateBase {
 	deductFee: boolean = $state(false);
 	/** Cap on the network fee in the source coin's smallest units. */
 	maxFee: number | undefined = $state(undefined);
+	/** ETH or USDC sent from Magi to an Ethereum address: the same figures the
+	 *  Withdraw page shows (withdrawFee.ts), for Review and the receipt.
+	 *  undefined for every other transfer. */
+	evmWithdrawFee: EvmWithdrawFee | undefined = $state(undefined);
 }
 
 // ─── Deposit (L1 → Magi) ─────────────────────────────────────────────────────

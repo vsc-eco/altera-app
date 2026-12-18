@@ -55,6 +55,7 @@
 	} from '$lib/stores/currentBalance';
 	import { maxSendableSats } from '$lib/stores/btcSpendable';
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
+	import { isNativeAsset } from '$lib/pools/assets';
 	import EvmTransferFees from '../components/EvmTransferFees.svelte';
 	import {
 		estimateBtcUnmapFee,
@@ -274,15 +275,29 @@
 			return 'Cannot send funds to yourself on the same network.';
 		}
 		const coin = txState.from?.coin;
-		const toEvm = getDidFromUsername(txState.toUsername).startsWith('did:pkh:eip155:1:');
-		if (toEvm && !isEvmBridgeCoin(coin)) {
-			return `An EVM account receives ${coin?.label ?? 'this asset'} on Magi only.`;
-		}
-		if (!toEvm && isEvmBridgeCoin(coin)) {
-			return `${coin!.label} leaves Magi only to an Ethereum (0x) address.`;
-		}
-		if (txState.from?.coin.value === Coin.shbd.value) {
+		const label = coin?.label ?? 'this asset';
+		const to = getDidFromUsername(txState.toUsername ?? '');
+		const toEvm = to.startsWith('did:pkh:eip155:1:');
+		const toBtc = to.startsWith('did:pkh:bip122:');
+		if (coin?.value === Coin.shbd.value) {
 			return 'Cannot transfer sHBD to external networks.';
+		}
+		// A custom token lives in its own Magi contract: no network outside
+		// Magi holds it, whoever receives it.
+		if (coin && !isNativeAsset(coin.value)) {
+			return `${label} exists on Magi only.`;
+		}
+		if (isEvmBridgeCoin(coin) && !toEvm) {
+			return `${label} leaves Magi only to an Ethereum (0x) address.`;
+		}
+		if (coin?.value === Coin.btc.value && !toBtc) {
+			return 'BTC leaves Magi only to a Bitcoin address.';
+		}
+		if (toEvm && !isEvmBridgeCoin(coin)) {
+			return `An EVM account receives ${label} on Magi only.`;
+		}
+		if (toBtc && coin?.value !== Coin.btc.value) {
+			return `A Bitcoin address receives ${label} on Magi only.`;
 		}
 		return 'This option is not available given your parameters.';
 	}
@@ -437,6 +452,24 @@
 
 	// DETAILS
 	let memo = $state('');
+	// The memo travels only with a ledger transfer: a native asset moved inside
+	// Magi, or HIVE/HBD sent out to Hive. A withdrawal to Bitcoin or Ethereum
+	// and a custom token send carry none (sendUtils send()), so the field is
+	// not offered there and a memo typed earlier is dropped, not shown on Review.
+	const memoCarried = $derived(
+		!!txState.from &&
+			(isNativeAsset(txState.from.coin.value) || txState.from.coin.value === Coin.shbd.value) &&
+			!isToBtcMainnet &&
+			!isToEthMainnet
+	);
+	$effect(() => {
+		if (!memoCarried) {
+			untrack(() => {
+				memo = '';
+				txState.memo = '';
+			});
+		}
+	});
 	let inputId = $state('');
 
 	const coinOpts: CoinOnNetwork[] = $derived.by(() => {
@@ -620,7 +653,7 @@
 			titleAs="h2"
 			spacing="page"
 			title="Transfer"
-			subtitle="Send funds to someone else on Magi."
+			subtitle="Send funds to someone on Magi, or out to Hive, Bitcoin or Ethereum."
 			hint="A transfer moves what you already hold to another account. It settles in the next block and cannot be reversed, so check the recipient on the review screen."
 		/>
 
@@ -772,17 +805,19 @@
 									bind:belowMin={ethBelowMin}
 								/>
 							{/if}
-							<div class="details">
-								<span class="sm-caption">Memo (optional)</span>
-								<input
-									bind:value={memo}
-									maxlength="300"
-									onchange={() => {
-										txState.memo = memo;
-									}}
-								/>
-								<span>Custom message to the recipient.</span>
-							</div>
+							{#if memoCarried}
+								<div class="details">
+									<span class="sm-caption">Memo (optional)</span>
+									<input
+										bind:value={memo}
+										maxlength="300"
+										onchange={() => {
+											txState.memo = memo;
+										}}
+									/>
+									<span>Custom message to the recipient.</span>
+								</div>
+							{/if}
 						{/if}
 					</div>
 				</div>

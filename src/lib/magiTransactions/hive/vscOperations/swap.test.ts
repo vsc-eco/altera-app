@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-// swap.ts pulls in the price API for the (inactive) Altera fee; the op shape
+// swap.ts pulls in the price API for the (inactive) OsaSwap fee; the op shape
 // under test never calls it.
 vi.mock('$lib/sendswap/v4v/api-types/cryptoprices', () => ({ getCryptoPrices: vi.fn() }));
 // The account's RC, as the node reports it (fetchAccountRc).

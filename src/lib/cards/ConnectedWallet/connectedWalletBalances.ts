@@ -56,7 +56,7 @@ export async function fetchHiveL1Balances(username: string): Promise<WalletBalan
  * ERC-20 `balanceOf`; nothing here was asking it for the result, so a wallet
  * with USDC in it showed only its ETH.
  *
- * Pinned to `chainId` (the DID's chain — Ethereum L1 mainnet for Altera) so the
+ * Pinned to `chainId` (the DID's chain — Ethereum L1 mainnet for OsaSwap) so the
  * figures always match the eip155 identity, not whatever chain the wallet is
  * currently switched to. Funds on L2s (Arbitrum, etc.) are out of scope.
  *

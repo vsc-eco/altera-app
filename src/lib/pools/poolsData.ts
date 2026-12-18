@@ -74,7 +74,7 @@ export interface PoolRow {
 	usdPrice1: number;
 	/** False when the DEX router has no registration for this pool. The pool
 	 *  contract still works when called directly — that's how an unregistered
-	 *  pool can hold funds — but everything Altera does goes through the
+	 *  pool can hold funds — but everything OsaSwap does goes through the
 	 *  router, so swaps and both liquidity directions would abort. */
 	routerRegistered: boolean;
 	/** Which registration step is missing, for the UI hint. Includes

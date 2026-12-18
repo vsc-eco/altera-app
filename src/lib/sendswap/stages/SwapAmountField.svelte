@@ -9,7 +9,7 @@
 	 * not: the two sides drifted on their network pill and on which inline
 	 * errors they showed.
 	 *
-	 * The look is the owner's swap redesign (17.12, the "Altera Simple Swap"
+	 * The look is the owner's swap redesign (17.12, the "OsaSwap Simple Swap"
 	 * design): the label and the chain on one line ("Sell · on Hive"), a big
 	 * amount beside the token, the dollar value and the balance under it. The
 	 * Sell panel is lighter, the Buy panel darker, and the flip arrow sits on
@@ -240,7 +240,7 @@
 		display: none;
 	}
 	.input-field :global(.normal-wrapper .amount-input [data-part='input']) {
-		/* The design's size; the weight and spacing Altera's amounts use
+		/* The design's size; the weight and spacing OsaSwap's amounts use
 		   everywhere else (owner 17.12). */
 		font-size: calc(var(--amount-base) * var(--amount-scale, 1));
 		font-weight: 500;

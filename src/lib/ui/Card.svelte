@@ -12,6 +12,7 @@
 	 */
 	import type { Snippet } from 'svelte';
 	import Hint from './Hint.svelte';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 
 	let {
 		title,
@@ -64,9 +65,11 @@
 	</div>
 {/snippet}
 
-<svelte:element this={as} class="alt-card ui-card">
-	{@render inner()}
-</svelte:element>
+<OsaGlow>
+	<svelte:element this={as} class="alt-card ui-card">
+		{@render inner()}
+	</svelte:element>
+</OsaGlow>
 
 <style lang="scss">
 	.ui-card {

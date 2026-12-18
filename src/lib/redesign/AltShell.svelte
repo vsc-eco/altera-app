@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import OsaWasp from '$lib/osa/OsaWasp.svelte';
 	import { getAuth } from '$lib/auth/store';
 	import { getAccountNameFromAuth } from '$lib/getAccountName';
 	import { altTheme, altThemeClass } from '$lib/theme';
@@ -370,9 +371,9 @@
 		{/if}
 
 		<header>
-			<a class="brand" href="/">
-				<img src="/altera_med.png" alt="" />
-				<span>ALTERA</span>
+			<a class="brand osa-logo" href="/">
+				<OsaWasp />
+				<span>osa<span class="osa-logo-accent">swap</span></span>
 			</a>
 
 			<nav bind:this={navEl} style:--menu-top="{menuTop}px" use:scrollEdges={(e) => (navEdges = e)}>
@@ -443,6 +444,7 @@
 					<button class="connect" type="button" onclick={openConnect}>Connect</button>
 				{/if}
 			</div>
+			<span class="osa-header-line" aria-hidden="true"></span>
 		</header>
 
 		<!-- Clicking anywhere outside a popup closes it. The element only exists
@@ -466,7 +468,7 @@
 				<span>·</span>
 				<a href="https://vsc.techcoderx.com" target="_blank" rel="noopener noreferrer">Explorer</a>
 				<span>·</span>
-				<span>© 2026 Altera</span>
+				<span>© 2026 OsaSwap</span>
 			</div>
 		</footer>
 	</div>
@@ -605,15 +607,15 @@
 		color: var(--alt-tx);
 		text-decoration: none;
 	}
-	.brand img {
-		height: 26px;
-		width: auto;
-		filter: var(--alt-logo-filter);
-	}
-	.brand span {
-		font-weight: 700;
-		font-size: 17px;
-		letter-spacing: 0.2em;
+	/* The 22px wordmark, centred on the row like the 14px tabs, sat with its
+	   baseline 3px below theirs, so the name read as lower than the tabs
+	   (owner 18.12). Lift the whole lockup, wasp and name together, onto the
+	   tabs' baseline, wherever the tabs share its row. */
+	@media (min-width: 561px) {
+		.brand {
+			position: relative;
+			top: -3px;
+		}
 	}
 
 	nav {

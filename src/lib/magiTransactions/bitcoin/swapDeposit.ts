@@ -299,7 +299,7 @@ export function meetsBtcSwapMinimum(sats: number): boolean {
 }
 
 /**
- * AFFILIATE-HBD-1: the Altera fee on a swap paid with Bitcoin. The BTC contract
+ * AFFILIATE-HBD-1: the OsaSwap fee on a swap paid with Bitcoin. The BTC contract
  * passes `beneficiary`/`ref_bps` on to the router, which takes the fee once, at
  * the HBD point, and checks `min_amount_out` after it, so the floor comes down
  * by the same bps, as `buildRouterInstruction` does for a swap on Magi. A
@@ -409,7 +409,7 @@ function finishBtcSwapInstruction(
 }
 
 /**
- * Ask the mapping bot (through Altera's same-origin proxy) for the deposit
+ * Ask the mapping bot (through OsaSwap's same-origin proxy) for the deposit
  * address bound to `instruction` (a swap, or deposit_to=<account>). It is
  * returned only when it is the BTC contract's own address for that instruction
  * (verifiedBtcDepositAddress). Throws a readable Error on any failure.

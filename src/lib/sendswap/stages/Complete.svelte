@@ -244,7 +244,7 @@
 		</div>
 		{#if alteraFeeAmount}
 			<div class="altera-fee">
-				<span class="sm-caption">Altera Fee ({(ALTERA_FEE_BPS / 100).toFixed(2)}%)</span>
+				<span class="sm-caption">OsaSwap Fee ({(ALTERA_FEE_BPS / 100).toFixed(2)}%)</span>
 				<span class="content">{prettyWithDisplayUnit(alteraFeeAmount)}</span>
 			</div>
 		{/if}

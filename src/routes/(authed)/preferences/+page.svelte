@@ -314,7 +314,7 @@
 		titleAs="h1"
 		spacing="page"
 		title="App Preferences"
-		subtitle="How Altera looks, which network it is on, and which servers it talks to."
+		subtitle="How OsaSwap looks, which network it is on, and which servers it talks to."
 	/>
 
 	<Card title="Appearance">
@@ -341,7 +341,7 @@
 
 	<form onsubmit={save}>
 		<Card title="Network">
-			<p class="card-lede">Which chain Altera reads, signs and broadcasts on.</p>
+			<p class="card-lede">Which chain OsaSwap reads, signs and broadcasts on.</p>
 			<Segmented items={networkItems} bind:value={choice} ariaLabel="Network" />
 
 			{#if leavingMainnet}
@@ -414,7 +414,7 @@
 
 		<Card title="Connections">
 			<p class="card-lede">
-				Automatic picks the fastest server Altera knows for the network above. Override one only if
+				Automatic picks the fastest server OsaSwap knows for the network above. Override one only if
 				you are running your own.
 			</p>
 			{#if networkChanging}
@@ -481,7 +481,7 @@
 					<Notice tone="error">{error}</Notice>
 				{/if}
 				<div class="save-row">
-					<span class="save-note"> Unsaved changes. Saving reloads Altera to apply them. </span>
+					<span class="save-note"> Unsaved changes. Saving reloads OsaSwap to apply them. </span>
 					<!-- `button`, not `submit`: the bar is portalled out of the
 					     form, so the browser no longer treats it as the form's
 					     own control. -->

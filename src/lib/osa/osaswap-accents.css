@@ -1,0 +1,209 @@
+/* osaswap accents: logo, header line, window glow (+ top-edge line), pointer trail.
+   Values are copied 1:1 from the approved design. Only these four pieces; nothing else. */
+
+:root {
+	--osa-yellow: #ffe58a; /* wasp stroke, line highlight */
+	--osa-yellow-line: rgba(255, 229, 138, 0.6);
+	--osa-glow: rgba(255, 222, 120, 0.048); /* owner 18.12: the handoff's .16 cut by 70% */
+	--osa-trail: rgba(255, 229, 138, 0.55);
+	--osa-wordmark-accent: #a9a3ff; /* "swap" in the wordmark */
+}
+
+/* 1. LOGO — wasp mark + wordmark, left end of the header */
+.osa-logo {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	color: #ffffff;
+	text-decoration: none;
+	font-family: 'DM Sans Variable', 'DM Sans', sans-serif;
+	font-weight: 700;
+	font-size: 22px;
+	letter-spacing: -0.01em;
+}
+.osa-logo svg {
+	width: 28px;
+	height: 28px;
+	flex-shrink: 0;
+}
+.osa-logo .osa-logo-accent {
+	color: var(--osa-wordmark-accent);
+}
+
+/* 2. HEADER LINE — 1px yellow line along the bottom edge of the top header. Always on, every page. */
+.osa-header {
+	position: relative;
+} /* the header the line sits in must be positioned */
+.osa-header-line {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 1px;
+	pointer-events: none;
+	background: linear-gradient(
+		90deg,
+		rgba(255, 229, 138, 0),
+		var(--osa-yellow-line) 50%,
+		rgba(255, 229, 138, 0)
+	);
+}
+
+/* 3. WINDOW GLOW — soft yellow light behind a window (card/panel), plus a 1px highlight on its top edge.
+   Wrap the window in .osa-glow-wrap; the glow and line are siblings placed before the window.
+   Reference size: a 480px-wide window gets 90px sideways, 60px above, 80px below.
+   The custom properties scale it; defaults are the reference values. */
+.osa-glow-wrap {
+	position: relative;
+}
+.osa-glow {
+	position: absolute;
+	pointer-events: none;
+	left: calc(-1 * var(--osa-glow-x, 90px));
+	right: calc(-1 * var(--osa-glow-x, 90px));
+	top: calc(-1 * var(--osa-glow-top, 60px));
+	bottom: calc(-1 * var(--osa-glow-bottom, 80px));
+	background: radial-gradient(
+		ellipse 50% 45% at 50% 58%,
+		var(--osa-glow),
+		rgba(255, 222, 120, 0) 70%
+	);
+}
+.osa-glow-edge {
+	position: absolute;
+	top: 0;
+	left: 18%;
+	width: 64%;
+	height: 1px;
+	z-index: 2;
+	pointer-events: none;
+	background: linear-gradient(
+		90deg,
+		rgba(255, 229, 138, 0),
+		var(--osa-yellow),
+		rgba(255, 229, 138, 0)
+	);
+}
+.osa-glow-wrap > :not(.osa-glow):not(.osa-glow-edge):not(.trail) {
+	position: relative;
+} /* window paints above the glow */
+
+/* 4. POINTER TRAIL — dotted flight path ending in the wasp, pointing at ONE window's top-left corner.
+   Placed inside the same .osa-glow-wrap as the window it points at. */
+.trail {
+	position: absolute;
+	left: -250px;
+	top: -120px;
+	width: 220px;
+	height: 190px;
+	overflow: visible;
+	pointer-events: none;
+}
+@keyframes buzz {
+	to {
+		stroke-dashoffset: -64;
+	}
+}
+.trail path.fly {
+	animation: buzz 3s linear infinite;
+}
+@media (max-width: 900px) {
+	.trail {
+		display: none;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.trail path.fly {
+		animation: none;
+	}
+}
+
+/* 5. BUTTON SHINE — light band sweeping across the primary action button ("Get started", "Review swap").
+   Only while the button is enabled. */
+.osa-shine-btn {
+	position: relative;
+	overflow: hidden;
+}
+.osa-shine-btn > .osa-shine-label {
+	position: relative;
+	z-index: 1;
+}
+@keyframes sheen {
+	0% {
+		transform: translateX(-160%);
+	}
+	55%,
+	100% {
+		transform: translateX(360%);
+	}
+}
+.osa-shine {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	width: 35%;
+	pointer-events: none;
+	background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.32), transparent);
+	animation: sheen 3.6s ease-in-out infinite;
+}
+.osa-shine-btn:disabled > .osa-shine,
+.osa-shine-btn[aria-disabled='true'] > .osa-shine {
+	display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+	.osa-shine {
+		display: none;
+	}
+}
+
+/* ---- Fitting it to this app (not design values) ---- */
+
+/* The wrapper takes the window's place in the page layout. As a one-cell
+   grid it keeps the window's width and lets it stretch to a row's height,
+   as it did before it was wrapped. */
+.osa-glow-wrap {
+	display: grid;
+	min-width: 0;
+}
+
+/* One glow per window: none on a window inside another window, none inside
+   a dialog (it does not sit on the page background). */
+.osa-glow-wrap .osa-glow-wrap > .osa-glow,
+.osa-glow-wrap .osa-glow-wrap > .osa-glow-edge,
+[role='dialog'] .osa-glow,
+[role='dialog'] .osa-glow-edge {
+	display: none;
+}
+
+/* Light theme: the design is dark only. White "osa" and the pale wasp would
+   disappear on a light page, so they take the theme's text and accent
+   colours and a darker gold there. */
+.alt-light .osa-logo {
+	color: var(--alt-tx);
+}
+.alt-light .osa-logo .osa-logo-accent {
+	color: var(--alt-acc-tx);
+}
+.alt-light .osa-logo svg g {
+	stroke: #c99a06;
+}
+.alt-light .trail path.fly {
+	stroke: rgba(201, 154, 6, 0.55);
+}
+.alt-light .trail g {
+	stroke: #c99a06;
+}
+
+/* Owner 18.12: the wasp and its line sit a little lower and further left
+   than the handoff's -250px / -120px. */
+.osa-glow-wrap > .trail {
+	left: -280px;
+	top: -80px;
+}
+
+/* Owner 18.12: the yellow top-edge line only on the top windows of a page
+   (OsaGlow marks them `data-osa-top`), not on every window. */
+.osa-glow-wrap:not([data-osa-top]) > .osa-glow-edge {
+	display: none;
+}

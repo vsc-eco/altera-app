@@ -104,7 +104,7 @@ export async function fetchDepositContractAddress(callerDid: string): Promise<st
  * The active vault generation's MagiDepositV2 (256-byte recipient,
  * AFFILIATE-HBD-1), read with a depositAddressV2 dry run: null until the bridge
  * has attested its code, and on a bridge from before it (no such action). A
- * USDC swap uses it when it is there, so the Altera fee fits every receiver.
+ * USDC swap uses it when it is there, so the OsaSwap fee fits every receiver.
  */
 export async function fetchDepositContractV2Address(callerDid: string): Promise<string | null> {
 	return readDepositContract(callerDid, 'depositAddressV2');

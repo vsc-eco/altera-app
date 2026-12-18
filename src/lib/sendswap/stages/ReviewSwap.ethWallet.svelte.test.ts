@@ -212,7 +212,7 @@ describe('ReviewSwap: a swap paid from Ethereum by a Hive login', () => {
 
 	/**
 	 * AFFILIATE-HBD-1: once the bridge names a MagiDepositV2, a USDC swap goes
-	 * through it (256 bytes), so the Altera fee fits a receiver that MagiDeposit's
+	 * through it (256 bytes), so the OsaSwap fee fits a receiver that MagiDeposit's
 	 * 128 could not carry it for.
 	 */
 	it('USDC goes through MagiDepositV2 once the bridge names one, with the fee', async () => {
@@ -246,7 +246,7 @@ describe('ReviewSwap: a swap paid from Ethereum by a Hive login', () => {
 		st.minAmountOut = '1'.repeat(40);
 		render(Harness, { txState: st, next: vi.fn(), goHome: vi.fn() });
 		await screen.findByRole('button', { name: 'Swap' });
-		expect(screen.queryByText(/Altera Fee \(0\.25%\)/)).toBeNull();
+		expect(screen.queryByText(/OsaSwap Fee \(0\.25%\)/)).toBeNull();
 		await clickSwap();
 		await waitFor(() => expect(sendMagiDeposit).toHaveBeenCalledTimes(1));
 		const [, contract, , recipient] = sendMagiDeposit.mock.calls[0];

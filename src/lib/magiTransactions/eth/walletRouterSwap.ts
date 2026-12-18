@@ -52,7 +52,7 @@ export type WalletRouterSwap = {
 	toCoin: Coin;
 	/** The input, in the input asset. */
 	amount: CoinAmount<Coin>;
-	/** The quote's smallest accepted output before any Altera fee, smallest units. */
+	/** The quote's smallest accepted output before any OsaSwap fee, smallest units. */
 	minAmountOut?: string;
 	/** 'HIVE' or 'BTC' to settle the output there; absent keeps it on Magi. */
 	destinationChain?: string;
@@ -78,7 +78,7 @@ export function walletRouterSwapInstruction(
 	feeQualifies: boolean
 ): Record<string, string | number> {
 	const storeMin = swap.minAmountOut || undefined;
-	// The contract checks min_amount_out after the Altera fee comes off, so
+	// The contract checks min_amount_out after the OsaSwap fee comes off, so
 	// scale the quote's pre-fee minimum down by the same bps.
 	const min =
 		feeQualifies && storeMin ? applyAlteraFeeBig(BigInt(storeMin)).toString() : (storeMin ?? '0');
@@ -175,7 +175,7 @@ export function buildWalletRouterSwapOps(
 }
 
 /**
- * buildWalletRouterSwapOps with the Altera fee check and the account's RC
+ * buildWalletRouterSwapOps with the OsaSwap fee check and the account's RC
  * looked up. `fallbackRc` is used when the node cannot be asked.
  */
 export async function prepareWalletRouterSwap(

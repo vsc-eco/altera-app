@@ -1,7 +1,7 @@
 /**
  * The fee rows of a swap, the same on the card and on Review (owner 17.12):
  *
- *   Protocol fee · Slip fee · Altera fee · ETH or BTC network fee · Total fee
+ *   Protocol fee · Slip fee · OsaSwap fee · ETH or BTC network fee · Total fee
  *
  * Every row is in the asset the swap pays out, as an amount, never a rate, and
  * the total is the rows added up. Each row is rounded to what is shown first
@@ -51,9 +51,9 @@ export interface SwapFeeRowsInput {
 	protocol: bigint;
 	/** Both pools' slip fee, in output units. */
 	slip: bigint;
-	/** The pool's output before the Altera fee: the fee is a share of it. */
+	/** The pool's output before the OsaSwap fee: the fee is a share of it. */
 	poolOutput: bigint;
-	/** The Altera fee's rate in bps; 0 when this swap does not pay it. */
+	/** The OsaSwap fee's rate in bps; 0 when this swap does not pay it. */
 	alteraFeeBps: number;
 	network: PayoutNetworkFee | null;
 	/** The output asset's decimals and its name as shown. */
@@ -86,7 +86,7 @@ export function poolFeesInOutput(
 	return { protocol, slip };
 }
 
-/** The Altera fee as a share of `poolOutput`, floored as `applyAlteraFeeBig`
+/** The OsaSwap fee as a share of `poolOutput`, floored as `applyAlteraFeeBig`
  *  takes it. The router takes it once at the HBD point (AFFILIATE-HBD-1): off
  *  an HBD output exactly this; off an HBD input or the HBD between two hops a
  *  little less in output terms, so the swap pays at least what is shown. */
@@ -171,17 +171,17 @@ export function swapFeeRows(p: SwapFeeRowsInput): FeeRow[] {
 	if (p.alteraFeeBps > 0) {
 		single(
 			'altera',
-			`Altera fee (${(p.alteraFeeBps / 100).toFixed(2)}%)`,
+			`OsaSwap fee (${(p.alteraFeeBps / 100).toFixed(2)}%)`,
 			altera,
-			`Altera's own fee for running the swap: ${(p.alteraFeeBps / 100).toFixed(2)}% of the swap, taken once, in HBD. Already taken out of the expected output above.`
+			`OsaSwap's own fee for running the swap: ${(p.alteraFeeBps / 100).toFixed(2)}% of the swap, taken once, in HBD. Already taken out of the expected output above.`
 		);
 	} else {
 		rows.push({
 			key: 'altera',
-			label: 'Altera fee',
+			label: 'OsaSwap fee',
 			value: 'Free',
 			usd: null,
-			hint: "Altera's own fee for running the swap. Not charged on this swap."
+			hint: "OsaSwap's own fee for running the swap. Not charged on this swap."
 		});
 	}
 

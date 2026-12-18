@@ -38,8 +38,8 @@ describe('the AppKit configuration', () => {
 	/**
 	 * AppKit syncs EVERY wagmi connection, including the side wallet a Hive
 	 * login uses to pay for a swap, and demands a network switch when that
-	 * wallet is parked on a chain Altera does not list. The wallet is not the
-	 * login; Altera switches the chain itself at send time on both routes.
+	 * wallet is parked on a chain OsaSwap does not list. The wallet is not the
+	 * login; OsaSwap switches the chain itself at send time on both routes.
 	 */
 	it('never demands a network switch of its own', () => {
 		expect(options.allowUnsupportedChain).toBe(true);
@@ -47,7 +47,7 @@ describe('the AppKit configuration', () => {
 
 	/**
 	 * Email and social mint a Reown EMBEDDED wallet, whose key the user does
-	 * not hold — unusable as an Altera login, and counted against the plan's
+	 * not hold — unusable as an OsaSwap login, and counted against the plan's
 	 * monthly actives. `connectMethodsOrder` only ORDERS what is offered, so
 	 * it is not what turns them off.
 	 */

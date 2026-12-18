@@ -465,7 +465,7 @@ describe('FX-1: the card says what arrives on Ethereum', () => {
 			(e) => e.children.length > 0 && /^Arrives on Ethereum/.test((e.textContent ?? '').trim())
 		);
 		const shown = Number(((row?.textContent ?? '').match(/about ([0-9.]+)/) ?? [])[1]);
-		// The router pays out what the pool sent it, which is after the Altera
+		// The router pays out what the pool sent it, which is after the OsaSwap
 		// fee (25 bps of the output, a Magi-paid swap is a router call).
 		const e = BigInt(st.expectedOutput!);
 		const afterFee = Number(e - (e * 25n) / 10000n);
@@ -477,10 +477,11 @@ describe('FX-1: the card says what arrives on Ethereum', () => {
 		expect(Number((line.match(/about ([0-9.]+)/) ?? [])[1])).toBeCloseTo(want, 5);
 		// Review reads the same priced gas.
 		expect(st.evmPayoutGas).toBe(484_051);
-		// Advanced's address hint says the same arrival, not a second figure
-		// (it read the minimum before the Altera fee: 5.296091 against 5.341017).
+		// Advanced's address hint says only where it goes (owner 18.12): no
+		// second figure to disagree with the rows (it once read the minimum
+		// before the OsaSwap fee: 5.296091 against 5.341017).
 		const hint = document.querySelector('.recipient-field .dest-hint')?.textContent ?? '';
-		expect(Number((hint.match(/Arrives: about ([0-9.]+)/) ?? [])[1])).toBeCloseTo(want, 5);
+		expect(hint.trim()).toBe('USDC is sent to this address on Ethereum Mainnet.');
 		expectRowsAddUp(6);
 	});
 });
@@ -588,7 +589,7 @@ describe('FX-6: a flip with Advanced off never settles the payout on Magi', () =
 });
 
 describe('FX-1: the big "You receive" number is the expected output', () => {
-	it('100 HIVE -> HBD on Hive: the big number is the quote less the Altera fee, as the row', async () => {
+	it('100 HIVE -> HBD on Hive: the big number is the quote less the OsaSwap fee, as the row', async () => {
 		const { st } = mount(
 			{ coin: Coin.hive, network: Network.hiveMainnet },
 			{ coin: Coin.hbd, network: Network.hiveMainnet }
@@ -602,9 +603,9 @@ describe('FX-1: the big "You receive" number is the expected output', () => {
 		const e = BigInt(st.expectedOutput!);
 		const afterFee = e - (e * 25n) / 10000n;
 		expect(BigInt(Math.round(Number(st.toAmount) * 1000))).toBe(afterFee);
-		// The Altera fee as an amount: the pool's floored 25 bps of its output.
+		// The OsaSwap fee as an amount: the pool's floored 25 bps of its output.
 		await waitFor(() =>
-			expect(feeRow('Altera fee (0.25%)')?.value).toBe(
+			expect(feeRow('OsaSwap fee (0.25%)')?.value).toBe(
 				`${(Number((e * 25n) / 10000n) / 1000).toFixed(3)} HBD`
 			)
 		);
@@ -613,11 +614,11 @@ describe('FX-1: the big "You receive" number is the expected output', () => {
 
 	/**
 	 * AFFILIATE-HBD-1 (owner 12-18: "every swap ... between evm and btc"): a
-	 * swap paid on Bitcoin carries the Altera fee too (the BTC contract passes
+	 * swap paid on Bitcoin carries the OsaSwap fee too (the BTC contract passes
 	 * beneficiary/ref_bps on), so it is taken off the figures and shown, as on
 	 * a swap paid from Hive.
 	 */
-	it('BTC paid on Bitcoin -> HIVE on Hive: the Altera fee, as on every swap', async () => {
+	it('BTC paid on Bitcoin -> HIVE on Hive: the OsaSwap fee, as on every swap', async () => {
 		const { st } = mount(
 			{ coin: Coin.btc, network: Network.btcMainnet },
 			{ coin: Coin.hive, network: Network.hiveMainnet }
@@ -630,7 +631,7 @@ describe('FX-1: the big "You receive" number is the expected output', () => {
 		const e = BigInt(st.expectedOutput!);
 		expect(BigInt(Math.round(Number(st.toAmount) * 1000))).toBe(e - (e * 25n) / 10000n);
 		await waitFor(() =>
-			expect(feeRow('Altera fee (0.25%)')?.value).toBe(
+			expect(feeRow('OsaSwap fee (0.25%)')?.value).toBe(
 				`${(Number((e * 25n) / 10000n) / 1000).toFixed(3)} HIVE`
 			)
 		);
@@ -1003,7 +1004,7 @@ describe('Owner 17.12 redesign: one card', () => {
 		expect(details.hidden).toBe(false);
 		expect(details.textContent).toMatch(/Max slippage/);
 		expect(details.textContent).toMatch(/Min received/);
-		expect(details.textContent).toMatch(/Altera fee \(0\.25%\)/);
+		expect(details.textContent).toMatch(/OsaSwap fee \(0\.25%\)/);
 		expect(details.textContent).toMatch(/Total fee/);
 	});
 });
@@ -1024,7 +1025,7 @@ describe('Owner 17.12: the Buy amount can be typed', () => {
 		await typeInto(buyInput(), '3');
 		await until(() => !!st.fromAmount && st.fromAmount !== '0' && !!st.expectedOutput);
 		await new Promise((r) => setTimeout(r, 300));
-		// The output Sell buys, after the Altera fee, is 3 HBD or just over.
+		// The output Sell buys, after the OsaSwap fee, is 3 HBD or just over.
 		expect(Number(st.toAmount)).toBeGreaterThanOrEqual(3);
 		expect(Number(st.toAmount)).toBeLessThan(3.01);
 		expect(buyInput().value).toBe('3');

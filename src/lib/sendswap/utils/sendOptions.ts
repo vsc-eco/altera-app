@@ -184,7 +184,7 @@ const btcMainnet: Network = {
 	value: 'btc_mainnet',
 	// Named exactly, like 'Ethereum (Sepolia)' below. Bitcoin has several test
 	// networks — testnet3, testnet4, signet, regtest — and a wallet pointed at
-	// the wrong one produces addresses Altera accepts (they share the tb1/m/n/2
+	// the wrong one produces addresses OsaSwap accepts (they share the tb1/m/n/2
 	// prefixes) but the bridge never sees. Testnet3 is the one the mapping
 	// contract watches.
 	label: isVscTestnet() ? 'Bitcoin Testnet 3' : 'BTC Mainnet',

@@ -1,6 +1,6 @@
 // Entry point for the go-vsc-node fee-rule user-flow devnet test
 // (tests/devnet/pendulum_slip_parity_userflow_devnet_test.go). Skipped in the normal suite.
-// QUOTE_REQ: JSON request, QUOTE_RES: path for the JSON answer. Runs Altera's
+// QUOTE_REQ: JSON request, QUOTE_RES: path for the JSON answer. Runs OsaSwap's
 // own calculateSwap / calculateTwoHopSwap / swapFeeExceedsGuard.
 import { it } from 'vitest';
 import { writeFileSync } from 'node:fs';

@@ -1,7 +1,7 @@
 <!--
 	What the wallet you signed in with holds on its OWN chain.
 
-	The Assets card beside this one shows Magi balances — the ledger Altera
+	The Assets card beside this one shows Magi balances — the ledger OsaSwap
 	actually trades on. For a Hive login the two are easy to confuse but both
 	are at least visible. For an EVM or Bitcoin login the old redesign showed
 	nothing at all: `currentBalance.ts` only tracks Hive L1 (aioha) and the
@@ -14,6 +14,7 @@
 -->
 <script lang="ts">
 	import { getAuth } from '$lib/auth/store';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import {
 		fetchConnectedWalletBalances,
 		connectedWalletLabel,
@@ -69,50 +70,52 @@
 	}
 </script>
 
-<section class="alt-card wallet">
-	<div class="card-head">
-		<h2>In your wallet</h2>
-		{#if label}
-			<span class="wallet-id" title={auth.value?.address}>
-				{label.chain} · {label.account}
-			</span>
-		{/if}
-	</div>
+<OsaGlow>
+	<section class="alt-card wallet">
+		<div class="card-head">
+			<h2>In your wallet</h2>
+			{#if label}
+				<span class="wallet-id" title={auth.value?.address}>
+					{label.chain} · {label.account}
+				</span>
+			{/if}
+		</div>
 
-	<!-- Said once, up front. Without it these rows read as a second,
-	     contradictory set of Magi balances. -->
-	<p class="note">
-		Held on {label?.chain ?? 'its own chain'}, not on Magi. Deposit to trade it here.
-	</p>
-
-	{#if loading}
-		<p class="msg">Loading…</p>
-	{:else if failed}
-		<p class="msg">
-			Couldn't reach the network.
-			<button type="button" class="retry" onclick={retry}>Try again</button>
+		<!-- Said once, up front. Without it these rows read as a second,
+		     contradictory set of Magi balances. -->
+		<p class="note">
+			Held on {label?.chain ?? 'its own chain'}, not on Magi. Deposit to trade it here.
 		</p>
-	{:else if !label}
-		<p class="msg">This wallet type has no on-chain balance Altera can read.</p>
-	{:else if balances.length === 0}
-		<p class="msg">Nothing in this wallet.</p>
-	{:else}
-		<ul class="rows">
-			{#each balances as b (b.symbol + '/' + (b.sub ?? ''))}
-				<li class="row">
-					<span class="icon">
-						{#if b.icon}<img src={b.icon} alt="" width="26" height="26" loading="lazy" />{/if}
-					</span>
-					<span class="info">
-						<span class="name">{b.symbol}</span>
-						<span class="sub">{walletAssetName(b.symbol, b.sub)}</span>
-					</span>
-					<span class="amount">{formatWalletAmount(b.amount, b.symbol)}</span>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-</section>
+
+		{#if loading}
+			<p class="msg">Loading…</p>
+		{:else if failed}
+			<p class="msg">
+				Couldn't reach the network.
+				<button type="button" class="retry" onclick={retry}>Try again</button>
+			</p>
+		{:else if !label}
+			<p class="msg">This wallet type has no on-chain balance OsaSwap can read.</p>
+		{:else if balances.length === 0}
+			<p class="msg">Nothing in this wallet.</p>
+		{:else}
+			<ul class="rows">
+				{#each balances as b (b.symbol + '/' + (b.sub ?? ''))}
+					<li class="row">
+						<span class="icon">
+							{#if b.icon}<img src={b.icon} alt="" width="26" height="26" loading="lazy" />{/if}
+						</span>
+						<span class="info">
+							<span class="name">{b.symbol}</span>
+							<span class="sub">{walletAssetName(b.symbol, b.sub)}</span>
+						</span>
+						<span class="amount">{formatWalletAmount(b.amount, b.symbol)}</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
+</OsaGlow>
 
 <style lang="scss">
 	.wallet {

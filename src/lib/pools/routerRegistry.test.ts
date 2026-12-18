@@ -3,7 +3,7 @@
  *
  * The distinction this encodes: a pool contract works when called DIRECTLY —
  * mainnet's HBD:LASSECASH pool was seeded that way and holds real funds — but
- * everything Altera does goes through the DEX router, which can only reach
+ * everything OsaSwap does goes through the DEX router, which can only reach
  * pools registered in its own state. So "the pool exists and has liquidity" is
  * no evidence at all that we can deposit into it.
  */

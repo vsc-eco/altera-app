@@ -127,7 +127,7 @@ export type EvmInstructionChannel = 'calldata' | 'deposit_recipient';
 export const MAX_DEPOSIT_RECIPIENT_BYTES = 128;
 
 /** MagiDepositV2's bound (account-mapping l1-deposit/MagiDepositV2.sol,
- *  `constants.MaxDepositRecipientLenV2`): room for a swap with the Altera fee
+ *  `constants.MaxDepositRecipientLenV2`): room for a swap with the OsaSwap fee
  *  for every receiver. The bridge names its address (`depositAddressV2`) only
  *  once its code is attested. */
 export const MAX_DEPOSIT_RECIPIENT_BYTES_V2 = 256;
@@ -145,7 +145,7 @@ export type EvmSwapInstructionInput = {
 	toCoin: string;
 	/** The network the output settles on, which becomes `destination_chain`. */
 	toNetwork: string;
-	/** The quote's floor in the output's smallest units, before the Altera
+	/** The quote's floor in the output's smallest units, before the OsaSwap
 	 *  fee (the builder takes the fee off, as `buildRouterInstruction` does).
 	 *  Required. */
 	minAmountOut?: string;
@@ -289,7 +289,7 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 	// digits, and a payout on Magi to an EVM account (its full DID) is 124 plus
 	// the floor's digits. Everything that fits keeps the long keys.
 	//
-	// AFFILIATE-HBD-1: the Altera fee rides along as beneficiary/ref_bps (b/r).
+	// AFFILIATE-HBD-1: the OsaSwap fee rides along as beneficiary/ref_bps (b/r).
 	// The bridge passes them on to the router, which takes the fee once at the
 	// HBD point and checks min_amount_out after it, so the floor comes down by
 	// the same bps. A bridge from before the fee reads neither key.
@@ -318,7 +318,7 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 	let paysAlteraFee = swapPaysAlteraFee();
 	let parts = assemble(paysAlteraFee);
 	// Only where the bridge has no MagiDepositV2 yet (it names one once attested,
-	// and Altera then uses it): a swap whose fee does not fit MagiDeposit's 128
+	// and OsaSwap then uses it): a swap whose fee does not fit MagiDeposit's 128
 	// bytes goes as it went before the fee, rather than not at all.
 	if (paysAlteraFee && !fits(parts) && cap <= MAX_DEPOSIT_RECIPIENT_BYTES) {
 		paysAlteraFee = false;

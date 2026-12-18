@@ -11,6 +11,7 @@
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
 	import AppKitLogin from '$lib/auth/AppKitLogin.svelte';
+	import OsaWasp from '$lib/osa/OsaWasp.svelte';
 	import HiveLogin from '$lib/auth/HiveLogin.svelte';
 	import { getAuth } from '$lib/auth/store';
 	import { ArrowRight, Bitcoin, CircleAlert, Wallet, X } from '@lucide/svelte';
@@ -102,8 +103,8 @@
 	<div class="login-overlay" onclick={closeConnect}>
 		<div class="login-modal" onclick={(e) => e.stopPropagation()}>
 			<button class="modal-close" onclick={closeConnect}><X size={20} /></button>
-			<img src="/altera_med.png" alt="" class="modal-logo" />
-			<h2 class="login-title">Connect to Altera</h2>
+			<span class="modal-logo"><OsaWasp size={32} /></span>
+			<h2 class="login-title">Connect to OsaSwap</h2>
 			<p class="login-subtitle">Choose how you want to connect</p>
 			{#if redirectTo && redirectTo.pathname != '/'}
 				<p class="continue">
@@ -221,15 +222,16 @@
 		}
 	}
 	.modal-logo {
+		display: flex;
 		width: 32px;
 		height: 32px;
-		filter: invert(1) brightness(2);
 		margin-bottom: 0.75rem;
 	}
-	:global(.light-theme) .modal-logo {
-		/* The asset is dark artwork; the invert above exists to make it legible
-		   on the dark shell and would erase it on a white one. */
-		filter: none;
+	/* The wasp's pale yellow is for a dark page; on a light one it takes the
+	   same darker gold as the header logo. */
+	:global(.light-theme) .modal-logo :global(g),
+	:global(.alt-light) .modal-logo :global(g) {
+		stroke: #c99a06;
 	}
 	.modal-close {
 		position: absolute;

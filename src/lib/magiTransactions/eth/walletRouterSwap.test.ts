@@ -176,7 +176,7 @@ describe('buildWalletRouterSwapOps: the swap QuickSwap has always sent', () => {
 		});
 	});
 
-	it('the Altera fee scales the minimum down by its bps and names the beneficiary', () => {
+	it('the OsaSwap fee scales the minimum down by its bps and names the beneficiary', () => {
 		const instr = walletRouterSwapInstruction(
 			{
 				caller: EVM,

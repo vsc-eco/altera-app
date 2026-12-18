@@ -15,7 +15,7 @@ export const ALTERA_FEE_BENEFICIARY = 'hive:altera.app';
 export const ALTERA_FEE_BPS = 25;
 
 /**
- * Master switch for the Altera exchange fee. ON (owner 12-16: "turn on
+ * Master switch for the OsaSwap exchange fee. ON (owner 12-16: "turn on
  * 0.25%"). Checked by mainnet dry run of the live router the same day: the
  * pool takes 25 bps of the final output once, two hops included, pays it to
  * the beneficiary, and checks min_amount_out after it.
@@ -23,10 +23,10 @@ export const ALTERA_FEE_BPS = 25;
 export const ALTERA_FEE_ACTIVE = true;
 
 /**
- * Does this swap pay the Altera fee?
+ * Does this swap pay the OsaSwap fee?
  *
  * **Every swap does, while the fee is active.** Any input asset, any output
- * asset, any destination, and any source: a swap Altera signs as a router
+ * asset, any destination, and any source: a swap OsaSwap signs as a router
  * call, and a swap a bridge starts (BTC paid on Bitcoin, ETH or USDC paid on
  * Ethereum). The bridges pass `beneficiary`/`ref_bps` on from the deposit's
  * own instruction since AFFILIATE-HBD-1 (btc-mapping buildSwapInstruction,
@@ -36,7 +36,7 @@ export const ALTERA_FEE_ACTIVE = true;
  * Charged ONCE per swap, by the router, at the HBD point (AFFILIATE-HBD-1,
  * Chainflip's broker fee): off the input when it is HBD, off the HBD between
  * the two hops of a route through HBD, off the output when it is HBD (the
- * pool's referral). Altera only names the fee; it never takes it itself.
+ * pool's referral). OsaSwap only names the fee; it never takes it itself.
  *
  * Takes no source on purpose: five places used to hold their own copy of a
  * fee rule and they had drifted apart.

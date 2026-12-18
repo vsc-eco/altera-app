@@ -66,9 +66,6 @@ export class SwapTxState extends TxStateBase {
 	 *  undefined otherwise. Review subtracts it with the proving fee, so it
 	 *  shows what arrives on Ethereum, not the swap's output. */
 	evmPayoutGas: number | undefined = $state(undefined);
-	/** How much less the swap delivers than it costs at market prices, in
-	 *  percent (swapValue.ts); undefined when it cannot be measured. */
-	valueLossPct: number | undefined = $state(undefined);
 }
 
 // ─── Transfer (QuickSend dialog, /transfer page) ──────────────────────────────

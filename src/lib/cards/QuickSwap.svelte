@@ -1831,7 +1831,7 @@
 				{#if exchangeFeePct !== null}
 					<div class="detail-row">
 						<span class="detail-label"
-							>Exchange fee <span class="detail-sublabel">(Altera)</span></span
+							>Exchange fee <span class="detail-sublabel">(OsaSwap)</span></span
 						>
 						<span
 							class="detail-value"

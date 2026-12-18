@@ -49,6 +49,7 @@
 			disabled={buttons.fwd.disabled}
 			styleType="submit invert"
 			theme="accent"
+			shine
 		>
 			{buttons.fwd.label}
 		</PillButton>

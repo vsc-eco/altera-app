@@ -359,6 +359,16 @@
 		/* NB: a [data-part='list'] block used to live here, styling the old
 		   visible stepper indicators — removed; no element renders that part. */
 	}
+	/* In the new shell the page scrolls as a whole and these two boxes never
+	   scroll by themselves; `overflow-y: auto` (which also clips sideways)
+	   only cut off what sits past the swap card - the window glow, the wasp
+	   trail, the Review button's own shadow - and drew scrollbars for it. */
+	:global(.alt-page) [data-part='root'][data-variant='page'] {
+		overflow: visible;
+		[data-part='content'] {
+			overflow: visible;
+		}
+	}
 	[data-part='root'][data-variant='dialog'] {
 		display: flex;
 		flex-direction: column;

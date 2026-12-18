@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isAllowedNodeUrl, isAllowedUpstreamUrl } from './allowlist';
 
 // ALTERA-GQL-LOCALHOST-SSRF-1 (audit 2026-11 row 55): the server proxy never
-// forwards to the Altera host itself (any loopback form) in production.
+// forwards to the OsaSwap host itself (any loopback form) in production.
 describe('isAllowedUpstreamUrl', () => {
 	const loopbacks = [
 		'http://localhost:27017',

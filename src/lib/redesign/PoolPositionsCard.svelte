@@ -12,6 +12,7 @@
 -->
 <script lang="ts">
 	import { getAuth } from '$lib/auth/store';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import PairIcons from '$lib/pools/PairIcons.svelte';
 	import { poolPositions, loadPoolPositions } from '$lib/stores/poolPositions';
 	import { formatUsd } from '$lib/calc';
@@ -53,55 +54,57 @@
 	}
 </script>
 
-<section class="alt-card pools">
-	<div class="card-head">
-		<h2>In pools</h2>
-		{#if rows.length > 0}
-			<span class="total">{formatUsd(mine?.totalUsd ?? 0)}</span>
+<OsaGlow>
+	<section class="alt-card pools">
+		<div class="card-head">
+			<h2>In pools</h2>
+			{#if rows.length > 0}
+				<span class="total">{formatUsd(mine?.totalUsd ?? 0)}</span>
+			{/if}
+		</div>
+
+		<p class="note">Your share of each pool, priced at today's rates. Earns a cut of its fees.</p>
+
+		{#if !did}
+			<p class="msg">Connect a wallet to see your liquidity.</p>
+		{:else if mine?.loading}
+			<p class="msg">Loading…</p>
+		{:else if mine?.failed}
+			<p class="msg">
+				Couldn't read the pools.
+				<button type="button" class="retry" onclick={() => did && loadPoolPositions(did, true)}>
+					Try again
+				</button>
+			</p>
+		{:else if rows.length === 0}
+			<p class="msg">
+				Nothing in pools.
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- static route -->
+				<a href="/pools">Add liquidity</a> to earn a share of trading fees.
+			</p>
+		{:else}
+			<ul class="rows">
+				{#each rows as row (row.id)}
+					{@const amounts = orderedAmounts(row)}
+					<li class="row">
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- static route -->
+						<a class="link" href="/pools">
+							<PairIcons symbols={row.displaySymbols} size={1.6} />
+							<span class="info">
+								<span class="name">{row.pair}</span>
+								<span class="sub">{amounts[0]} · {amounts[1]}</span>
+							</span>
+							<span class="value">
+								<span class="amount">{row.myLiquidityUsd}</span>
+								<span class="share">{row.sharePct.toFixed(2)}% of pool</span>
+							</span>
+						</a>
+					</li>
+				{/each}
+			</ul>
 		{/if}
-	</div>
-
-	<p class="note">Your share of each pool, priced at today's rates. Earns a cut of its fees.</p>
-
-	{#if !did}
-		<p class="msg">Connect a wallet to see your liquidity.</p>
-	{:else if mine?.loading}
-		<p class="msg">Loading…</p>
-	{:else if mine?.failed}
-		<p class="msg">
-			Couldn't read the pools.
-			<button type="button" class="retry" onclick={() => did && loadPoolPositions(did, true)}>
-				Try again
-			</button>
-		</p>
-	{:else if rows.length === 0}
-		<p class="msg">
-			Nothing in pools.
-			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- static route -->
-			<a href="/pools">Add liquidity</a> to earn a share of trading fees.
-		</p>
-	{:else}
-		<ul class="rows">
-			{#each rows as row (row.id)}
-				{@const amounts = orderedAmounts(row)}
-				<li class="row">
-					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- static route -->
-					<a class="link" href="/pools">
-						<PairIcons symbols={row.displaySymbols} size={1.6} />
-						<span class="info">
-							<span class="name">{row.pair}</span>
-							<span class="sub">{amounts[0]} · {amounts[1]}</span>
-						</span>
-						<span class="value">
-							<span class="amount">{row.myLiquidityUsd}</span>
-							<span class="share">{row.sharePct.toFixed(2)}% of pool</span>
-						</span>
-					</a>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-</section>
+	</section>
+</OsaGlow>
 
 <style lang="scss">
 	.pools {

@@ -3,6 +3,7 @@
 	import '@styles/colors.scss';
 	import '@styles/base.scss';
 	import '@styles/redesign.scss';
+	import '$lib/osa/osaswap-accents.css';
 	import '@fontsource-variable/noto-sans-mono';
 	import '@fontsource-variable/dm-sans';
 	import AuthInjector from '$lib/auth/AuthInjector.svelte';

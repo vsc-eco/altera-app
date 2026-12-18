@@ -2,15 +2,15 @@
  * The Receive tab's two strings: the address a payer types, and the
  * `/transfer?to=…` link its QR carries.
  *
- * Altera has no camera anywhere in it, so "scan with Altera" cannot mean a
+ * OsaSwap has no camera anywhere in it, so "scan with OsaSwap" cannot mean a
  * scanner of our own. The QR holds an `https://` link to this app's own
  * transfer page instead — every phone camera opens one of those without any
  * app being installed — and the transfer flow fills its recipient field from
  * the query string. A payer who uses a different wallet still gets something
- * they can act on: they land on Altera with the recipient already in place.
+ * they can act on: they land on OsaSwap with the recipient already in place.
  *
  * Receive is NOT a deposit address. Everything here names the Magi account,
- * which is where a transfer from another Altera user arrives; bringing funds
+ * which is where a transfer from another OsaSwap user arrives; bringing funds
  * in from Bitcoin or Hive L1 is the Deposit tab, which issues an address of
  * its own per deposit.
  */

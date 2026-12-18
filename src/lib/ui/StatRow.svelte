@@ -46,10 +46,14 @@
 </div>
 
 <style lang="scss">
+	/* `flex-start`, not `center`: when the value is two lines (the amount
+	   over its dollar figure) the label sits level with the amount, not
+	   halfway down between the two (owner 18.12). Both sides share the line
+	   height, so a one-line row looks the same either way. */
 	.row {
 		box-sizing: border-box;
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		justify-content: space-between;
 		gap: 10px;
 		min-width: 0;

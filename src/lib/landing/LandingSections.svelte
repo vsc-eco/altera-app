@@ -1,5 +1,5 @@
 <!--
-	The landing page's "why / who" content: the WHY ALTERA feature grid and the
+	The landing page's "why / who" content: the WHY OSASWAP feature grid and the
 	COMMUNITY testimonials.
 
 	Split out of the old `LandingPage` when the swap screen became the app's
@@ -26,7 +26,7 @@
 			// Hive's `hbd_interest_rate` pays 10% today — and any number
 			// written here goes stale the next time the chain changes it.
 			title: 'Earn yield on HBD',
-			desc: 'Stake HBD - a dollar-pegged stablecoin - and earn the current Hive savings rate, straight from Altera.',
+			desc: 'Stake HBD - a dollar-pegged stablecoin - and earn the current Hive savings rate, straight from OsaSwap.',
 			color: 'amber',
 			badge: 'Earn Yield'
 		},
@@ -40,7 +40,7 @@
 		{
 			icon: Zap,
 			// "Zero fees" sat under a quote that charges a protocol fee per hop,
-			// and the 0.25% Altera fee is coming (F1). Transfers really are
+			// and the 0.25% OsaSwap fee is coming (F1). Transfers really are
 			// free; swaps are not, so the claim is narrowed to what is true.
 			title: 'No Fee Transfers',
 			desc: "Magi's resource credit model means transfers cost nothing. Hold HBD, move it for free.",
@@ -112,7 +112,7 @@
 
 <!-- Features -->
 <section class="features-section" id="features">
-	<span class="section-label">WHY ALTERA</span>
+	<span class="section-label">WHY OSASWAP</span>
 	<h2>Everything cross-chain. Nothing custodial.</h2>
 	<p class="section-sub">One app. Your keys.</p>
 	<div class="features-grid">

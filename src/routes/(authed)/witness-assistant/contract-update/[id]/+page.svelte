@@ -98,7 +98,7 @@
 						<p class="lead">{update.metadata.description}</p>
 					{:else}
 						<p class="lead">
-							No registry entry for this contract — only on-chain fields are shown.
+							No registry entry for this contract - only on-chain fields are shown.
 						</p>
 					{/if}
 				</div>
@@ -209,7 +209,7 @@
 								</a>
 							</div>
 							<p class="hint">
-								No public WASM diff tool integrated yet — link is a starting point.
+								No public WASM diff tool integrated yet - link is a starting point.
 							</p>
 						</div>
 					</li>
@@ -219,7 +219,7 @@
 						<div class="link-body">
 							<span class="link-label muted">Previous code</span>
 							<p class="hint">
-								Current on-chain code CID isn't joined yet — will be fetched via
+								Current on-chain code CID isn't joined yet - will be fetched via
 								<code>findContract(byId)</code> alongside the real query.
 							</p>
 						</div>

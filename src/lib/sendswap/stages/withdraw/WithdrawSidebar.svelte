@@ -70,7 +70,7 @@
 
 	function formatTime(ts: string): string {
 		const m = moment(ts);
-		if (!m.isValid()) return '—';
+		if (!m.isValid()) return '-';
 		if (moment().diff(m, 'days') < 7) return m.fromNow();
 		return m.format('MMM DD, YYYY');
 	}
@@ -82,7 +82,7 @@
 	function formatAmount(raw: unknown, asset: string): string {
 		const dp = asset.toLowerCase() === 'btc' ? 8 : 3;
 		const n = typeof raw === 'number' ? raw : Number(raw);
-		if (!Number.isFinite(n)) return typeof raw === 'string' ? raw : '—';
+		if (!Number.isFinite(n)) return typeof raw === 'string' ? raw : '-';
 		if (typeof raw === 'string' && raw.indexOf('.') !== -1) return raw.replace(/^-/, '');
 		return (Math.abs(n) / 10 ** dp).toFixed(dp);
 	}
@@ -118,7 +118,7 @@
 				asset: assetRaw.toUpperCase(),
 				amount: formatAmount(entry?.amount, assetRaw),
 				destination: destinationFor(assetRaw),
-				timeAgo: ts ? formatTime(ts) : '—',
+				timeAgo: ts ? formatTime(ts) : '-',
 				status,
 				realRef: { tx: tx.id, index }
 			});
@@ -134,7 +134,7 @@
 				asset: assetRaw.toUpperCase(),
 				amount: formatAmount(op?.data?.amount, assetRaw),
 				destination: destinationFor(assetRaw),
-				timeAgo: ts ? formatTime(ts) : '—',
+				timeAgo: ts ? formatTime(ts) : '-',
 				status,
 				realRef: { tx: tx.id, index }
 			});
@@ -278,25 +278,25 @@
 {#snippet faqTiming()}
 	<p>Depends on the destination you pick:</p>
 	<ul>
-		<li><strong>Hive mainnet</strong> &mdash; instant once the block confirms</li>
-		<li><strong>Lightning</strong> &mdash; about a minute</li>
-		<li><strong>Bitcoin mainnet</strong> &mdash; about 10 minutes (1 confirmation)</li>
+		<li><strong>Hive mainnet</strong> - instant once the block confirms</li>
+		<li><strong>Lightning</strong> - about a minute</li>
+		<li><strong>Bitcoin mainnet</strong> - about 10 minutes (1 confirmation)</li>
 	</ul>
 	<p>Each option shows its ETA in step 2.</p>
 {/snippet}
 
 {#snippet faqFees()}
 	<ul>
-		<li><strong>Hive mainnet</strong> &mdash; free</li>
-		<li><strong>Lightning</strong> &mdash; small gateway fee (~10 sats)</li>
-		<li><strong>Bitcoin mainnet</strong> &mdash; pays the on-chain network fee (you can cap it)</li>
+		<li><strong>Hive mainnet</strong> - free</li>
+		<li><strong>Lightning</strong> - small gateway fee (~10 sats)</li>
+		<li><strong>Bitcoin mainnet</strong> - pays the on-chain network fee (you can cap it)</li>
 	</ul>
 {/snippet}
 
 {#snippet faqMissingAsset()}
 	<p>
-		Step 1 only lists assets you currently hold on Magi &mdash; you can&rsquo;t withdraw a balance
-		you don&rsquo;t have. Deposit or swap into an asset first and it&rsquo;ll appear here.
+		Step 1 only lists assets you currently hold on Magi - you can&rsquo;t withdraw a balance you
+		don&rsquo;t have. Deposit or swap into an asset first and it&rsquo;ll appear here.
 	</p>
 {/snippet}
 
@@ -307,7 +307,7 @@
 		<li>
 			Refresh the
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- static internal link; resolve() not exported in this kit version -->
-			<a href="/transactions">Transactions</a> page &mdash; there&rsquo;s no live polling yet.
+			<a href="/transactions">Transactions</a> page - there&rsquo;s no live polling yet.
 		</li>
 		<li>Still missing? Share the tx id with support.</li>
 	</ol>

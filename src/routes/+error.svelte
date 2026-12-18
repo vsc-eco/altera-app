@@ -34,7 +34,7 @@
 		</div>
 
 		<footer>
-			<span>Altera &mdash; VSC Multi-Chain Wallet</span>
+			<span>Altera - VSC Multi-Chain Wallet</span>
 		</footer>
 	</div>
 </div>

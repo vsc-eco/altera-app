@@ -99,7 +99,7 @@
 	/** What the window currently covers, so zooming says where it landed. */
 	const windowLabel = $derived(
 		visibleDates.length > 0
-			? `${dayFormat.format(visibleDates[0])} – ${dayFormat.format(visibleDates[visibleDates.length - 1])}`
+			? `${dayFormat.format(visibleDates[0])} - ${dayFormat.format(visibleDates[visibleDates.length - 1])}`
 			: ''
 	);
 
@@ -215,7 +215,7 @@
 			formatTick={compactUsd}
 			emptyLabel={history.pricesOk
 				? 'No balance in this period'
-				: 'Price data unavailable — USD values cannot be shown'}
+				: 'Price data unavailable - USD values cannot be shown'}
 			bind:hoveredPoint
 			bind:hoveredIndex
 		/>

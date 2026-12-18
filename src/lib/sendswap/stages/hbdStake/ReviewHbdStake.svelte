@@ -98,7 +98,7 @@
 				</li>
 				<li>
 					<span class="label">Recipient</span>
-					<span class="value">@{recipient || '—'}</span>
+					<span class="value">@{recipient || '-'}</span>
 				</li>
 				{#if !isUnstake && $sHbdAprStore !== null}
 					<li>

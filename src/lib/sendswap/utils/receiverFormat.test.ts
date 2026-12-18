@@ -157,6 +157,19 @@ describe('QuickSwap: no receiver pre-fill, sources from the connected wallet onl
 		expect(validate).toMatch(
 			/if \(!isFromTokenAllowed\(fromCoinDef\.value\)\) \{\s*setError\(blockedReason\(fromCoinDef\.value\)\);\s*return false;/
 		);
+		// One message per refused source, the picker's tooltip and the swap
+		// error alike: no older wording left in the check.
+		expect(validate).not.toMatch(/requires a Hive wallet|cannot sign BTC/);
+	});
+
+	it('says "Connect a … wallet to swap X", no "pay" (owner 17.12)', () => {
+		const reason = src.slice(
+			src.indexOf('function blockedReason'),
+			src.indexOf('function isToTokenAllowed')
+		);
+		expect(reason).toMatch(/'Connect a Bitcoin wallet to swap BTC'/);
+		expect(reason).toMatch(/`Connect a Hive wallet to swap \$\{value\.toUpperCase\(\)\}`/);
+		expect(reason).not.toMatch(/pay with|Log in with Hive/);
 	});
 });
 

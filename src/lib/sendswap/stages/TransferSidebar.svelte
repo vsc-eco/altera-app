@@ -38,7 +38,7 @@
 
 	function formatTime(ts: string): string {
 		const m = moment(ts);
-		if (!m.isValid()) return '—';
+		if (!m.isValid()) return '-';
 		if (moment().diff(m, 'days') < 7) return m.fromNow();
 		return m.format('MMM DD, YYYY');
 	}
@@ -46,7 +46,7 @@
 	function formatAmount(raw: unknown, asset: string): string {
 		const dp = asset.toLowerCase() === 'btc' ? 8 : 3;
 		const n = typeof raw === 'number' ? raw : Number(raw);
-		if (!Number.isFinite(n)) return typeof raw === 'string' ? raw : '—';
+		if (!Number.isFinite(n)) return typeof raw === 'string' ? raw : '-';
 		// Ledger amounts are signed by direction; the arrow carries that here.
 		return (Math.abs(n) / 10 ** dp).toFixed(dp);
 	}
@@ -103,7 +103,7 @@
 				amount: formatAmount(data?.amount, assetRaw),
 				counterparty: shortParty(direction === 'in' ? from : to),
 				direction,
-				timeAgo: ts ? formatTime(ts) : '—',
+				timeAgo: ts ? formatTime(ts) : '-',
 				status,
 				href: `/transactions?tx=${encodeURIComponent(tx.id)}&index=${index}`
 			});
@@ -181,7 +181,7 @@
 			<EmptyState
 				title="No transfers yet"
 				description="Your next one will show up here."
-				hint="This lists transfers you signed — swaps and contract calls settle as other kinds of entry and appear under Transactions instead."
+				hint="This lists transfers you signed - swaps and contract calls settle as other kinds of entry and appear under Transactions instead."
 			/>
 		{/if}
 	</section>
@@ -198,8 +198,9 @@
 
 {#snippet faqTiming()}
 	<p>
-		A transfer between two Magi accounts settles in the next block &mdash; a few seconds. It
-		shows as <strong>pending</strong> until that block confirms.
+		A transfer between two Magi accounts settles in the next block - a few seconds. It shows as <strong
+			>pending</strong
+		> until that block confirms.
 	</p>
 	<p>
 		Sending out to Hive mainnet or Bitcoin takes as long as that chain does. Pick the route in
@@ -209,9 +210,9 @@
 
 {#snippet faqFees()}
 	<ul>
-		<li><strong>Magi &rarr; Magi</strong> &mdash; free, and it costs no resource credits</li>
-		<li><strong>Hive mainnet</strong> &mdash; free</li>
-		<li><strong>Bitcoin mainnet</strong> &mdash; pays the on-chain network fee, which you can cap</li>
+		<li><strong>Magi &rarr; Magi</strong> - free, and it costs no resource credits</li>
+		<li><strong>Hive mainnet</strong> - free</li>
+		<li><strong>Bitcoin mainnet</strong> - pays the on-chain network fee, which you can cap</li>
 	</ul>
 {/snippet}
 
@@ -225,8 +226,8 @@
 
 {#snippet faqReversal()}
 	<p>
-		No. A confirmed transfer is final and there is no one who can reverse it &mdash; check the
-		recipient on the review screen before you sign.
+		No. A confirmed transfer is final and there is no one who can reverse it - check the recipient
+		on the review screen before you sign.
 	</p>
 	<p>Save the people you pay often as contacts so you are picking a name, not typing one.</p>
 {/snippet}

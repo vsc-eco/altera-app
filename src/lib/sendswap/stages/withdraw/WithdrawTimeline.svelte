@@ -146,7 +146,7 @@
 			value: 'coinbase',
 			label: 'Coinbase',
 			icon: '/btc/CoinBase_logo.svg',
-			eta: '—',
+			eta: '-',
 			fee: 'coming soon',
 			blurb: 'Cash out straight to your Coinbase account.',
 			supports: [Coin.btc.value],

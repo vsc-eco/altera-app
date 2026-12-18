@@ -16,7 +16,7 @@
 
 	const next = $derived(nextThemeMode($themeMode));
 	const Icon = $derived(ICON[$themeMode]);
-	const title = $derived(`Theme: ${labelOf($themeMode)} — switch to ${labelOf(next)}`);
+	const title = $derived(`Theme: ${labelOf($themeMode)} - switch to ${labelOf(next)}`);
 </script>
 
 <button

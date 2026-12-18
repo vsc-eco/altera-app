@@ -2,7 +2,8 @@
 	import { Notice } from '$lib/ui';
 	import { getAuth } from '$lib/auth/store';
 	import Card from '$lib/cards/Card.svelte';
-	import { CoinAmount, formatUsd } from '$lib/currency/CoinAmount';
+	import { CoinAmount, formatUsdCost } from '$lib/currency/CoinAmount';
+	import { usdPerUnit } from '$lib/currency/convert';
 	import {
 		getAccountNameFromAuth,
 		getAccountNameFromDid,
@@ -46,11 +47,17 @@
 		auth.value?.provider === 'reown' &&
 			txState.from?.network.value === Network.hiveMainnet.value
 	);
+	// From the unrounded price: converting to USD (2 places) rounded a custom
+	// token's value to "$0.00" ("1 3SP ($0.00)", 17.12 drive). Under a cent
+	// reads "< $0.01"; no price shows no dollar figure.
 	$effect(() => {
-		new CoinAmount(txState.toAmount, toCoin)
-			.convertTo(Coin.usd, Network.lightning)
-			.then((amount) => {
-				inUsd = amount.toNumber();
+		const amount = new CoinAmount(txState.toAmount, toCoin).toNumber();
+		usdPerUnit(toCoin)
+			.then((price) => {
+				inUsd = amount * price;
+			})
+			.catch(() => {
+				inUsd = 0;
 			});
 	});
 	let today = moment().format('MMM D, YYYY');
@@ -94,7 +101,7 @@
 		<div class={['amount', { compact }]}>
 			<h4>
 				{new CoinAmount(txState.toAmount, toCoin).toPrettyString()}
-				{`(${formatUsd(inUsd)})`}
+				{#if inUsd > 0}{`(${formatUsdCost(inUsd)})`}{/if}
 			</h4>
 		</div>
 		{#if !compact}
@@ -167,7 +174,7 @@
 			<Notice
 				tone="error"
 				title="These funds stay on Magi."
-				hint="You are sending {toCoin.label} to {txState.toDisplayName} inside Magi. It will NOT reach {externalWhere} — {txState.toDisplayName} can only get at it by signing in to Altera, or another Magi wallet. If you meant to send to {externalWhere}, go back and pick that network. An internal transfer to the wrong account may not be recoverable."
+				hint="You are sending {toCoin.label} to {txState.toDisplayName} inside Magi. It will NOT reach {externalWhere} - {txState.toDisplayName} can only get at it by signing in to Altera, or another Magi wallet. If you meant to send to {externalWhere}, go back and pick that network. An internal transfer to the wrong account may not be recoverable."
 			>
 				{txState.toDisplayName} receives it on Magi, not on {externalWhere}.
 			</Notice>

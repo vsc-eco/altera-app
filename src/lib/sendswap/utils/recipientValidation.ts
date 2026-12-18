@@ -89,7 +89,7 @@ export function validateRecipient(
 				: {
 						ok: false,
 						reason:
-							'That is not a valid Hive username. Use 3–16 characters: letters, digits and dashes.'
+							'That is not a valid Hive username. Use 3-16 characters: letters, digits and dashes.'
 					};
 		case 'eth':
 			// A payout on Ethereum is sent by the bridge to this address on

@@ -176,7 +176,7 @@ export async function sendBridgeDepositFromWallet(
 	const config = wagmiConfig;
 	if (!config) throw new Error('The Ethereum wallet is not ready. Reload and try again.');
 	const account = getAccount(config);
-	if (!account.address) throw new Error('Connect your Ethereum wallet first.');
+	if (!account.address) throw new Error('Connect an EVM wallet to deposit.');
 	if (account.address.toLowerCase() !== expectedAddress.toLowerCase()) {
 		throw new Error(
 			`Your wallet is on ${account.address}, not ${expectedAddress} that you are logged in with. ` +

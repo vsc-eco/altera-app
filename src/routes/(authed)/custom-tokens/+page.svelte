@@ -81,10 +81,7 @@
 <h1>Magi Tokens / NFTs</h1>
 
 {#if !username}
-	<p class="error">
-		Magi token + NFT management requires a Hive account. Please
-		<a href="/logout">logout</a> and sign in with Hive.
-	</p>
+	<p class="error">Connect a Hive wallet to manage Magi tokens and NFTs.</p>
 {:else if !ready}
 	<p class="muted">Loading widget…</p>
 {/if}

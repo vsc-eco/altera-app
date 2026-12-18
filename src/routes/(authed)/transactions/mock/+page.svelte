@@ -99,7 +99,7 @@
 
 <div class="page">
 	<div class="banner">
-		⚠️ Dev preview — mock data only, no real account loaded
+		⚠️ Dev preview - mock data only, no real account loaded
 	</div>
 	<div class="legend">
 		<h2>Transaction Type Coverage</h2>

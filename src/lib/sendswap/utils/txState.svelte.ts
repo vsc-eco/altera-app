@@ -54,6 +54,10 @@ export class SwapTxState extends TxStateBase {
 	swapClpFee: string | undefined = $state(undefined);
 	swapTotalFee: string | undefined = $state(undefined);
 	swapHop1Fee: { asset: string; totalFee: string } | undefined = $state(undefined);
+	/** Both pools' protocol fee and slip fee in the output asset's smallest
+	 *  units (a two-pool route's first pool valued at the second's price), set
+	 *  by the swap card for Review's fee rows (swapFeeRows). */
+	swapFees: { protocol: string; slip: string } | undefined = $state(undefined);
 	/** Modelled effective fee in bps — drives the overcharge safety guard. */
 	swapFeeBps: number | undefined = $state(undefined);
 	swapCalcPending: boolean = $state(false);

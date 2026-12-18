@@ -121,7 +121,7 @@
 				busy = false;
 				return;
 			}
-			status = `Broadcast. The round is open and your vote is the first — it closes in ~${windowDays} day${windowDays === 1 ? '' : 's'} (${windowBlocks.toLocaleString()} blocks).`;
+			status = `Broadcast. The round is open and your vote is the first - it closes in ~${windowDays} day${windowDays === 1 ? '' : 's'} (${windowBlocks.toLocaleString()} blocks).`;
 			onOpened?.();
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
@@ -144,7 +144,7 @@
 				<Segmented items={types} bind:value={type} ariaLabel="Proposal type" />
 			</label>
 			<p class="lead">
-				Reserve payouts and slash restorations are raised elsewhere — they can only be voted on in
+				Reserve payouts and slash restorations are raised elsewhere - they can only be voted on in
 				the list.
 			</p>
 
@@ -156,7 +156,7 @@
 					</Notice>
 				{:else}
 					<Notice tone="info">
-						There is no separate proposal step — your vote opens the round, and everything below is
+						There is no separate proposal step - your vote opens the round, and everything below is
 						the payload the other seats have to match.
 					</Notice>
 
@@ -164,7 +164,7 @@
 						<span>
 							Candidate account
 							<Hint size={14}>
-								The account that will OPERATE the seat and stand for election — the one running the
+								The account that will OPERATE the seat and stand for election - the one running the
 								node, e.g. <code>tibfox.vsc</code>.
 							</Hint>
 						</span>
@@ -177,7 +177,7 @@
 						/>
 						{#if candidate.trim() && !accountOk}
 							<small class="bad">
-								Not a valid Hive account name (3–16 chars, a–z 0–9 . -, never starting or ending
+								Not a valid Hive account name (3-16 chars, a-z 0-9 . -, never starting or ending
 								with . or -). The node would drop this vote.
 							</small>
 						{/if}
@@ -187,14 +187,14 @@
 						<span>
 							Beneficial owner reference (ubo_id)
 							<Hint size={14}>
-								Who is BEHIND the operator — not the proposal id, and not something to generate per
+								Who is BEHIND the operator - not the proposal id, and not something to generate per
 								candidate. A seat run by <code>tibfox.vsc</code> on behalf of tibfox takes
 								<code>tibfox</code>, the owner's main account: the strongest identity the other
-								seats can actually check, and one they can reconstruct without a side channel — the
+								seats can actually check, and one they can reconstruct without a side channel - the
 								API never returns this value. The chain enforces that it is present and UNIQUE
 								across seats, which is what makes "one operator, one seat" structural: reuse the
 								same reference for the same owner and the second seat is refused. It cannot verify
-								that the reference is TRUE — that is what your vetting before this vote is for.
+								that the reference is TRUE - that is what your vetting before this vote is for.
 							</Hint>
 						</span>
 						<input
@@ -206,7 +206,7 @@
 						/>
 						{#if uboId.trim() && !uboOk}
 							<small class="bad">
-								Must be 1–128 printable ASCII characters with no spaces. The node would drop this
+								Must be 1-128 printable ASCII characters with no spaces. The node would drop this
 								vote.
 							</small>
 						{/if}
@@ -217,7 +217,7 @@
 							Proposal id <code>{derivedId}</code>
 							<Hint size={14}>
 								Derived locally as the node does: sha256(candidate ‖ 0x00 ‖ ubo id). Share the exact
-								reference with the other seats — the API does not return it, and a different string
+								reference with the other seats - the API does not return it, and a different string
 								votes on a different round.
 							</Hint>
 						</p>
@@ -226,7 +226,7 @@
 					<Notice tone="warn">
 						Going first starts the clock: the round closes after {windowBlocks.toLocaleString()}
 						blocks (~{windowDays} day{windowDays === 1 ? '' : 's'}) and needs ceil(2/3) of all seats
-						to approve within it. An expired round is not fatal — a later vote opens a fresh one —
+						to approve within it. An expired round is not fatal - a later vote opens a fresh one -
 						but the deliberation time is spent, so line the other seats up first. A ratified seat
 						can never be removed.
 					</Notice>

@@ -145,8 +145,8 @@ export async function sendBtcFromConnectedWallet(params: {
 		const recipientIsTestnet =
 			params.recipient.startsWith('tb1') || params.recipient.startsWith('bcrt1');
 		const networkHint = recipientIsTestnet
-			? 'Switch your Bitcoin wallet to Testnet (Testnet3) — Settings → Network → Testnet — then retry.'
-			: 'Switch your Bitcoin wallet to Mainnet — Settings → Network → Mainnet — then retry.';
+			? 'Switch your Bitcoin wallet to Testnet (Testnet3) - Settings → Network → Testnet - then retry.'
+			: 'Switch your Bitcoin wallet to Mainnet - Settings → Network → Mainnet - then retry.';
 
 		if (
 			/incorrect\s*network|wrong\s*network|Address\s*is\s*for\s*incorrect/i.test(raw)
@@ -158,7 +158,7 @@ export async function sendBtcFromConnectedWallet(params: {
 			// 1. amount + miner fees exceeds wallet balance
 			// 2. Wallet is on the wrong network (UTXOs live elsewhere)
 			throw new Error(
-				`Insufficient funds — either lower the amount, or your wallet is on a different Bitcoin network than the recipient. ${networkHint}`
+				`Insufficient funds - either lower the amount, or your wallet is on a different Bitcoin network than the recipient. ${networkHint}`
 			);
 		}
 		throw new Error(raw);

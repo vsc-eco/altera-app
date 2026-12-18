@@ -143,13 +143,13 @@ export function registrationHint(reg: RouterRegistration | undefined, pair: stri
 		return (
 			`Altera could not reach the DEX router to check ${pair}, so adding liquidity ` +
 			`is held back until it can. This is a connection problem on this device, not ` +
-			`a problem with the pool — reload, and if it persists check the Magi node ` +
+			`a problem with the pool - reload, and if it persists check the Magi node ` +
 			`in Preferences.`
 		);
 	}
 	if (reg.missing === 'pool_mismatch') {
 		return (
-			`${pair} is not the pool the DEX routes for this pair — liquidity here is ` +
+			`${pair} is not the pool the DEX routes for this pair - liquidity here is ` +
 			`unreachable. ${HINT_SUFFIX}`
 		);
 	}

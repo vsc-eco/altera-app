@@ -20,26 +20,31 @@
 	 *
 	 * The numbers are all computed by the caller (ultimately `$lib/calc`);
 	 * this only decides how they read.
+	 *
+	 * The owner's swap redesign (17.12): one line under the amounts, the rate
+	 * on the left and the time and a chevron on the right, opening into every
+	 * row below. The warnings and the pool status are never folded away. The
+	 * slippage chips moved to the card's header, beside Advanced, so they are
+	 * there with Advanced off too; the tolerance in force is a row here.
 	 */
-	import { TriangleAlert } from '@lucide/svelte';
+	import { ChevronDown, TriangleAlert } from '@lucide/svelte';
 	import { Hint, Spinner, StatRow } from '$lib/ui';
 	import { impactLevel } from '$lib/calc';
-	import { ALTERA_FEE_ACTIVE } from '$lib/magiTransactions/hive/vscOperations/swap';
+	import type { FeeRow } from '$lib/sendswap/utils/swapFeeRows';
 	import { valueLossLevel, valueLossMessage } from '$lib/sendswap/utils/swapValue';
-	import SlippageControl from './SlippageControl.svelte';
+	import { bpsToPct } from '$lib/calc';
 
 	let {
-		slippageBps = $bindable(),
+		slippageBps,
 		advanced = false,
+		rateLine = null,
+		eta = '',
 		priceImpactPct,
 		expectedOutput,
 		expectedOutputUsd,
 		minAmountOut,
 		minAmountOutUsd,
-		protocolFeeUsd,
-		swapFeePct = null,
-		twoHop = false,
-		exchangeFeePct,
+		feeRows = null,
 		hasQuote,
 		poolLoadFailed = false,
 		poolLoadingRetry = false,
@@ -47,39 +52,34 @@
 		payout = null,
 		valueLossPct = null
 	}: {
+		/** The tolerance in force, shown as a row. Set from the card header. */
 		slippageBps: number;
-		/** Advanced reveals the slippage chips. The tolerance in force is
-		 *  still reported below either way, so hiding them hides no value. */
+		/** Advanced opens the details by default. */
 		advanced?: boolean;
+		/** "1 HIVE ≈ 0.0000058 BTC", already formatted; null while unknown. */
+		rateLine?: string | null;
+		/** "About an hour", the swap's settlement time. */
+		eta?: string;
 		priceImpactPct: number;
 		/** "12.345 HIVE", already formatted. */
 		expectedOutput?: string;
 		expectedOutputUsd?: string | null;
 		minAmountOut?: string;
 		minAmountOutUsd?: string | null;
-		protocolFeeUsd?: string | null;
-		/** The quote's own fee rate, e.g. "0.12%". The fee stopped being a flat
-		 *  tier with the slip-parity rule — it is max(slip fee, tier), so it
-		 *  rises with the trade's size against the pool and cannot be stated
-		 *  from the route alone. null falls back to naming the tier. */
-		swapFeePct?: string | null;
-		/** Two-hop routes pay the protocol tier twice. */
-		twoHop?: boolean;
-		/** null hides the row; 0 renders as "Free". */
-		exchangeFeePct?: number | null;
+		/** Protocol, slip, Altera and network fee, then their total, as amounts
+		 *  (swapFeeRows): the same rows Review shows. */
+		feeRows?: FeeRow[] | null;
 		/** False while there is no quote to show. */
 		hasQuote: boolean;
 		poolLoadFailed?: boolean;
 		poolLoadingRetry?: boolean;
 		onRetry?: () => void;
-		/** A swap paid out on another chain, whose bridge takes fees out of the
-		 *  output: what arrives replaces the output as the strong row (FX-1).
-		 *  All strings already formatted; `arrives`/`minArrives` say "less gas"
-		 *  themselves when the gas is not priced yet. */
+		/** A swap paid out on Ethereum or Bitcoin, whose network fee comes out
+		 *  of the output: what arrives replaces the output as the strong row
+		 *  (FX-1). All strings already formatted; `arrives`/`minArrives` say
+		 *  "less gas" themselves when the gas is not priced yet. */
 		payout?: {
 			chain: string;
-			fees: string;
-			feesHint: string;
 			arrives: string;
 			arrivesUsd?: string | null;
 			minArrives: string;
@@ -91,6 +91,13 @@
 	} = $props();
 
 	const valueLevel = $derived(valueLossLevel(valueLossPct));
+
+	/** Folded by default, as in the design; Advanced opens it. */
+	let open = $state(false);
+	$effect(() => {
+		if (advanced) open = true;
+	});
+	const slippageLabel = $derived(`${parseFloat(bpsToPct(slippageBps).toFixed(2))}%`);
 
 	/**
 	 * Price impact is a cost, so a small one is not good news — it is simply
@@ -121,33 +128,22 @@
 </script>
 
 <div class="swap-fees">
-	<div class="rows">
-		<StatRow
-			label="Price impact"
-			tone={hasQuote && priceImpactPct > 0 ? impactTone : 'muted'}
-			hint="How much your own trade moves the pool's price. It grows with the size of the trade relative to the pool, and you pay it as a worse rate."
+	{#if hasQuote}
+		<button
+			type="button"
+			class="summary"
+			aria-expanded={open}
+			aria-controls="swap-fee-details"
+			onclick={() => (open = !open)}
 		>
-			{#if hasQuote && priceImpactPct > 0}
-				{priceImpactPct.toFixed(2)}%
-			{:else}
-				&mdash;
-			{/if}
-		</StatRow>
-
-		{#if advanced}
-			<div class="slippage-row">
-				<span class="slippage-label">
-					Slippage tolerance
-					<Hint
-						size={14}
-						label="About slippage tolerance"
-						text="How far the price may move against you between signing and execution before the swap is cancelled instead. Too low and it fails; too high and you can be filled at a worse rate."
-					/>
-				</span>
-				<SlippageControl bind:slippageBps />
-			</div>
-		{/if}
-	</div>
+			<span class="summary-rate">{rateLine ?? ''}</span>
+			<span class="summary-right">
+				{#if eta}<span>{eta}</span>{/if}
+				<span class="summary-more">Details</span>
+				<span class={['chevron', { open }]} aria-hidden="true"><ChevronDown size={14} /></span>
+			</span>
+		</button>
+	{/if}
 
 	<!-- One line, only when it applies. The row keeps a min-height so the
 	     panel does not jump as the amount is typed. -->
@@ -188,73 +184,90 @@
 	{/if}
 
 	{#if hasQuote}
-		<div class="fee-details">
-			<StatRow
-				label="Expected output"
-				hint="What you receive at the current pool price, after fees. It is an estimate — the pool can move before your swap executes."
-			>
-				<span class="stack">
-					<span>{expectedOutput}</span>
-					{#if expectedOutputUsd}<span class="usd-approx">{expectedOutputUsd}</span>{/if}
-				</span>
-			</StatRow>
-
-			<StatRow
-				label={swapFeePct ? `Swap fee (${swapFeePct})` : 'Protocol fee'}
-				value={protocolFeeUsd ?? '—'}
-				hint={swapFeePct
-					? 'The network charges the larger of its 0.08% tier (per pool) and this trade\u2019s own slip fee, which grows with how much of the pool the trade moves. Already taken out of the expected output above.'
-					: twoHop
-						? 'The Magi network charges 0.08% per pool. This route goes through two pools, so 0.16% in total.'
-						: 'The Magi network charges 0.08% of the swap. It is already taken out of the expected output above.'}
-			/>
-
-			{#if exchangeFeePct != null}
+		<div class="details" id="swap-fee-details" hidden={!open}>
+			<div class="rows">
 				<StatRow
-					label="Exchange fee"
-					tone={exchangeFeePct === 0 ? 'good' : 'warn'}
-					value={exchangeFeePct === 0 ? 'Free' : `${exchangeFeePct}%`}
-					hint={exchangeFeePct === 0
-						? ALTERA_FEE_ACTIVE
-							? "Altera's own fee is not charged on a swap paid straight from Bitcoin or Ethereum: the bridge starts that swap, not Altera."
-							: "Altera's own fee for running the swap. It is currently switched off, so every pair is free."
-						: `Altera's own fee for running the swap: ${exchangeFeePct}% of what you receive, taken once by the pool. Already taken out of the expected output above.`}
+					label="Price impact"
+					tone={priceImpactPct > 0 ? impactTone : 'muted'}
+					hint="How much your own trade moves the pool's price. It grows with the size of the trade relative to the pool, and you pay it as a worse rate."
+				>
+					{#if priceImpactPct > 0}
+						{priceImpactPct.toFixed(2)}%
+					{:else}
+						-
+					{/if}
+				</StatRow>
+
+				<StatRow
+					label="Max slippage"
+					value={slippageLabel}
+					hint="How far the price may move against you between signing and execution before the swap is cancelled instead. Set it with the slippage button at the top of the card."
 				/>
-			{/if}
+			</div>
+			<div class="fee-details">
+				<StatRow
+					label="Expected output"
+					hint="What you receive at the current pool price, after fees. It is an estimate - the pool can move before your swap executes."
+				>
+					<span class="stack">
+						<span>{expectedOutput}</span>
+						{#if expectedOutputUsd}<span class="usd-approx">{expectedOutputUsd}</span>{/if}
+					</span>
+				</StatRow>
 
-			{#if payout}
-				<StatRow label="Bridge fees" value={payout.fees} hint={payout.feesHint} />
-				<StatRow
-					label="Arrives on {payout.chain}"
-					strong
-					hint="What reaches the address on {payout.chain}: the swap's output less the bridge's fees. The swap itself is what the rows above describe."
-				>
-					<span class="stack">
-						<span>{payout.arrives}</span>
-						{#if payout.arrivesUsd}<span class="usd-approx">{payout.arrivesUsd}</span>{/if}
-					</span>
-				</StatRow>
-				<StatRow
-					label="Min received"
-					hint="The swap's floor less the bridge's fees at today's {payout.chain} gas. If the swap cannot deliver its floor it is cancelled on chain and you keep your funds; the gas is set when the bridge sends, so it can move a little."
-				>
-					<span class="stack">
-						<span>{payout.minArrives}</span>
-						{#if payout.minArrivesUsd}<span class="usd-approx">{payout.minArrivesUsd}</span>{/if}
-					</span>
-				</StatRow>
-			{:else}
-				<StatRow
-					label="Min received"
-					strong
-					hint="The floor your slippage tolerance buys you. If the swap cannot deliver at least this much, it is cancelled on chain and you keep your funds."
-				>
-					<span class="stack">
-						<span>{minAmountOut}</span>
-						{#if minAmountOutUsd}<span class="usd-approx">{minAmountOutUsd}</span>{/if}
-					</span>
-				</StatRow>
-			{/if}
+				{#if feeRows}
+					{#each feeRows as row (row.key)}
+						<div class={['fee-row', { total: row.key === 'total' }]}>
+							<StatRow label={row.label} hint={row.hint}>
+								<span class="stack">
+									<span>{row.value}</span>
+									{#if row.usd}<span class="usd-approx"
+											>{row.usd.startsWith('<') ? row.usd : `≈ ${row.usd}`}</span
+										>{/if}
+								</span>
+							</StatRow>
+						</div>
+					{/each}
+				{/if}
+
+				{#if payout}
+					<StatRow
+						label="Arrives on {payout.chain}"
+						strong
+						hint="What reaches the address on {payout.chain}: the expected output less the {payout.chain ===
+						'Bitcoin'
+							? 'BTC'
+							: 'ETH'} network fee above."
+					>
+						<span class="stack">
+							<span>{payout.arrives}</span>
+							{#if payout.arrivesUsd}<span class="usd-approx">{payout.arrivesUsd}</span>{/if}
+						</span>
+					</StatRow>
+					<StatRow
+						label="Min received"
+						hint="The swap's floor less the {payout.chain === 'Bitcoin'
+							? 'BTC'
+							: 'ETH'} network fee. If the swap cannot deliver its floor it is cancelled on chain and you keep your funds; the network fee is set when the bridge sends, so it can move a little."
+					>
+						<span class="stack">
+							<span>{payout.minArrives}</span>
+							{#if payout.minArrivesUsd}<span class="usd-approx">{payout.minArrivesUsd}</span>{/if}
+						</span>
+					</StatRow>
+				{:else}
+					<StatRow
+						label="Min received"
+						strong
+						hint="The floor your slippage tolerance buys you. If the swap cannot deliver at least this much, it is cancelled on chain and you keep your funds."
+					>
+						<span class="stack">
+							<span>{minAmountOut}</span>
+							{#if minAmountOutUsd}<span class="usd-approx">{minAmountOutUsd}</span>{/if}
+						</span>
+					</StatRow>
+				{/if}
+			</div>
 		</div>
 	{:else if poolLoadFailed || poolLoadingRetry}
 		<!-- Loading and failing used to share the amber box and the warning
@@ -276,39 +289,75 @@
 </div>
 
 <style lang="scss">
+	/* Inside the card, under the amounts: no box of its own, as in the
+	   design. Only the opened details get a panel. */
 	.swap-fees {
 		box-sizing: border-box;
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
-		border: 1px solid var(--dash-card-border);
-		border-radius: 16px;
-		background-color: var(--dash-surface);
-		overflow: hidden;
+		font-size: 13px;
+	}
+	.summary {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 0.75rem;
+		flex-wrap: wrap;
+		row-gap: 2px;
+		min-height: 44px;
+		padding: 6px 12px;
+		border: 0;
+		background: transparent;
+		color: var(--swap-text-2, #c3c3d8);
+		font: inherit;
+		font-size: 13px;
+		cursor: pointer;
+		text-align: left;
+	}
+	.summary-rate {
+		min-width: 0;
+		white-space: nowrap;
+	}
+	.summary-right {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		flex-shrink: 0;
+		/* Stays on the right when a narrow card wraps it under the rate. */
+		margin-left: auto;
+		color: var(--swap-muted, #b4b4cc);
+	}
+	.summary-more::before {
+		content: '·';
+		margin-right: 6px;
+	}
+	.summary-right > span:first-child.summary-more::before {
+		content: none;
+	}
+	.chevron {
+		display: inline-flex;
+		transition: transform 0.2s ease;
+		&.open {
+			transform: rotate(180deg);
+		}
+	}
+	.details {
+		display: flex;
+		flex-direction: column;
+		margin: 0 4px 4px;
+		border-radius: 18px;
+		background: var(--swap-buy-bg, rgba(0, 0, 0, 0.28));
+		border: 1px solid var(--swap-buy-border, rgba(255, 255, 255, 0.06));
+		&[hidden] {
+			display: none;
+		}
 	}
 	.rows {
 		display: flex;
 		flex-direction: column;
 		gap: 0.25rem;
 		padding: 0.625rem 1rem 0.5rem;
-	}
-
-	.slippage-row {
-		box-sizing: border-box;
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		flex-wrap: wrap;
-		gap: 0.4rem 0.75rem;
-		min-width: 0;
-		padding: 3px 0;
-	}
-	.slippage-label {
-		display: inline-flex;
-		align-items: center;
-		font-size: 13px;
-		font-weight: 600;
-		color: var(--alt-tx-2, var(--dash-text-muted));
 	}
 
 	.impact-warning {
@@ -324,8 +373,7 @@
 
 		&.shown {
 			min-height: 2rem;
-			padding: 0.375rem 1rem;
-			border-top: 1px solid var(--dash-card-border);
+			padding: 0.375rem 12px;
 		}
 		&.severe {
 			color: var(--dash-accent-red, #ff6b6b);
@@ -345,8 +393,7 @@
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
-		padding: 0.375rem 1rem;
-		border-top: 1px solid var(--dash-card-border);
+		padding: 0.375rem 12px;
 		color: #d97706;
 		font-size: var(--text-sm);
 		font-weight: 600;
@@ -369,18 +416,25 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.125rem;
-		padding: 0.75rem 1rem;
-		border-top: 1px solid var(--dash-card-border);
+		padding: 0.5rem 1rem 0.75rem;
+		border-top: 1px solid var(--swap-buy-border, rgba(255, 255, 255, 0.06));
+	}
+	/* The total closes the fee rows: a hairline over it, as a sum. */
+	.fee-row.total {
+		margin-top: 0.125rem;
+		padding-top: 0.25rem;
+		border-top: 1px solid var(--swap-buy-border, rgba(255, 255, 255, 0.06));
 	}
 	.stack {
 		display: flex;
 		flex-direction: column;
 		align-items: flex-end;
 		gap: 0.125rem;
-		font-family: 'Noto Sans Mono Variable', monospace;
+		/* The card's own font, not a monospace family of its own (owner
+		   17.12: the fonts must match). */
 	}
 	.usd-approx {
-		font-size: var(--text-xs);
+		font-size: 12px;
 		font-weight: 400;
 		color: var(--dash-text-muted);
 	}
@@ -438,10 +492,6 @@
 		.fee-details {
 			padding-left: 0.75rem;
 			padding-right: 0.75rem;
-		}
-		.slippage-row {
-			/* The chips need the full width once the label is on its own line. */
-			align-items: flex-start;
 		}
 	}
 </style>

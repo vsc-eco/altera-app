@@ -1496,13 +1496,18 @@ export function maxHbdForPoolDeposit(
  * `rc_limit`.
  *
  * An HBD input is always one hop (`hiveSwapRcLimit`: a pair is two-hop only
- * when NEITHER side is HBD, since HBD is the hop asset), and a one-hop swap
- * measured at most 896 rc_used on mainnet 11-21. Rounded up, and deliberately
- * well under `SWAP_ONE_HOP_RC_LIMIT`: every milli between the floor and the
- * cap is a milli of HBD the swap cannot reach (see `maxHbdForSwap`), so the
- * floor buys the gas and the cap keeps the headroom.
+ * when NEITHER side is HBD, since HBD is the hop asset). Mainnet dry runs on
+ * 12-17: HBD->ETH 952 rc_used with the Hive return address, HBD->BTC 904
+ * (896 on 11-21). The 900 before was under the first: a swap sized down to it
+ * ran out and was charged the limit. Rounded up, and deliberately well under
+ * `SWAP_ONE_HOP_RC_LIMIT`: every milli between the floor and the cap is a
+ * milli of HBD the swap cannot reach (see `maxHbdForSwap`), so the floor buys
+ * the gas and the cap keeps the headroom.
  */
-export const SWAP_HBD_MIN_RC = 900;
+export const SWAP_HBD_MIN_RC = 1000;
+/** The same for HBD into a custom token's pool: HBD->LASSECASH 1,090 rc_used,
+ *  HBD->STARPRO 996, HBD->3SP 978 (mainnet dry runs, 12-17). */
+export const SWAP_HBD_CUSTOM_MIN_RC = 1200;
 
 /**
  * The `rc_limit` for a swap whose input is HBD already on the Magi ledger.

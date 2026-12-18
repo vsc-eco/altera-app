@@ -44,6 +44,11 @@
 	}
 
 	let value = $state('');
+	/** The `amount` this box last wrote itself. An empty `amount` from outside
+	 *  (the swap card empties Buy when Sell is cleared, and Sell when Buy is)
+	 *  must empty the box; an empty one the box wrote (a lone "." while
+	 *  typing) must not, or the keystroke is lost. */
+	let ownAmount: string | null = null;
 
 	function setErrors(amt: number) {
 		if (amt < min) {
@@ -94,6 +99,7 @@
 				if (!invalid) error = '';
 			}
 			amount = trimOutput(details.valueAsNumber);
+			ownAmount = amount;
 			setErrors(details.valueAsNumber);
 		}
 	});
@@ -103,7 +109,20 @@
 		if (inputId !== forId) inputId = forId;
 	});
 	$effect(() => {
-		if (!amount) return;
+		const next = amount;
+		if (next) {
+			// Whatever set it, the box now stands for this amount: a later
+			// empty one is not the box's own clear from before.
+			ownAmount = next;
+		} else {
+			// Before, an emptied amount was skipped here, so the box kept its
+			// old number: cleared Sell left Buy showing it, and the next key
+			// typed in Buy was added to that stale number (owner 17.12).
+			untrack(() => {
+				if (next !== ownAmount && value !== '') value = '';
+			});
+			return;
+		}
 		untrack(() => {
 			if (amount !== trimOutput(api.valueAsNumber)) {
 				value = amount;

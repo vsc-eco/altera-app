@@ -46,6 +46,7 @@
  *    DID from it. So that channel names the bare address, and the cap is
  *    enforced here rather than discovered by a reverting deposit.
  */
+import { validate as validateBtcAddr, Network as BtcNetwork } from 'bitcoin-address-validation';
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 import { hasPositiveMinAmountOut } from '$lib/sendswap/utils/minAmountOut';
 import { getDidFromUsername } from '$lib/getAccountName';
@@ -53,6 +54,7 @@ import { hiveRegex } from '$lib/auth/validateHiveUsername';
 import { CoinAmount } from '$lib/currency/CoinAmount';
 import { toChainUnits } from '$lib/currency/chainAmount';
 import { EVM_MIN_ETH_DEPOSIT_WEI } from '$lib/constants';
+import { isVscTestnet } from '../../../client';
 
 /**
  * Whether `amountEth` (ETH, as typed) reaches the bridge's minimum deposit. The
@@ -194,16 +196,15 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 		// absent key cannot be told apart from a lost one.
 		destinationChain = 'MAGI';
 	} else if (input.toNetwork === Network.btcMainnet.value) {
-		// The router pays out on Bitcoin only with a Bitcoin return address for
-		// the sender, and an Ethereum sender has none the BTC contract can name.
-		return {
-			ok: false,
-			error: `A swap paid with ${payLabel} can settle on Magi, Hive or Ethereum.`
-		};
+		// Paid out on Bitcoin by the router through the BTC mapping, to a plain
+		// Bitcoin address (evm-mapping f0668ee, owner 12-17). A payout the BTC
+		// contract refuses reverts the swap, and the deposit goes back to the
+		// sender on Ethereum, never to a Magi balance.
+		destinationChain = 'BTC';
 	} else {
 		return {
 			ok: false,
-			error: `A swap paid with ${payLabel} can settle on Magi, Hive or Ethereum.`
+			error: `A swap paid with ${payLabel} can settle on Magi, Hive, Ethereum or Bitcoin.`
 		};
 	}
 
@@ -211,7 +212,17 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 	if (!raw) return { ok: false, error: 'Enter a receiver.' };
 
 	let recipient: string;
-	if (destinationChain === 'ETH') {
+	if (destinationChain === 'BTC') {
+		// A plain address on the Bitcoin network the bridge pairs with (mainnet;
+		// testnet3 on the Magi testnet, which pairs with Sepolia): the bridge
+		// takes nothing else for a Bitcoin payout (a Hive name, 0x or DID leaves
+		// the swap unrun and the deposit goes back), and the BTC contract
+		// refuses another network's address.
+		if (!validateBtcAddr(raw, isVscTestnet() ? BtcNetwork.testnet : BtcNetwork.mainnet)) {
+			return { ok: false, error: 'Enter a Bitcoin address to receive on Bitcoin.' };
+		}
+		recipient = raw;
+	} else if (destinationChain === 'ETH') {
 		const addr = raw.replace(/^did:pkh:eip155:1:/i, '');
 		if (!/^0x[0-9a-fA-F]{40}$/.test(addr) || /^0x0{40}$/.test(addr)) {
 			return { ok: false, error: 'Enter an Ethereum address to receive on Ethereum.' };
@@ -253,12 +264,19 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 	// bytes on "&" and reads each part as `key=value`, so percent-encoding a
 	// value would be stored and compared encoded. The pieces here are a DID, a
 	// coin value, a chain name and digits — none can contain "&" or "=".
-	const parts = [
-		`swap_to=${recipient}`,
-		`asset_out=${input.toCoin}`,
-		`min_amount_out=${min}`,
-		`destination_chain=${destinationChain}`
-	];
+	// The bridge reads one-letter keys as the long ones (EXPLICIT-1 / D1,
+	// `expandInstructionKey`). A Bitcoin payout on the 128-byte deposit channel
+	// needs them: a 62-character taproot address with the long keys is 128
+	// bytes before the floor's digits run long.
+	const short = channel === 'deposit_recipient' && destinationChain === 'BTC';
+	const parts = short
+		? [`s=${recipient}`, `a=${input.toCoin}`, `m=${min}`, `c=${destinationChain}`]
+		: [
+				`swap_to=${recipient}`,
+				`asset_out=${input.toCoin}`,
+				`min_amount_out=${min}`,
+				`destination_chain=${destinationChain}`
+			];
 	if (parts.length > MAX_DEPOSIT_INSTRUCTIONS) {
 		// Unreachable with today's fields; the cap is the contract's, so the
 		// check belongs here rather than in a comment.
@@ -274,8 +292,8 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 			return {
 				ok: false,
 				error:
-					`This swap's instructions are ${bytes} bytes and a ${payLabel} deposit can carry ` +
-					`${MAX_DEPOSIT_RECIPIENT_BYTES}. A shorter receiver name would fit.`
+					`Too long for a ${payLabel} deposit (${bytes} of ${MAX_DEPOSIT_RECIPIENT_BYTES} bytes). ` +
+					`Send to a Hive username instead.`
 			};
 		}
 	}

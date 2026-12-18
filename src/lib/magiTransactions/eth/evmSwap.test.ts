@@ -47,16 +47,16 @@ describe('evmSwapRcLimit', () => {
 		// 12.5 HBD held, 10 HBD swapped: a limit of 10,000 would reserve it out from under the pull.
 		expect(evmSwapRcLimit(12_500, 10_000, 0, false)).toEqual({ ok: true, rcLimit: 2500 });
 	});
-	it('a one-hop swap needs 1,000 spendable (as before), a two-hop one 1,600 (the most one used)', () => {
+	it('a one-hop swap needs 1,000 spendable (as before), a two-hop one 2,200 (the most one used)', () => {
 		expect(evmSwapRcLimit(1_000, 0, 0, false)).toEqual({ ok: true, rcLimit: 1000 });
 		expect(evmSwapRcLimit(999, 0, 0, false)).toMatchObject({ ok: false, needed: 1000 });
-		expect(evmSwapRcLimit(1_599, 0, 0, false, undefined, EVM_TWO_HOP_SWAP_MIN_RC)).toMatchObject({
+		expect(evmSwapRcLimit(2_199, 0, 0, false, undefined, EVM_TWO_HOP_SWAP_MIN_RC)).toMatchObject({
 			ok: false,
-			needed: 1600
+			needed: 2200
 		});
-		expect(evmSwapRcLimit(1_600, 0, 0, false, undefined, EVM_TWO_HOP_SWAP_MIN_RC)).toEqual({
+		expect(evmSwapRcLimit(2_200, 0, 0, false, undefined, EVM_TWO_HOP_SWAP_MIN_RC)).toEqual({
 			ok: true,
-			rcLimit: 1600
+			rcLimit: 2200
 		});
 	});
 	it('leaves room for the allowance op in the header', () => {

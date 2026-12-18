@@ -70,7 +70,7 @@ export function connectedIdentity(args: {
 			kind: 'reject',
 			message:
 				'Altera cannot use a Taproot (bc1p…) Bitcoin address yet. Switch your wallet to its ' +
-				'payment address — one starting with bc1q, 1 or 3 — and connect again.'
+				'payment address - one starting with bc1q, 1 or 3 - and connect again.'
 		};
 	}
 

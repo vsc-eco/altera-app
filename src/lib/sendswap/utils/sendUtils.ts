@@ -44,9 +44,12 @@ import {
 	sizeEvmPayoutSwap,
 	sizeHbdSwap,
 	swapHbdCapMessage,
-	maxHbdForSwap
+	maxHbdForSwap,
+	SWAP_HBD_MIN_RC,
+	SWAP_HBD_CUSTOM_MIN_RC
 } from '$lib/magiTransactions/hive/vscOperations/rcSizing';
 import { BTC_MAPPING_CONTRACT_ID, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants';
+import { isNativeAsset } from '$lib/pools/assets';
 import {
 	fetchCustomTokens,
 	fetchTransferableTokens,
@@ -56,7 +59,7 @@ import {
 import { assertBtcRecipientAllowed } from './btcAddressGuard';
 import { getCustomTokenTransferOp } from '$lib/magiTransactions/hive/vscOperations/customTokenTransfer';
 import { magiRecipient, magiSettlementMismatch, sameMagiAccount } from './magiRecipient';
-import { isVscTestnet } from '../../../client';
+import { getHbdAssetName, getHiveAssetName, isVscTestnet } from '../../../client';
 import {
 	accountBalance,
 	type AccountBalance,
@@ -686,7 +689,7 @@ export async function send(
 	}
 	if (!fromCoin || !toCoin) {
 		const missing = !fromCoin ? details.from!.coin : details.to!.coin;
-		const msg = `${missing.label} can't be used here — it isn't a swappable asset on this network.`;
+		const msg = `${missing.label} can't be used here - it isn't a swappable asset on this network.`;
 		setStatus(msg, true);
 		return new Error(msg);
 	}
@@ -725,8 +728,9 @@ export async function send(
 			// getEVMOpType below with a Hive source and sign an op that moves nothing
 			// from Hive; the swap page does not offer that source to wallet logins.
 			if (details instanceof SwapTxState && fromNetwork.value === Network.hiveMainnet.value) {
-				const msg =
-					'HIVE and HBD on Hive need a Hive wallet: sign in with Keychain or HiveAuth, or swap them from your Magi balance.';
+				const asset =
+					details.from?.coin.value === Coin.hbd.value ? getHbdAssetName() : getHiveAssetName();
+				const msg = `Connect a Hive wallet to swap ${asset}.`;
 				setStatus(msg, true);
 				return new Error(msg);
 			}
@@ -828,7 +832,7 @@ export async function send(
 			);
 
 			if (!isBtcWallet && !wagmiConfig) {
-				throw new Error('EVM wallet not initialised — click Connect Wallet first');
+				throw new Error('EVM wallet not initialised - click Connect Wallet first');
 			}
 			const id = await (
 				isBtcWallet
@@ -1126,19 +1130,25 @@ export async function send(
 					undefined,
 					needsDeposit
 				);
-				const sizing = await sizeHbdSwap(auth.value.did, fromCa.amount, cap);
+				// What the route costs at least: more into a custom token's pool.
+				const minRc = isNativeAsset(toCoin.coin.value) ? SWAP_HBD_MIN_RC : SWAP_HBD_CUSTOM_MIN_RC;
+				const sizing = await sizeHbdSwap(auth.value.did, fromCa.amount, cap, minRc);
 				// `undefined` is the node declining to answer, not a refusal: go
 				// with the route's own limit rather than block a swap that may be
 				// perfectly affordable.
 				if (sizing && !sizing.ok) {
 					const rc = get(accountBalance).bal;
-					const maxHbd = maxHbdForSwap(Number(rc.resource_credits ?? 0), Number(rc.hbd ?? 0));
+					const maxHbd = maxHbdForSwap(
+						Number(rc.resource_credits ?? 0),
+						Number(rc.hbd ?? 0),
+						minRc
+					);
 					// Quote the cap in HBD when there IS an amount that would go
 					// through; fall back to the RC wording when even the floor is
 					// unaffordable, since then no smaller swap helps either.
 					const msg =
 						maxHbd > 0 && maxHbd < fromCa.amount
-							? swapHbdCapMessage(maxHbd)
+							? swapHbdCapMessage(maxHbd, minRc)
 							: rcShortfallMessage(sizing, 'swap');
 					setStatus(msg, true);
 					return new Error(msg);
@@ -1386,7 +1396,7 @@ export async function send(
 		if (auth.value?.provider === 'reown') {
 			setStatus('Preparing transaction for signing…');
 			if (!wagmiConfig) {
-				throw new Error('EVM wallet not initialised — click Connect Wallet first');
+				throw new Error('EVM wallet not initialised - click Connect Wallet first');
 			}
 			const client = createClient(auth.value.did);
 			const evmOp = getEVMOpType(

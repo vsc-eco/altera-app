@@ -2,6 +2,7 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { KeyTypes } from '@aioha/aioha';
 	import { getAuth } from '$lib/auth/store';
+	import HiveLogin from '$lib/auth/HiveLogin.svelte';
 	import { vscNetworkId } from '../../../client';
 	import { gqlEndpoints, configuredGqlEndpoints } from '$lib/nodeSelection/select';
 	import '@vsc.eco/market-widget/styles.css';
@@ -88,10 +89,8 @@
 <h1>NFT Market</h1>
 
 {#if !username}
-	<p class="error">
-		The NFT marketplace requires a Hive account. Please
-		<a href="/logout">logout</a> and sign in with Hive.
-	</p>
+	<p class="error">Connect a Hive wallet to use the NFT market.</p>
+	<HiveLogin label="Connect Hive wallet" />
 {:else if !ready}
 	<p class="muted">Loading widget…</p>
 {/if}

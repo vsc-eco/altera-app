@@ -58,11 +58,11 @@
 	const rcLoading = $derived($accountBalance.loading);
 	const rcDisplay = $derived(
 		rcLoading
-			? 'MAGI RC: —'
+			? 'MAGI RC: -'
 			: `MAGI RC: ${formatAmountGrouped(rc.now, 0)} / ${formatAmountGrouped(rc.max, 0)}`
 	);
 	const rcCompact = $derived(
-		rcLoading ? 'RC —' : `RC ${compactCount(rc.now)} / ${compactCount(rc.max)}`
+		rcLoading ? 'RC -' : `RC ${compactCount(rc.now)} / ${compactCount(rc.max)}`
 	);
 
 	type MenuName = 'wallet' | 'market' | 'account' | null;

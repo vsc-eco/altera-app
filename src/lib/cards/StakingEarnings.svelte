@@ -19,15 +19,15 @@
 		toDisplay($accountBalance.bal.hbd_savings, Coin.hbd.decimalPlaces)
 	);
 
-	const aprLabel = $derived($sHbdAprStore !== null ? `${$sHbdAprStore}%` : '—');
+	const aprLabel = $derived($sHbdAprStore !== null ? `${$sHbdAprStore}%` : '-');
 
 	// Estimated accrual at the current balance × APR (the arithmetic is in
 	// `$lib/calc`). HBD ≈ $1, so these double as approximate USD values.
 	// '—' while the APR is loading or the user holds no sHBD.
 	const earnings = $derived(stakingEarnings(hbdSavings, $sHbdAprStore ?? 0));
 	const hasEstimate = $derived($sHbdAprStore !== null && hbdSavings !== 0);
-	const todayLabel = $derived(hasEstimate ? `$${earnings.daily.toFixed(3)}` : '—');
-	const monthLabel = $derived(hasEstimate ? `$${earnings.monthly.toFixed(2)}` : '—');
+	const todayLabel = $derived(hasEstimate ? `$${earnings.daily.toFixed(3)}` : '-');
+	const monthLabel = $derived(hasEstimate ? `$${earnings.monthly.toFixed(2)}` : '-');
 
 	// sHBD interest is the VSC gateway's L1 HBD-savings interest: the gateway
 	// holds the backing HBD in Hive savings, and when it RECEIVES that interest
@@ -37,7 +37,7 @@
 	const PAYOUT_PERIOD_DAYS = 30;
 	const nextPayoutLabel = $derived.by(() => {
 		const lastPayoutBlock = $accountBalance.bal.hbd_claim;
-		if (hbdSavings === 0 || !lastPayoutBlock) return '—';
+		if (hbdSavings === 0 || !lastPayoutBlock) return '-';
 		const next = getDateFromBlockHeight(lastPayoutBlock).add(PAYOUT_PERIOD_DAYS, 'days');
 		return next.isAfter(moment()) ? `≈ ${next.fromNow(true)}` : 'soon';
 	});

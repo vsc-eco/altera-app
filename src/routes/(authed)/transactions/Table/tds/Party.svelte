@@ -18,7 +18,7 @@
 		account,
 		memo,
 		/** Shown in place of an unknown party, e.g. a pending row's recipient. */
-		placeholder = '\u2014'
+		placeholder = '-'
 	}: { account: string | undefined; memo?: string | undefined; placeholder?: string } = $props();
 
 	const name = $derived(account ? getUsernameFromDid(account) : '');

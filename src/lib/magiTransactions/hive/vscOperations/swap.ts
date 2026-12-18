@@ -8,6 +8,7 @@ import { CoinAmount } from '$lib/currency/CoinAmount';
 import { vscNetworkId, DEX_ROUTER_CONTRACT_ID } from '../../../../client';
 import { BTC_MAPPING_CONTRACT_ID, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants';
 import { toChainUnits } from '$lib/currency/chainAmount';
+import { isNativeAsset } from '$lib/pools/assets';
 import { getCryptoPrices } from '$lib/sendswap/v4v/api-types/cryptoprices';
 
 export const ALTERA_FEE_BENEFICIARY = 'hive:altera.app';
@@ -105,9 +106,20 @@ export function applyAlteraFeeBig(amountSmallestUnits: bigint): bigint {
  */
 export const SWAP_CONTRACT_ID = DEX_ROUTER_CONTRACT_ID;
 
-/** rc_limit of a swap kept on Magi signed by a Hive wallet (see getHiveSwapOp). */
-export const SWAP_ONE_HOP_RC_LIMIT = 1400;
-export const SWAP_TWO_HOP_RC_LIMIT = 2400;
+/** rc_limit of a swap signed by a Hive wallet (see getHiveSwapOp), kept on
+ *  Magi or paid out on Hive: 1.5x the most each kind used in the 12-17
+ *  mainnet dry runs (every pair, each way, kept on Magi, paid out on Hive, and
+ *  with the Hive wallet's return address). One that runs out is charged its
+ *  whole limit.
+ *  One hop: BTC->HBD paid out on Hive 975 (HBD->ETH from the Hive wallet
+ *  952), so 1,500; the 1,400 before left the first 1.44x.
+ *  Two hops: STARPRO->LASSECASH 2,112, so 3,200; the 2,400 before left a
+ *  custom-to-custom swap 14% headroom. */
+export const SWAP_ONE_HOP_RC_LIMIT = 1500;
+export const SWAP_TWO_HOP_RC_LIMIT = 3200;
+/** One hop through a custom token's pool: LASSECASH->HBD paid out on Hive
+ *  1,176 (1,103 kept on Magi; HBD->LASSECASH 1,090), 1.5x of it. */
+export const SWAP_CUSTOM_ONE_HOP_RC_LIMIT = 1800;
 /** RC on top for a swap paid from the Hive wallet (return_address on HIVE). */
 export const HIVE_RETURN_EXTRA_RC = 600;
 
@@ -290,7 +302,9 @@ export function hiveSwapRcLimit(
 		? 10000
 		: twoHop
 			? SWAP_TWO_HOP_RC_LIMIT
-			: SWAP_ONE_HOP_RC_LIMIT;
+			: !isNativeAsset(assetIn.value) || !isNativeAsset(assetOut.value)
+				? SWAP_CUSTOM_ONE_HOP_RC_LIMIT
+				: SWAP_ONE_HOP_RC_LIMIT;
 	if (returnToHive && assetIn.value === Coin.hive.value) rcLimit += HIVE_RETURN_EXTRA_RC;
 	// Never above what the HBD input leaves payable. A sized limit only ever
 	// lowers the route's cap, so a swap with RC headroom is unchanged.

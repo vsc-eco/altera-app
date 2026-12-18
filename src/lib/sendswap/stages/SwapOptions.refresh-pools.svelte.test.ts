@@ -6,7 +6,7 @@
  * sources stubbed: pool reserves come from a mutable "chain".
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/svelte';
+import { render, cleanup, screen, fireEvent } from '@testing-library/svelte';
 
 type Pool = {
 	contractId: string;
@@ -146,9 +146,17 @@ async function openSwap(from: C, to: C, amount: string) {
 	h.state = st;
 	const before = h.calls.length;
 	render(SwapOptions, { props: { editStage: () => {} } as never });
+	// A Magi pair is reached through Advanced, which is off whenever the card
+	// opens (owner 17.12): turn it on and pick the pair, as a user does.
+	await fireEvent.click(screen.getByRole('checkbox', { name: 'Advanced' }));
+	st.from = { coin: from as never, network: Network.magi };
+	st.to = { coin: to as never, network: Network.magi };
 	await until(() => h.calls.length > before + 1);
 	await new Promise((r) => setTimeout(r, 300));
-	st.fromAmount = amount; // the user types the amount once the pools are in
+	// The user types the amount once the pools are in.
+	const sell = document.querySelector('.swap-section input') as HTMLInputElement;
+	sell.focus();
+	await fireEvent.input(sell, { target: { value: amount } });
 	await until(() => !!st.minAmountOut);
 	return st;
 }

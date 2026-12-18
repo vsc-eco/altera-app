@@ -3,7 +3,6 @@
 	// unmapERC20). The BitcoinMainnetWithdraw flow with an Ethereum address:
 	// the bridge itself refuses a vault or zero-address destination, and the
 	// dry run in sendUtils shows its reason before anything is signed.
-	import { getAuth } from '$lib/auth/store';
 	import AmountInput from '$lib/currency/AmountInput.svelte';
 	import { CoinAmount } from '$lib/currency/CoinAmount';
 	import { Coin, Network, type CoinOnNetwork } from '$lib/sendswap/utils/sendOptions';
@@ -36,7 +35,6 @@
 	let { editStage, open }: { editStage: (complete: boolean) => void; open: boolean } = $props();
 
 	const txState = useWithdrawState();
-	const auth = $derived(getAuth()());
 
 	const assetCoin = $derived(txState.from?.coin ?? Coin.eth);
 	let coinAmount = $state(new CoinAmount(0, Coin.eth));
@@ -44,16 +42,8 @@
 	let ethAddress = $state('');
 	let ethAddressError = $state<string | undefined>(undefined);
 	let isEthAddressValid = $state(false);
-	let previousOpen: boolean | undefined;
-
-	// Autofill the address when the user is logged in with an Ethereum wallet.
-	$effect(() => {
-		if (!open || open === previousOpen) return;
-		previousOpen = open;
-		if (auth.value?.did?.startsWith('did:pkh:eip155:') && auth.value?.address && !ethAddress) {
-			onAddressInput(auth.value.address);
-		}
-	});
+	// The address opens empty, never filled from the login (owner 17.12): the
+	// user types where the funds go.
 
 	// The bridge charges its Ethereum gas fee in the withdrawn asset; taking it
 	// from the amount lets "max" go through. For USDC the bridge always takes it

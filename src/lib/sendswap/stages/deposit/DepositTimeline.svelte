@@ -403,7 +403,7 @@
 									type="button"
 									disabled
 									title="Searching for other assets is not available yet"
-									aria-label="Search for another asset — not available yet"
+									aria-label="Search for another asset - not available yet"
 								>
 									<Search size={14} />
 									<span>Other</span>

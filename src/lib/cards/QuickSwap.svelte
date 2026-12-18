@@ -882,9 +882,9 @@
 
 	/** What a refused source needs, for the picker's tooltip. */
 	function blockedReason(value: string): string {
-		if (value === Coin.btc.value) return 'Connect a Bitcoin wallet to pay with BTC';
+		if (value === Coin.btc.value) return 'Connect a Bitcoin wallet to swap BTC';
 		if (value === Coin.hive.value || value === Coin.hbd.value) {
-			return `Log in with Hive to pay with ${value.toUpperCase()}`;
+			return `Connect a Hive wallet to swap ${value.toUpperCase()}`;
 		}
 		return 'Not supported by your wallet';
 	}
@@ -1115,7 +1115,7 @@
 		swapStatus = '';
 
 		if (!auth.value) {
-			setError('Connect your wallet first');
+			setError('Connect a wallet to swap.');
 			return false;
 		}
 		if (!txState.from || !txState.to) {
@@ -1166,30 +1166,13 @@
 			return false;
 		}
 		if (exceedsPoolDepth) {
-			setError('Amount exceeds 50% of pool depth — reduce the amount to continue');
+			setError('Amount exceeds 50% of pool depth - reduce the amount to continue');
 			return false;
 		}
 
 		const fromCoinDef = txState.from.coin;
-		const provider = auth.value.provider;
-		const did = auth.value.did ?? '';
-		const isHiveAsset =
-			fromCoinDef.value === Coin.hive.value || fromCoinDef.value === Coin.hbd.value;
-		const isBtcAsset = fromCoinDef.value === Coin.btc.value;
-		// Reown now supports both EVM (eip155) and Bitcoin (bip122) via
-		// the AppKit BitcoinAdapter; the resolved DID tells us which.
-		const isReownBtc = provider === 'reown' && did.startsWith('did:pkh:bip122:');
-		const isReownEvm = provider === 'reown' && did.startsWith('did:pkh:eip155:');
-
-		if (provider === 'reown' && isHiveAsset) {
-			setError('HIVE/HBD requires a Hive wallet — connect via Hive Keychain or HiveAuth');
-			return false;
-		}
-		if (isReownEvm && isBtcAsset) {
-			setError('Your EVM wallet cannot sign BTC — connect a Bitcoin wallet instead');
-			return false;
-		}
-		// Any other source the login cannot pay from (a Hive login and BTC).
+		// A source the login cannot pay from (a wallet login and HIVE/HBD, an
+		// EVM or Hive login and BTC): say which wallet to connect.
 		if (!isFromTokenAllowed(fromCoinDef.value)) {
 			setError(blockedReason(fromCoinDef.value));
 			return false;
@@ -1530,7 +1513,7 @@
 				const txOps: CallContractTransaction[] = prepared.ops;
 
 				if (!wagmiConfig) {
-					setError('Connect an EVM wallet first');
+					setError(`Connect an EVM wallet to swap ${coinDisplayLabel(fromCoinDef)}.`);
 					return;
 				}
 				const client = createClient(caller);
@@ -1827,7 +1810,7 @@
 				<div class="detail-row">
 					<span class="detail-label">Rate</span>
 					<span class="detail-value"
-						>{fromInTo ? `1 ${txState.from.coin.label} ≈ ${fromInTo}` : '—'}</span
+						>{fromInTo ? `1 ${txState.from.coin.label} ≈ ${fromInTo}` : '-'}</span
 					>
 				</div>
 				<div class="detail-row">
@@ -1841,7 +1824,7 @@
 						{#if totalSwapFeeUsd !== null}
 							≈ {formatUsdCost(totalSwapFeeUsd)}
 						{:else}
-							—
+							-
 						{/if}
 					</span>
 				</div>
@@ -1877,7 +1860,7 @@
 							{formatFee(swapResult.minAmountOut, txState.to.coin.decimalPlaces)}
 							{txState.to.coin.unit}
 						{:else}
-							—
+							-
 						{/if}
 					</span>
 				</div>
@@ -1891,7 +1874,7 @@
 							class:bad={priceImpactPct >= 10}>{priceImpactPct.toFixed(2)}%</span
 						>
 					{:else}
-						<span class="detail-value">—</span>
+						<span class="detail-value">-</span>
 					{/if}
 				</div>
 			</div>
@@ -1916,7 +1899,7 @@
 					: 'Amount exceeds your wallet balance.'}
 			</p>
 		{:else if exceedsPoolDepth}
-			<p class="swap-status error">Amount exceeds 50% of pool depth — reduce the amount.</p>
+			<p class="swap-status error">Amount exceeds 50% of pool depth - reduce the amount.</p>
 		{/if}
 	</div>
 	<!-- end .swap-middle -->
@@ -2056,13 +2039,9 @@
 					>
 						<img src={token.icon} alt={token.label} class="chip-icon" />
 						<span>{coinDisplayLabel(token)}</span>
-						<!-- A chip can be both the current FROM/TO *and* blocked as a FROM pick
-						     (e.g. BTC is your TO but can't be a source on a Hive wallet). Show the
-						     role badge whenever selected, and the tooltip independently when blocked,
-						     so the role label isn't suppressed on a dimmed chip. -->
-						{#if isSelected}
-							<span class="chip-role-badge">{isFrom ? 'FROM' : 'TO'}</span>
-						{/if}
+						<!-- No FROM/TO badge on a chip (owner 17.12: it popped up above
+						     the tokens and confused; which side is being picked is
+						     obvious). A blocked source still gets its tooltip. -->
 						{#if walletBlocked}
 							<Tooltip>{blockedReason(token.value)}</Tooltip>
 						{/if}
@@ -2659,23 +2638,6 @@
 		&.muted {
 			position: relative;
 			border-color: var(--dash-accent-purple);
-		}
-		.chip-role-badge {
-			position: absolute;
-			top: -0.4rem;
-			left: 50%;
-			transform: translateX(-50%);
-			font-size: 0.5rem;
-			font-weight: 700;
-			letter-spacing: 0.04em;
-			text-transform: uppercase;
-			color: #fff;
-			background: var(--dash-accent-purple, #6f6af8);
-			border-radius: 4px;
-			padding: 0.15rem 0.3rem 0.1rem;
-			line-height: 1;
-			pointer-events: none;
-			z-index: 1;
 		}
 		.chip-icon {
 			width: 1.25rem;

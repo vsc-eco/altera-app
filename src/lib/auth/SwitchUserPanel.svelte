@@ -61,7 +61,7 @@
 		// account_changed updates the auth store and clears account-scoped data.
 		const ok = aioha.switchUser(name);
 		if (!ok) {
-			switchError = `Couldn't switch to @${name} — its session may have expired. Remove it and connect again.`;
+			switchError = `Couldn't switch to @${name} - its session may have expired. Remove it and connect again.`;
 			return;
 		}
 		switchUserPanelOpen.set(false);

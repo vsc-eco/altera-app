@@ -380,7 +380,7 @@
 					a muted colour on either element loses to the dialog's primary
 					text colour. -->
 				<div class="rc-cap-note">
-					Max {(hbdDepositCap / 1000).toFixed(3)} HBD — {(depositMinRc / 1000).toFixed(3)} HBD
+					Max {(hbdDepositCap / 1000).toFixed(3)} HBD - {(depositMinRc / 1000).toFixed(3)} HBD
 					is held back to pay this deposit's RC.
 				</div>
 			{/if}

@@ -39,6 +39,7 @@ export {
 	addLiquidityRcLimit,
 	maxHbdForPoolDeposit,
 	SWAP_HBD_MIN_RC,
+	SWAP_HBD_CUSTOM_MIN_RC,
 	hbdSwapRcLimit,
 	maxHbdForSwap
 } from '$lib/calc';
@@ -225,7 +226,7 @@ export function poolDepositHbdCapMessage(maxHbdMilli: number, minRc: number): st
 	return (
 		`Not enough HBD left to pay for this deposit: you can add at most ${max} HBD ` +
 		`right now. Magi holds back ${held} HBD of your balance to pay the deposit's ` +
-		`RC, because your free RC allowance is currently used up — it frees up again ` +
+		`RC, because your free RC allowance is currently used up - it frees up again ` +
 		`as recent activity ages out, or right away if you deposit more HBD to Magi.`
 	);
 }
@@ -243,11 +244,13 @@ export function poolDepositHbdCapMessage(maxHbdMilli: number, minRc: number): st
 export async function sizeHbdSwap(
 	did: string,
 	hbdPulledFromMagi: number,
-	cap: number
+	cap: number,
+	/** SWAP_HBD_CUSTOM_MIN_RC for HBD into a custom token's pool. */
+	minRc: number = SWAP_HBD_MIN_RC
 ): Promise<RcSizing | undefined> {
 	const rc = await fetchRcAndHbd(did);
 	if (!rc) return undefined;
-	return hbdSwapRcLimit(rc.available, rc.hbdMilli, hbdPulledFromMagi, cap);
+	return hbdSwapRcLimit(rc.available, rc.hbdMilli, hbdPulledFromMagi, cap, minRc);
 }
 
 /**
@@ -262,7 +265,7 @@ export function swapHbdCapMessage(maxHbdMilli: number, minRc: number = SWAP_HBD_
 	return (
 		`Not enough HBD left to pay for this swap: you can swap at most ${max} HBD ` +
 		`right now. Magi holds back ${held} HBD of your balance to pay the swap's ` +
-		`RC, because your free RC allowance is currently used up — it frees up again ` +
+		`RC, because your free RC allowance is currently used up - it frees up again ` +
 		`as recent activity ages out, or right away if you deposit more HBD to Magi.`
 	);
 }

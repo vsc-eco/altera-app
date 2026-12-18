@@ -1,7 +1,8 @@
 <!--
 	Paying a swap from Ethereum or Bitcoin with a login that is not that
 	wallet. The owner's rule (17.12): the asset paid must be in the connected
-	wallet, so the card says to connect it, and nothing else. Review stays shut
+	wallet, so the card says to connect it, and nothing else: "Connect an EVM
+	wallet to swap USDC." (owner 17.12: no chain, no "pay"). Review stays shut
 	until it is (`walletNeededToPay`).
 
 	The Hive case keeps its own notice (HiveSourceConnectNotice): connecting a
@@ -29,8 +30,6 @@
 
 	const auth = $derived(getAuth()());
 	const walletName = $derived(wallet === 'evm' ? 'an EVM wallet' : 'a Bitcoin wallet');
-	/** The chain by name: the Bitcoin network's label is "BTC Mainnet". */
-	const chainName = $derived(wallet === 'evm' ? 'Ethereum' : 'Bitcoin');
 	const buttonLabel = $derived(wallet === 'evm' ? 'Connect EVM wallet' : 'Connect Bitcoin wallet');
 	const hiveName = $derived(auth.value?.provider === 'aioha' ? auth.value.username : undefined);
 
@@ -72,7 +71,7 @@
 
 <div class="wallet-connect-notice">
 	<p class="wallet-connect-text">
-		Connect {walletName} to pay with {assetLabel} on {chainName}.
+		Connect {walletName} to swap {assetLabel}.
 	</p>
 	<div class="wallet-connect-action">
 		<PillButton styleType="outline" onclick={connect}>{buttonLabel}</PillButton>

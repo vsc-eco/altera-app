@@ -74,8 +74,8 @@ const closeDialog = async () => {
 describe('Hive login, ETH on Ethereum', () => {
 	it('says to connect an EVM wallet and that it signs out of Hive', () => {
 		render(Notice, { props: { wallet: 'evm', assetLabel: 'ETH' } });
-		expect(document.body.textContent).toMatch(
-			/Connect an EVM wallet to pay with ETH on Ethereum\./
+		expect(document.querySelector('.wallet-connect-text')?.textContent?.trim()).toBe(
+			'Connect an EVM wallet to swap ETH.'
 		);
 		expect(screen.getByRole('button', { name: 'Connect EVM wallet' })).toBeTruthy();
 		expect(document.body.textContent).toMatch(/This signs you out of @alice\./);
@@ -150,8 +150,8 @@ describe('EVM login, BTC on Bitcoin', () => {
 			value: { did: EVM_DID, provider: 'reown', logout: evmLogout }
 		};
 		render(Notice, { props: { wallet: 'btc', assetLabel: 'BTC' } });
-		expect(document.body.textContent).toMatch(
-			/Connect a Bitcoin wallet to pay with BTC on Bitcoin\./
+		expect(document.querySelector('.wallet-connect-text')?.textContent?.trim()).toBe(
+			'Connect a Bitcoin wallet to swap BTC.'
 		);
 		expect(document.body.textContent).not.toMatch(/signs you out/);
 		await fireEvent.click(screen.getByRole('button', { name: 'Connect Bitcoin wallet' }));

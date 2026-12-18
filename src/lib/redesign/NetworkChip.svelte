@@ -33,7 +33,7 @@
 			icon: FlaskConical,
 			label: PRESETS['vsc-testnet'].label,
 			title:
-				'Testnet — balances and transactions here are not real money. Change it in Preferences.'
+				'Testnet - balances and transactions here are not real money. Change it in Preferences.'
 		},
 		// Not "not real money": custom is anything that is not a preset, and
 		// that includes mainnet with a hand-edited asset name, where the funds
@@ -41,7 +41,7 @@
 		custom: {
 			icon: SlidersHorizontal,
 			label: 'Custom',
-			title: 'Custom chain settings — check them in Preferences before you sign.'
+			title: 'Custom chain settings - check them in Preferences before you sign.'
 		}
 	};
 

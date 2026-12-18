@@ -27,7 +27,7 @@
 	<Notice
 		tone="warn"
 		title="BTC withdrawals are slower right now."
-		hint="The Bitcoin vault is rotating: funds are being swept from one vault generation to the next, and a withdrawal has to wait for that sweep. Expect up to about an hour on chain. Your balance is not affected — only the payout is slower than usual."
+		hint="The Bitcoin vault is rotating: funds are being swept from one vault generation to the next, and a withdrawal has to wait for that sweep. Expect up to about an hour on chain. Your balance is not affected - only the payout is slower than usual."
 	>
 		A withdrawal can take up to about an hour to arrive.
 	</Notice>

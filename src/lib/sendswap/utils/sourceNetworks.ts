@@ -196,3 +196,30 @@ export function walletNeededToPay(network: string, auth: AuthStateLike): SourceW
 	}
 	return undefined;
 }
+
+/**
+ * The asset the swap card opens on for the connected wallet (owner 17.12):
+ * HIVE on Hive for a Hive wallet (Keychain, HiveAuth, HiveSigner, Ledger,
+ * Peak Vault, MetaMask Snap), ETH on Ethereum for an EVM wallet (MetaMask,
+ * WalletConnect, Coinbase and the rest Reown connects), BTC on Bitcoin for a
+ * Bitcoin wallet (Leather, Xverse, ...).
+ *
+ * Decided by the wallet's family, not its brand, through `walletNeededToPay`:
+ * the same rule that asks for a wallet to be connected, so the card can never
+ * open on an asset it would then say needs another wallet. `undefined` until
+ * a login has resolved.
+ */
+export function walletOwnSource(
+	auth: AuthStateLike
+): { coin: 'hive' | 'eth' | 'btc'; network: Network } | undefined {
+	if (auth?.status !== 'authenticated' || !auth.value) return undefined;
+	const own: [Network, 'hive' | 'eth' | 'btc'][] = [
+		[Network.hiveMainnet, 'hive'],
+		[Network.ethMainnet, 'eth'],
+		[Network.btcMainnet, 'btc']
+	];
+	for (const [network, coin] of own) {
+		if (walletNeededToPay(network.value, auth) === undefined) return { coin, network };
+	}
+	return undefined;
+}

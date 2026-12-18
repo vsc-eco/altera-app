@@ -64,7 +64,7 @@
 		{...attributes}
 		type="button"
 		class={{ ...badgeClass, explainable: true }}
-		aria-label="{status} — show why"
+		aria-label="{status} - show why"
 		onclick={(e) => {
 			// The whole row is clickable and opens the transaction detail
 			// panel; this button has its own job.

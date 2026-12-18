@@ -77,7 +77,7 @@ describe('Complete: withdrawals', () => {
 			true
 		);
 		const { unmount } = render(Harness, { txState: s });
-		expect(body()).toMatch(/about 0\.018756262683500000 ETH/);
+		expect(body()).toMatch(/about 0\.01875626 ETH/);
 		unmount();
 		const t = withdrawal(Coin.eth, Network.ethMainnet, '0.02');
 		t.evmWithdrawFee = ethWithdrawFee(
@@ -89,7 +89,7 @@ describe('Complete: withdrawals', () => {
 			true
 		);
 		render(Harness, { txState: t });
-		expect(body()).toMatch(/0\.020000000000000000 ETH/);
+		expect(body()).toMatch(/0\.02000000 ETH/);
 		expect(body()).not.toMatch(/about 0\.0187/);
 	});
 });

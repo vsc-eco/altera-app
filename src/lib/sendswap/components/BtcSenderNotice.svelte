@@ -27,7 +27,7 @@
 		refund.
 		{#if !hasBtcRefundFallback}
 			<strong
-				>This account has no Bitcoin address, so that is the only way a refund can reach you — there
+				>This account has no Bitcoin address, so that is the only way a refund can reach you - there
 				is no second address to fall back on. Do not send from an exchange.</strong
 			>
 		{/if}

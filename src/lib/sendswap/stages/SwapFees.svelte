@@ -31,7 +31,6 @@
 	import { Hint, Spinner, StatRow } from '$lib/ui';
 	import { impactLevel } from '$lib/calc';
 	import type { FeeRow } from '$lib/sendswap/utils/swapFeeRows';
-	import { valueLossLevel, valueLossMessage } from '$lib/sendswap/utils/swapValue';
 	import { bpsToPct } from '$lib/calc';
 
 	let {
@@ -49,8 +48,7 @@
 		poolLoadFailed = false,
 		poolLoadingRetry = false,
 		onRetry,
-		payout = null,
-		valueLossPct = null
+		payout = null
 	}: {
 		/** The tolerance in force, shown as a row. Set from the card header. */
 		slippageBps: number;
@@ -66,7 +64,7 @@
 		expectedOutputUsd?: string | null;
 		minAmountOut?: string;
 		minAmountOutUsd?: string | null;
-		/** Protocol, slip, Altera and network fee, then their total, as amounts
+		/** Protocol, slip, OsaSwap and network fee, then their total, as amounts
 		 *  (swapFeeRows): the same rows Review shows. */
 		feeRows?: FeeRow[] | null;
 		/** False while there is no quote to show. */
@@ -85,12 +83,7 @@
 			minArrives: string;
 			minArrivesUsd?: string | null;
 		} | null;
-		/** How much less the swap delivers than it costs at market prices
-		 *  (swapValue.ts); null when it cannot be measured. */
-		valueLossPct?: number | null;
 	} = $props();
-
-	const valueLevel = $derived(valueLossLevel(valueLossPct));
 
 	/** Folded by default, as in the design; Advanced opens it. */
 	let open = $state(false);
@@ -166,22 +159,6 @@
 			</span>
 		{/if}
 	</div>
-
-	<!-- FX-12: the price impact above is measured against the pool; this is
-	     the swap against the market, which an off-price pool hides from it. -->
-	{#if hasQuote && valueLossPct != null && valueLevel !== 'none'}
-		<div class="value-warning" class:severe={valueLevel === 'confirm'} role="alert">
-			<TriangleAlert size={14} />
-			<span>
-				{valueLossMessage(valueLossPct)}
-				<Hint
-					size={13}
-					label="About this warning"
-					text="Both sides are priced from market feeds, not from the pool, and what is compared is what arrives, after any bridge fees. A pool whose price is far from the market, or fees that are large against a small amount, make a swap worth much less than it costs. A larger amount, another route or waiting for the pool to come back to the market price usually helps."
-				/>
-			</span>
-		</div>
-	{/if}
 
 	{#if hasQuote}
 		<div class="details" id="swap-fee-details" hidden={!open}>
@@ -384,30 +361,6 @@
 		span {
 			display: inline-flex;
 			align-items: center;
-			min-width: 0;
-		}
-	}
-
-	.value-warning {
-		box-sizing: border-box;
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.375rem 12px;
-		color: #d97706;
-		font-size: var(--text-sm);
-		font-weight: 600;
-
-		&.severe {
-			color: var(--dash-accent-red, #ff6b6b);
-		}
-		:global(svg) {
-			flex-shrink: 0;
-		}
-		span {
-			display: inline-flex;
-			align-items: center;
-			gap: 0.25rem;
 			min-width: 0;
 		}
 	}

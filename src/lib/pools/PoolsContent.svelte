@@ -25,6 +25,7 @@
 	import { registrationHint, registrationLabel } from './routerRegistry';
 	import PairIcons from './PairIcons.svelte';
 	import { Hint } from '$lib/ui';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import { ETH_CHAIN_ID } from '$lib/constants';
 	import { poolNetworkLabel } from './network';
 	/* Read once: `isVscTestnet()` reads the viewer's network choice out of
@@ -246,278 +247,282 @@
 	</div>
 
 	{#snippet poolsTable(rows: PoolRow[])}
-		<div class="table-wrapper">
-			<table class="pools-table">
-				<thead>
-					<tr>
-						<th class="col-pair">Pair</th>
-						<th class="col-price">
-							Price
-							<Hint
-								size={14}
-								text="What one unit of each side is worth in the other, taken from the pool's own reserves. The dollar figures underneath are the same two prices in USD."
-							/>
-						</th>
-						<th class="col-liquidity sortable" class:active={sortColumn === 'liquidity'}>
-							<button
-								type="button"
-								class="col-heading-btn"
-								onclick={(e) => toggleSort('liquidity', e)}
-							>
-								<Layers size={16} aria-hidden="true" />
-								Total Liquidity
-								{#if sortColumn === 'liquidity'}
-									{#if sortDirection === 'desc'}
-										<ChevronDown size={16} aria-label="descending" />
-									{:else}
-										<ChevronUp size={16} aria-label="ascending" />
+		<OsaGlow class="table-cell">
+			<div class="table-wrapper">
+				<table class="pools-table">
+					<thead>
+						<tr>
+							<th class="col-pair">Pair</th>
+							<th class="col-price">
+								Price
+								<Hint
+									size={14}
+									text="What one unit of each side is worth in the other, taken from the pool's own reserves. The dollar figures underneath are the same two prices in USD."
+								/>
+							</th>
+							<th class="col-liquidity sortable" class:active={sortColumn === 'liquidity'}>
+								<button
+									type="button"
+									class="col-heading-btn"
+									onclick={(e) => toggleSort('liquidity', e)}
+								>
+									<Layers size={16} aria-hidden="true" />
+									Total Liquidity
+									{#if sortColumn === 'liquidity'}
+										{#if sortDirection === 'desc'}
+											<ChevronDown size={16} aria-label="descending" />
+										{:else}
+											<ChevronUp size={16} aria-label="ascending" />
+										{/if}
 									{/if}
-								{/if}
-							</button>
-							<Hint
-								size={14}
-								text="Everything the pool currently holds, valued in USD, with the two asset amounts underneath. A deeper pool moves its price less when you swap."
-							/>
-						</th>
-						<th class="col-fee sortable" class:active={sortColumn === 'fee'}>
-							<button type="button" class="col-heading-btn" onclick={(e) => toggleSort('fee', e)}>
-								<ArrowUpDown size={16} aria-hidden="true" />
-								Fee Earned
-								{#if sortColumn === 'fee'}
-									{#if sortDirection === 'desc'}
-										<ChevronDown size={16} aria-label="descending" />
-									{:else}
-										<ChevronUp size={16} aria-label="ascending" />
+								</button>
+								<Hint
+									size={14}
+									text="Everything the pool currently holds, valued in USD, with the two asset amounts underneath. A deeper pool moves its price less when you swap."
+								/>
+							</th>
+							<th class="col-fee sortable" class:active={sortColumn === 'fee'}>
+								<button type="button" class="col-heading-btn" onclick={(e) => toggleSort('fee', e)}>
+									<ArrowUpDown size={16} aria-hidden="true" />
+									Fee Earned
+									{#if sortColumn === 'fee'}
+										{#if sortDirection === 'desc'}
+											<ChevronDown size={16} aria-label="descending" />
+										{:else}
+											<ChevronUp size={16} aria-label="ascending" />
+										{/if}
 									{/if}
-								{/if}
-							</button>
-							<Hint size={14}>
-								Fees this pool charged over the selected period, split two ways:
-								<br /><b>LP</b> goes to whoever provided the liquidity - your share of it is
-								proportional to your share of the pool.
-								<br /><b>Protocol</b> goes to the network.
-							</Hint>
-						</th>
-						<th class="col-volume sortable" class:active={sortColumn === 'volume'}>
-							<button
-								type="button"
-								class="col-heading-btn"
-								onclick={(e) => toggleSort('volume', e)}
-							>
-								<BarChart2 size={16} aria-hidden="true" />
-								Volume
-								{#if sortColumn === 'volume'}
-									{#if sortDirection === 'desc'}
-										<ChevronDown size={16} aria-label="descending" />
-									{:else}
-										<ChevronUp size={16} aria-label="ascending" />
+								</button>
+								<Hint size={14}>
+									Fees this pool charged over the selected period, split two ways:
+									<br /><b>LP</b> goes to whoever provided the liquidity - your share of it is
+									proportional to your share of the pool.
+									<br /><b>Protocol</b> goes to the network.
+								</Hint>
+							</th>
+							<th class="col-volume sortable" class:active={sortColumn === 'volume'}>
+								<button
+									type="button"
+									class="col-heading-btn"
+									onclick={(e) => toggleSort('volume', e)}
+								>
+									<BarChart2 size={16} aria-hidden="true" />
+									Volume
+									{#if sortColumn === 'volume'}
+										{#if sortDirection === 'desc'}
+											<ChevronDown size={16} aria-label="descending" />
+										{:else}
+											<ChevronUp size={16} aria-label="ascending" />
+										{/if}
 									{/if}
-								{/if}
-							</button>
-							<Hint
-								size={14}
-								text="How much was swapped through this pool over the selected period. Volume is what generates the fees in the column to the left."
-							/>
-						</th>
-						<th class="col-actions" aria-label="Actions"></th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each rows as pool (pool.id)}
-						{@const deprecated = isDeprecatedPool(pool.contractId)}
-						{@const unregistered = !pool.routerRegistered}
-						{@const registration = { registered: false, missing: pool.registrationMissing }}
-						{@const addBlocked = deprecated || unregistered}
-						{@const addHint = deprecated
-							? 'Deprecated pool - adding liquidity is disabled'
-							: unregistered
-								? registrationHint(registration, pool.pair)
-								: undefined}
-						{@const network = poolNetworkLabel(pool.pairSymbols, ETH_CHAIN_ID, onTestnet)}
-						<tr class="clickable" onclick={() => (selectedPool = pool)}>
-							<td class="col-pair" data-label="Pair">
-								<div class="pair-cell">
-									<PairIcons symbols={pool.displaySymbols} />
-									<span
-										class="pair-label"
-										class:deprecated
-										title={deprecated ? 'Deprecated pool - withdraw only' : undefined}
-										>{pool.pair}</span
-									>
-									{#if deprecated}
-										<span class="deprecated-tag">deprecated</span>
-									{:else if unregistered}
-										<!-- Visible as well as hoverable: touch devices have no
-									     hover, so a tooltip alone would hide this entirely.
-									     The text comes from the registration, because "not on
-									     dex" and "we could not check" look the same from here
-									     and only one of them is true about the chain. -->
-										<span class="deprecated-tag unregistered-tag" title={addHint}
-											>{registrationLabel(registration)}</span
+								</button>
+								<Hint
+									size={14}
+									text="How much was swapped through this pool over the selected period. Volume is what generates the fees in the column to the left."
+								/>
+							</th>
+							<th class="col-actions" aria-label="Actions"></th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each rows as pool (pool.id)}
+							{@const deprecated = isDeprecatedPool(pool.contractId)}
+							{@const unregistered = !pool.routerRegistered}
+							{@const registration = { registered: false, missing: pool.registrationMissing }}
+							{@const addBlocked = deprecated || unregistered}
+							{@const addHint = deprecated
+								? 'Deprecated pool - adding liquidity is disabled'
+								: unregistered
+									? registrationHint(registration, pool.pair)
+									: undefined}
+							{@const network = poolNetworkLabel(pool.pairSymbols, ETH_CHAIN_ID, onTestnet)}
+							<tr class="clickable" onclick={() => (selectedPool = pool)}>
+								<td class="col-pair" data-label="Pair">
+									<div class="pair-cell">
+										<PairIcons symbols={pool.displaySymbols} />
+										<span
+											class="pair-label"
+											class:deprecated
+											title={deprecated ? 'Deprecated pool - withdraw only' : undefined}
+											>{pool.pair}</span
 										>
-									{/if}
-								</div>
-								<!-- Which ETH and USDC these are: the bridge maps them from one
-								     chain only, and an EVM address looks the same on all of them. -->
-								{#if network}<div class="pair-network">{network}</div>{/if}
-							</td>
-							<td class="col-price" data-label="Price">
-								<div class="price-cell">
-									<span>{pool.priceRatio}</span>
-									<span>{pool.priceInverse}</span>
-									<!-- Labelled: two bare dollar figures side by side gave no
-									     clue which asset each belonged to. -->
-									<span class="price-usd">
-										{pool.pairSymbols[0]}
-										{pool.priceUsd[0]} &middot; {pool.pairSymbols[1]}
-										{pool.priceUsd[1]}
-									</span>
-								</div>
-							</td>
-							<td class="col-liquidity" data-label="Total liquidity">
-								<div class="amount-cell">
-									<span class="total">{pool.totalLiquidityUsd}</span>
-									<span class="breakdown">{pool.totalLiquidityAssets[0]}</span>
-									<span class="breakdown">{pool.totalLiquidityAssets[1]}</span>
-								</div>
-							</td>
-							<td class="col-fee" data-label="Fees earned">
-								<div class="amount-cell">
-									<span class="total">{pool.feeEarnedUsd}</span>
-									<span class="breakdown fee-row">
-										<span class="fee-label">LP</span>{pool.feeEarnedAssets[0]}
-										<span class="fee-sub">{pool.feeEarnedUsdBreakdown[0]}</span>
-									</span>
-									<span class="breakdown fee-row">
-										<span class="fee-label">Protocol</span>{pool.feeEarnedAssets[1]}
-										<span class="fee-sub">{pool.feeEarnedUsdBreakdown[1]}</span>
-									</span>
-								</div>
-							</td>
-							<td class="col-volume" data-label="Volume">
-								<div class="amount-cell">
-									<span class="total">{pool.volumeUsd}</span>
-									<span class="breakdown">{pool.volumeAssets[0]}</span>
-									<span class="breakdown">{pool.volumeAssets[1]}</span>
-								</div>
-							</td>
-							<td class="col-actions" data-label="">
-								<div class="row-actions">
-									<button
-										type="button"
-										class="row-action row-action-primary"
-										aria-label="Add liquidity to {pool.pair}"
-										disabled={addBlocked || refreshing}
-										title={refreshing ? 'Updating the pool numbers…' : addHint}
-										onclick={(e) => {
-											e.stopPropagation();
-											if (addBlocked || refreshing) return;
-											openAddForPool(pool);
-										}}
-									>
-										<Plus size={14} />
-										Add
-									</button>
-									{#if myPools.some((mp) => mp.contractId === pool.contractId)}
+										{#if deprecated}
+											<span class="deprecated-tag">deprecated</span>
+										{:else if unregistered}
+											<!-- Visible as well as hoverable: touch devices have no
+										     hover, so a tooltip alone would hide this entirely.
+										     The text comes from the registration, because "not on
+										     dex" and "we could not check" look the same from here
+										     and only one of them is true about the chain. -->
+											<span class="deprecated-tag unregistered-tag" title={addHint}
+												>{registrationLabel(registration)}</span
+											>
+										{/if}
+									</div>
+									<!-- Which ETH and USDC these are: the bridge maps them from one
+									     chain only, and an EVM address looks the same on all of them. -->
+									{#if network}<div class="pair-network">{network}</div>{/if}
+								</td>
+								<td class="col-price" data-label="Price">
+									<div class="price-cell">
+										<span>{pool.priceRatio}</span>
+										<span>{pool.priceInverse}</span>
+										<!-- Labelled: two bare dollar figures side by side gave no
+										     clue which asset each belonged to. -->
+										<span class="price-usd">
+											{pool.pairSymbols[0]}
+											{pool.priceUsd[0]} &middot; {pool.pairSymbols[1]}
+											{pool.priceUsd[1]}
+										</span>
+									</div>
+								</td>
+								<td class="col-liquidity" data-label="Total liquidity">
+									<div class="amount-cell">
+										<span class="total">{pool.totalLiquidityUsd}</span>
+										<span class="breakdown">{pool.totalLiquidityAssets[0]}</span>
+										<span class="breakdown">{pool.totalLiquidityAssets[1]}</span>
+									</div>
+								</td>
+								<td class="col-fee" data-label="Fees earned">
+									<div class="amount-cell">
+										<span class="total">{pool.feeEarnedUsd}</span>
+										<span class="breakdown fee-row">
+											<span class="fee-label">LP</span>{pool.feeEarnedAssets[0]}
+											<span class="fee-sub">{pool.feeEarnedUsdBreakdown[0]}</span>
+										</span>
+										<span class="breakdown fee-row">
+											<span class="fee-label">Protocol</span>{pool.feeEarnedAssets[1]}
+											<span class="fee-sub">{pool.feeEarnedUsdBreakdown[1]}</span>
+										</span>
+									</div>
+								</td>
+								<td class="col-volume" data-label="Volume">
+									<div class="amount-cell">
+										<span class="total">{pool.volumeUsd}</span>
+										<span class="breakdown">{pool.volumeAssets[0]}</span>
+										<span class="breakdown">{pool.volumeAssets[1]}</span>
+									</div>
+								</td>
+								<td class="col-actions" data-label="">
+									<div class="row-actions">
 										<button
 											type="button"
-											class="row-action row-action-outline"
-											aria-label="Remove liquidity from {pool.pair}"
-											disabled={refreshing}
-											title={refreshing ? 'Updating the pool numbers…' : undefined}
+											class="row-action row-action-primary"
+											aria-label="Add liquidity to {pool.pair}"
+											disabled={addBlocked || refreshing}
+											title={refreshing ? 'Updating the pool numbers…' : addHint}
 											onclick={(e) => {
 												e.stopPropagation();
-												if (refreshing) return;
-												openRemoveForPool(pool);
+												if (addBlocked || refreshing) return;
+												openAddForPool(pool);
 											}}
 										>
-											<Minus size={14} />
-											Remove
+											<Plus size={14} />
+											Add
 										</button>
+										{#if myPools.some((mp) => mp.contractId === pool.contractId)}
+											<button
+												type="button"
+												class="row-action row-action-outline"
+												aria-label="Remove liquidity from {pool.pair}"
+												disabled={refreshing}
+												title={refreshing ? 'Updating the pool numbers…' : undefined}
+												onclick={(e) => {
+													e.stopPropagation();
+													if (refreshing) return;
+													openRemoveForPool(pool);
+												}}
+											>
+												<Minus size={14} />
+												Remove
+											</button>
+										{/if}
+									</div>
+								</td>
+							</tr>
+						{:else}
+							<tr>
+								<td class="empty-cell" colspan="6">
+									{#if loading}
+										Loading pools…
+									{:else if searchQuery.trim()}
+										No pools match “{searchQuery.trim()}”.
+									{:else if kind === 'custom'}
+										No custom token pools yet.
+									{:else}
+										No pools yet.
 									{/if}
-								</div>
-							</td>
-						</tr>
-					{:else}
-						<tr>
-							<td class="empty-cell" colspan="6">
-								{#if loading}
-									Loading pools…
-								{:else if searchQuery.trim()}
-									No pools match “{searchQuery.trim()}”.
-								{:else if kind === 'custom'}
-									No custom token pools yet.
-								{:else}
-									No pools yet.
-								{/if}
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		</OsaGlow>
 	{/snippet}
 
 	{#snippet myPoolsTable(rows: MyPoolRow[])}
-		<div class="table-wrapper">
-			<table class="pools-table">
-				<thead>
-					<tr>
-						<th class="col-pair">Pair</th>
-						<th class="col-share">
-							My Share
-							<Hint
-								size={14}
-								text="Your LP tokens as a percentage of all of them. It is also the share of this pool's fees that you earn."
-							/>
-						</th>
-						<th class="col-liquidity">My Liquidity</th>
-						<th class="col-lp">
-							LP Tokens
-							<Hint
-								size={14}
-								text="The receipt for your deposit. Burn them to take your two assets back out, plus the fees they earned while they were in."
-							/>
-						</th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each rows as row (row.id)}
-						{@const fullPool = pools.find((p) => p.contractId === row.contractId)}
-						{@const network = poolNetworkLabel(row.pairSymbols, ETH_CHAIN_ID, onTestnet)}
-						<tr
-							class="clickable"
-							onclick={() => {
-								if (fullPool) selectedPool = fullPool;
-							}}
-						>
-							<td class="col-pair" data-label="Pair">
-								<div class="pair-cell">
-									<PairIcons symbols={row.displaySymbols} />
-									<span class="pair-label" class:deprecated={isDeprecatedPool(row.contractId)}
-										>{row.pair}</span
-									>
-								</div>
-								{#if network}<div class="pair-network">{network}</div>{/if}
-							</td>
-							<td class="col-share" data-label="My share">
-								<span class="share-pct">{row.sharePct.toFixed(4)}%</span>
-							</td>
-							<td class="col-liquidity" data-label="My liquidity">
-								<div class="amount-cell">
-									<span class="total">{row.myLiquidityUsd}</span>
-									<span class="breakdown">{row.myAmounts[0]}</span>
-									<span class="breakdown">{row.myAmounts[1]}</span>
-								</div>
-							</td>
-							<td class="col-lp" data-label="LP tokens">
-								<span class="lp-amount">{row.lpBalance.toLocaleString()}</span>
-							</td>
+		<OsaGlow class="table-cell">
+			<div class="table-wrapper">
+				<table class="pools-table">
+					<thead>
+						<tr>
+							<th class="col-pair">Pair</th>
+							<th class="col-share">
+								My Share
+								<Hint
+									size={14}
+									text="Your LP tokens as a percentage of all of them. It is also the share of this pool's fees that you earn."
+								/>
+							</th>
+							<th class="col-liquidity">My Liquidity</th>
+							<th class="col-lp">
+								LP Tokens
+								<Hint
+									size={14}
+									text="The receipt for your deposit. Burn them to take your two assets back out, plus the fees they earned while they were in."
+								/>
+							</th>
 						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
+					</thead>
+					<tbody>
+						{#each rows as row (row.id)}
+							{@const fullPool = pools.find((p) => p.contractId === row.contractId)}
+							{@const network = poolNetworkLabel(row.pairSymbols, ETH_CHAIN_ID, onTestnet)}
+							<tr
+								class="clickable"
+								onclick={() => {
+									if (fullPool) selectedPool = fullPool;
+								}}
+							>
+								<td class="col-pair" data-label="Pair">
+									<div class="pair-cell">
+										<PairIcons symbols={row.displaySymbols} />
+										<span class="pair-label" class:deprecated={isDeprecatedPool(row.contractId)}
+											>{row.pair}</span
+										>
+									</div>
+									{#if network}<div class="pair-network">{network}</div>{/if}
+								</td>
+								<td class="col-share" data-label="My share">
+									<span class="share-pct">{row.sharePct.toFixed(4)}%</span>
+								</td>
+								<td class="col-liquidity" data-label="My liquidity">
+									<div class="amount-cell">
+										<span class="total">{row.myLiquidityUsd}</span>
+										<span class="breakdown">{row.myAmounts[0]}</span>
+										<span class="breakdown">{row.myAmounts[1]}</span>
+									</div>
+								</td>
+								<td class="col-lp" data-label="LP tokens">
+									<span class="lp-amount">{row.lpBalance.toLocaleString()}</span>
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		</OsaGlow>
 	{/snippet}
 
 	<AddLiquidityPopup
@@ -579,6 +584,12 @@
 		gap: 0.25rem;
 	}
 
+	/* The glow wrapper (osaswap accents) is the flex item now, so it takes the
+	   table's share; the table fills it. */
+	:global(.osa-glow-wrap.table-cell) {
+		flex: 1;
+		min-height: 0;
+	}
 	.table-wrapper {
 		flex: 1;
 		min-height: 0;

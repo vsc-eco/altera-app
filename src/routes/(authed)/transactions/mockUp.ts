@@ -1,7 +1,7 @@
 /**
  * mockUp.ts — DEAD FILE, reference only.
  *
- * Documents every VSC operation type that Altera can CREATE or DISPLAY,
+ * Documents every VSC operation type that OsaSwap can CREATE or DISPLAY,
  * with annotated real (or constructed) payload shapes.
  *
  * ── AMOUNT ENCODING ──────────────────────────────────────────────────────────
@@ -18,7 +18,7 @@
  *
  * ── VERIFICATION ─────────────────────────────────────────────────────────────
  *   ✅ verified — real tx from hive:milo-hpr fetched from api.vsc.eco
- *   🔧 constructed — payload shape derived from Altera source code;
+ *   🔧 constructed — payload shape derived from OsaSwap source code;
  *                    not yet seen in milo-hpr's last 50 txs
  *
  * ── DISPLAY ROUTING ──────────────────────────────────────────────────────────
@@ -283,7 +283,7 @@ export const sampleConsensusUnstake = {
 };
 
 // ─── 8. SWAP — new router format ✅ ─────────────────────────────────────────
-// Altera DEX swap via the router contract (vsc.call + action:"execute").
+// OsaSwap DEX swap via the router contract (vsc.call + action:"execute").
 // Verified extensively from hive:lordbutterfly.
 //
 // KEY FACTS confirmed from real txs:
@@ -308,7 +308,7 @@ export const sampleConsensusUnstake = {
 // Table display:
 //   Date    | DEX Router (short)  | Status    | amount_in → min_amount_out  | Swap
 
-// Example A: HIVE→BTC cross-chain swap (no increaseAllowance, Altera fee present)
+// Example A: HIVE→BTC cross-chain swap (no increaseAllowance, OsaSwap fee present)
 export const sampleSwapNewHiveToBtc = {
 	id: 'f9666960099d227965b6355aeaeeb87c57e4d063', // real tx, hive:lordbutterfly
 	type: 'hive',
@@ -343,7 +343,7 @@ export const sampleSwapNewHiveToBtc = {
 					min_amount_out: '1103', // preshifted integer string (min sats out)
 					recipient: 'bc1q5hnuykyu0ejkwktheh5mq2v9dp2y3674ep0kss', // BTC destination address
 					destination_chain: 'BTC',              // cross-chain flag
-					beneficiary: 'hive:altera.app',         // Altera fee
+					beneficiary: 'hive:altera.app',         // OsaSwap fee
 					ref_bps: 25
 				}),
 				rc_limit: 100000

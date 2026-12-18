@@ -4,7 +4,7 @@
  * A CAIP-2 chain ID is the first 32 hex characters of the chain's genesis
  * block hash. These constants are used to build `did:pkh:bip122:...` DIDs —
  * the go-vsc-node verifier (see `lib/dids/btc.go`) accepts mainnet; the
- * testnet hash is carried end-to-end from the Altera auth layer.
+ * testnet hash is carried end-to-end from the OsaSwap auth layer.
  */
 export const BTC_MAINNET_CAIP = '000000000019d6689c085ae165831e93';
 export const BTC_TESTNET_CAIP = '000000000933ea01ad0ee984209779ba';
@@ -35,11 +35,11 @@ export const BTC_TESTNET_CAIP = '000000000933ea01ad0ee984209779ba';
  *
  * And a third, which is a network mismatch rather than a silent failure:
  *
- *  3. A Bitcoin address from the network Altera is NOT on — either way round.
+ *  3. A Bitcoin address from the network OsaSwap is NOT on — either way round.
  *     The wallet session survives a network change in App Preferences, so
  *     switching to mainnet left a tb1… login in place and AppKit asked the
  *     wallet to approve it again, on a network where nothing can use it; and
- *     a bc1… wallet could be connected to a testnet Altera just as easily.
+ *     a bc1… wallet could be connected to a testnet OsaSwap just as easily.
  *     Every other part of the app picks its Bitcoin network with
  *     `isVscTestnet()`: the mapping contract (`constants.ts`), the mempool
  *     links, the refund-address check a deposit makes (`swapDeposit.ts`).
@@ -57,7 +57,7 @@ export function connectedIdentity(args: {
 	caipAddress: string | undefined;
 	/** Is the address a Bitcoin TESTNET one? (`isBtcTestnetAddress`) */
 	btcTestnet: boolean;
-	/** Is ALTERA on the Magi testnet? (`isVscTestnet`) */
+	/** Is OSASWAP on the Magi testnet? (`isVscTestnet`) */
 	appTestnet: boolean;
 }): ConnectedIdentity {
 	const address = (args.address ?? '').trim();
@@ -69,7 +69,7 @@ export function connectedIdentity(args: {
 		return {
 			kind: 'reject',
 			message:
-				'Altera cannot use a Taproot (bc1p…) Bitcoin address yet. Switch your wallet to its ' +
+				'OsaSwap cannot use a Taproot (bc1p…) Bitcoin address yet. Switch your wallet to its ' +
 				'payment address - one starting with bc1q, 1 or 3 - and connect again.'
 		};
 	}
@@ -92,7 +92,7 @@ export function connectedIdentity(args: {
 		// The check is INSIDE this branch on purpose: `btcTestnet` is a verdict
 		// about a Bitcoin address, and it is false for an Ethereum one. Up at
 		// the top of the function it would read an EVM login as "mainnet" and
-		// refuse every one of them while Altera is on Testnet.
+		// refuse every one of them while OsaSwap is on Testnet.
 		if (args.btcTestnet !== args.appTestnet) {
 			// Two sentences, because it goes in a dialog: what is wrong, then
 			// the two ways out. "Mainnet" and "Testnet" are capitalised to
@@ -103,13 +103,13 @@ export function connectedIdentity(args: {
 			return {
 				kind: 'reject',
 				message:
-					`That's a Bitcoin ${addressNetwork} address, but Altera is on ${appNetwork}. ` +
-					`Switch accounts in your wallet, or switch Altera to ${otherNetwork} in App Preferences.`
+					`That's a Bitcoin ${addressNetwork} address, but OsaSwap is on ${appNetwork}. ` +
+					`Switch accounts in your wallet, or switch OsaSwap to ${otherNetwork} in App Preferences.`
 			};
 		}
 
 		const caip = args.btcTestnet ? BTC_TESTNET_CAIP : BTC_MAINNET_CAIP;
 		return { kind: 'bip122', did: `did:pkh:bip122:${caip}:${address}` };
 	}
-	return { kind: 'reject', message: 'That wallet gave an address Altera does not recognise.' };
+	return { kind: 'reject', message: 'That wallet gave an address OsaSwap does not recognise.' };
 }

@@ -18,6 +18,7 @@
 	import { getAuth } from '$lib/auth/store';
 	import { queryOnce } from '$lib/queryOnce';
 	import Card from '$lib/cards/Card.svelte';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import PillButton from '$lib/PillButton.svelte';
 	// `Hint`, not `InfoTooltip`: the old tooltip portals its popover to <body>,
 	// which lands outside `.alt-root` and renders in the old dashboard palette.
@@ -237,214 +238,217 @@
 	}
 </script>
 
-<Card>
-	<header class="head">
-		<div>
-			<h3>
-				<Landmark size={18} />
-				Governance proposals
-				<Hint size={16}>
-					Open witness-vote proposals - reserve disbursements and wrongful-slash restorations.
-					Voting signs a custom_json with your witness account's Active key. Only elected witnesses
-					can vote.
-					<a href="https://docs.magiprotocol.com" target="_blank" rel="noopener">Learn more →</a>
-				</Hint>
-			</h3>
-			<p class="lead">
-				Review each open proposal and cast your approval vote. A vote is final once broadcast.
+<OsaGlow>
+	<Card>
+		<header class="head">
+			<div>
+				<h3>
+					<Landmark size={18} />
+					Governance proposals
+					<Hint size={16}>
+						Open witness-vote proposals - reserve disbursements and wrongful-slash restorations.
+						Voting signs a custom_json with your witness account's Active key. Only elected
+						witnesses can vote.
+						<a href="https://docs.magiprotocol.com" target="_blank" rel="noopener">Learn more →</a>
+					</Hint>
+				</h3>
+				<p class="lead">
+					Review each open proposal and cast your approval vote. A vote is final once broadcast.
+				</p>
+			</div>
+			<!-- Opening a round is the same op as voting on one (the first
+			     `vsc.admit_vote` IS the proposal), so it belongs on this card
+			     rather than in a panel of its own. Gated by the card's own
+			     election query so there is a single source of truth. -->
+			<NewProposalDialog canOpen={canVote} onOpened={fetchProposals} />
+		</header>
+
+		{#if !canVote}
+			<!-- `Notice` carries no outer margin of its own (it takes the gap of
+			     whatever lays it out); this card stacks its children with plain
+			     margins, so the spacing lives here. -->
+			<div class="notice-slot">
+				<Notice tone="info">
+					{#if !username || !auth.value?.aioha}
+						Connect a Hive wallet to vote.
+					{:else if witnessLoadError}
+						Couldn't verify your witness status - retrying. Voting stays disabled until the current
+						election loads.
+					{:else if witnessAccounts === null}
+						Verifying witness status…
+					{:else}
+						Only elected witnesses can vote on governance proposals. Your account (<code
+							>@{username}</code
+						>) isn't in the current consensus committee.
+					{/if}
+				</Notice>
+			</div>
+		{/if}
+
+		{#if load === 'loading'}
+			<p class="empty loading">
+				<WaveLoading />Loading open proposals…
 			</p>
-		</div>
-		<!-- Opening a round is the same op as voting on one (the first
-		     `vsc.admit_vote` IS the proposal), so it belongs on this card
-		     rather than in a panel of its own. Gated by the card's own
-		     election query so there is a single source of truth. -->
-		<NewProposalDialog canOpen={canVote} onOpened={fetchProposals} />
-	</header>
-
-	{#if !canVote}
-		<!-- `Notice` carries no outer margin of its own (it takes the gap of
-		     whatever lays it out); this card stacks its children with plain
-		     margins, so the spacing lives here. -->
-		<div class="notice-slot">
-			<Notice tone="info">
-				{#if !username || !auth.value?.aioha}
-					Connect a Hive wallet to vote.
-				{:else if witnessLoadError}
-					Couldn't verify your witness status - retrying. Voting stays disabled until the current
-					election loads.
-				{:else if witnessAccounts === null}
-					Verifying witness status…
-				{:else}
-					Only elected witnesses can vote on governance proposals. Your account (<code
-						>@{username}</code
-					>) isn't in the current consensus committee.
-				{/if}
-			</Notice>
-		</div>
-	{/if}
-
-	{#if load === 'loading'}
-		<p class="empty loading">
-			<WaveLoading />Loading open proposals…
-		</p>
-	{:else if load === 'error'}
-		<p class="empty error">Couldn't load governance proposals: {loadError}</p>
-	{:else if proposals.length === 0}
-		<p class="empty">No open governance proposals right now.</p>
-	{:else}
-		<ul class="list">
-			{#each proposals as p (p.proposalId)}
-				{@const ui = uiFor(p.proposalId)}
-				{@const voted = hasVoted(p)}
-				<li class="row">
-					<div class="row-main">
-						<div class="row-head">
-							<span class="kind kind-{p.type}">{typeLabel(p.type)}</span>
-							{#if !isAdmitSeat(p.type)}
-								<strong class="amount"
-									>{new CoinAmount(p.amount, Coin.hive, true).toPrettyString()}</strong
-								>
-							{/if}
-							<span class="votes"
-								>{p.votes.length} vote{p.votes.length === 1
-									? ''
-									: 's'}{#if isAdmitSeat(p.type) && approxRequired}
-									<span class="of">of ~{approxRequired} needed</span>
-								{/if}</span
-							>
-						</div>
-						<div class="row-meta">
-							{#if p.type === 'reserve_payout'}
-								<span>to <code>@{p.recipient}</code></span>
-								{#if p.reason}<span class="dot">·</span><span class="reason">{p.reason}</span>{/if}
-							{:else if p.type === 'slash_restore'}
-								<span>restore <code>@{p.slashedAccount}</code></span>
-								{#if p.evidenceKind}<span class="dot">·</span><span>{p.evidenceKind}</span>{/if}
-							{:else if isAdmitSeat(p.type)}
-								<span>admit <code>@{p.beneficiary}</code> to the seat registry</span>
-								<span class="dot">·</span>
-								<span title="A round that expires is not fatal - a later vote starts a fresh one."
-									>round closes at block {admitVoteExpiryBlock(
-										Number(p.creationBlock),
-										vscNetworkId
-									).toLocaleString()}</span
-								>
-							{/if}
-							<span class="dot">·</span>
-							<span title={p.proposalId}>id <code>{shortId(p.proposalId)}</code></span>
-						</div>
-						{#if isAdmitSeat(p.type) && canVote && !voted}
-							<label class="ubo">
-								<span class="ubo-label">
-									UBO id
-									<Hint size={14}>
-										The vetting reference for the candidate's ultimate beneficial owner. It is part
-										of the proposal id, so it must be exactly the value this round was opened with -
-										we check that it hashes to this proposal before signing. Ask whoever opened the
-										round.
-									</Hint>
-								</span>
-								<input
-									type="text"
-									spellcheck="false"
-									autocomplete="off"
-									placeholder="e.g. ubo-2026-0007"
-									value={uboInput[p.proposalId] ?? ''}
-									oninput={(e) => (uboInput[p.proposalId] = e.currentTarget.value)}
-								/>
-							</label>
-						{/if}
-						{#if ui.error}<p class="row-error">{ui.error}</p>{/if}
-						{#if ui.status}<p class="row-status">{ui.status}</p>{/if}
-					</div>
-					<div class="row-action">
-						{#if voted}
-							<span class="voted"><Check size={15} /> Voted</span>
-						{:else}
-							<PillButton
-								styleType="invert"
-								theme="primary"
-								disabled={!canVote ||
-									ui.busy ||
-									!isKnownType(p.type) ||
-									(isAdmitSeat(p.type) && !(uboInput[p.proposalId] ?? '').trim())}
-								onclick={() => vote(p)}
-							>
-								{#if ui.busy}
-									<Spinner size={15} inline label="Loading" /> Signing…
-								{:else}
-									Vote
-								{/if}
-							</PillButton>
-						{/if}
-					</div>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-
-	<!-- Past proposals — read-only history (settled / expired), visible to all,
-	     paginated on demand. No vote action. -->
-	<div class="history">
-		<h4 class="history-title">Past proposals</h4>
-		{#if historyLoad === 'loading' && pastProposals.length === 0}
-			<p class="empty loading"><WaveLoading />Loading history…</p>
-		{:else if historyLoad === 'error' && pastProposals.length === 0}
-			<p class="empty error">Couldn't load past proposals: {historyError}</p>
-		{:else if pastProposals.length === 0}
-			<p class="empty">No past proposals yet.</p>
+		{:else if load === 'error'}
+			<p class="empty error">Couldn't load governance proposals: {loadError}</p>
+		{:else if proposals.length === 0}
+			<p class="empty">No open governance proposals right now.</p>
 		{:else}
 			<ul class="list">
-				{#each pastProposals as p (p.proposalId)}
+				{#each proposals as p (p.proposalId)}
+					{@const ui = uiFor(p.proposalId)}
+					{@const voted = hasVoted(p)}
 					<li class="row">
 						<div class="row-main">
 							<div class="row-head">
 								<span class="kind kind-{p.type}">{typeLabel(p.type)}</span>
-								<strong class="amount"
-									>{new CoinAmount(p.amount, Coin.hive, true).toPrettyString()}</strong
-								>
-								<span class="outcome outcome-{p.status}"
-									>{p.status === 'applied' ? 'Approved' : 'Expired'}</span
+								{#if !isAdmitSeat(p.type)}
+									<strong class="amount"
+										>{new CoinAmount(p.amount, Coin.hive, true).toPrettyString()}</strong
+									>
+								{/if}
+								<span class="votes"
+									>{p.votes.length} vote{p.votes.length === 1
+										? ''
+										: 's'}{#if isAdmitSeat(p.type) && approxRequired}
+										<span class="of">of ~{approxRequired} needed</span>
+									{/if}</span
 								>
 							</div>
 							<div class="row-meta">
 								{#if p.type === 'reserve_payout'}
 									<span>to <code>@{p.recipient}</code></span>
+									{#if p.reason}<span class="dot">·</span><span class="reason">{p.reason}</span
+										>{/if}
 								{:else if p.type === 'slash_restore'}
 									<span>restore <code>@{p.slashedAccount}</code></span>
-								{/if}
-								<span class="dot">·</span>
-								<span>{p.votes.length} vote{p.votes.length === 1 ? '' : 's'}</span>
-								{#if p.appliedBlock}<span class="dot">·</span><span>block {p.appliedBlock}</span
-									>{/if}
-								{#if p.appliedTxId}
+									{#if p.evidenceKind}<span class="dot">·</span><span>{p.evidenceKind}</span>{/if}
+								{:else if isAdmitSeat(p.type)}
+									<span>admit <code>@{p.beneficiary}</code> to the seat registry</span>
 									<span class="dot">·</span>
-									<a
-										class="explorer-link"
-										href={getHiveExplorerTxUrl(p.appliedTxId)}
-										target="_blank"
-										rel="noopener">view tx ↗</a
+									<span title="A round that expires is not fatal - a later vote starts a fresh one."
+										>round closes at block {admitVoteExpiryBlock(
+											Number(p.creationBlock),
+											vscNetworkId
+										).toLocaleString()}</span
 									>
 								{/if}
+								<span class="dot">·</span>
+								<span title={p.proposalId}>id <code>{shortId(p.proposalId)}</code></span>
 							</div>
+							{#if isAdmitSeat(p.type) && canVote && !voted}
+								<label class="ubo">
+									<span class="ubo-label">
+										UBO id
+										<Hint size={14}>
+											The vetting reference for the candidate's ultimate beneficial owner. It is
+											part of the proposal id, so it must be exactly the value this round was opened
+											with - we check that it hashes to this proposal before signing. Ask whoever
+											opened the round.
+										</Hint>
+									</span>
+									<input
+										type="text"
+										spellcheck="false"
+										autocomplete="off"
+										placeholder="e.g. ubo-2026-0007"
+										value={uboInput[p.proposalId] ?? ''}
+										oninput={(e) => (uboInput[p.proposalId] = e.currentTarget.value)}
+									/>
+								</label>
+							{/if}
+							{#if ui.error}<p class="row-error">{ui.error}</p>{/if}
+							{#if ui.status}<p class="row-status">{ui.status}</p>{/if}
+						</div>
+						<div class="row-action">
+							{#if voted}
+								<span class="voted"><Check size={15} /> Voted</span>
+							{:else}
+								<PillButton
+									styleType="invert"
+									theme="primary"
+									disabled={!canVote ||
+										ui.busy ||
+										!isKnownType(p.type) ||
+										(isAdmitSeat(p.type) && !(uboInput[p.proposalId] ?? '').trim())}
+									onclick={() => vote(p)}
+								>
+									{#if ui.busy}
+										<Spinner size={15} inline label="Loading" /> Signing…
+									{:else}
+										Vote
+									{/if}
+								</PillButton>
+							{/if}
 						</div>
 					</li>
 				{/each}
 			</ul>
-			{#if historyHasMore}
-				<div class="more-button">
-					<PillButton
-						styleType="text-subtle"
-						disabled={historyLoading}
-						onclick={() => fetchHistory()}
-					>
-						<span class="sm-caption">{historyLoading ? 'Loading…' : 'Load more'}</span>
-					</PillButton>
-				</div>
-			{/if}
 		{/if}
-	</div>
-</Card>
+
+		<!-- Past proposals — read-only history (settled / expired), visible to all,
+		     paginated on demand. No vote action. -->
+		<div class="history">
+			<h4 class="history-title">Past proposals</h4>
+			{#if historyLoad === 'loading' && pastProposals.length === 0}
+				<p class="empty loading"><WaveLoading />Loading history…</p>
+			{:else if historyLoad === 'error' && pastProposals.length === 0}
+				<p class="empty error">Couldn't load past proposals: {historyError}</p>
+			{:else if pastProposals.length === 0}
+				<p class="empty">No past proposals yet.</p>
+			{:else}
+				<ul class="list">
+					{#each pastProposals as p (p.proposalId)}
+						<li class="row">
+							<div class="row-main">
+								<div class="row-head">
+									<span class="kind kind-{p.type}">{typeLabel(p.type)}</span>
+									<strong class="amount"
+										>{new CoinAmount(p.amount, Coin.hive, true).toPrettyString()}</strong
+									>
+									<span class="outcome outcome-{p.status}"
+										>{p.status === 'applied' ? 'Approved' : 'Expired'}</span
+									>
+								</div>
+								<div class="row-meta">
+									{#if p.type === 'reserve_payout'}
+										<span>to <code>@{p.recipient}</code></span>
+									{:else if p.type === 'slash_restore'}
+										<span>restore <code>@{p.slashedAccount}</code></span>
+									{/if}
+									<span class="dot">·</span>
+									<span>{p.votes.length} vote{p.votes.length === 1 ? '' : 's'}</span>
+									{#if p.appliedBlock}<span class="dot">·</span><span>block {p.appliedBlock}</span
+										>{/if}
+									{#if p.appliedTxId}
+										<span class="dot">·</span>
+										<a
+											class="explorer-link"
+											href={getHiveExplorerTxUrl(p.appliedTxId)}
+											target="_blank"
+											rel="noopener">view tx ↗</a
+										>
+									{/if}
+								</div>
+							</div>
+						</li>
+					{/each}
+				</ul>
+				{#if historyHasMore}
+					<div class="more-button">
+						<PillButton
+							styleType="text-subtle"
+							disabled={historyLoading}
+							onclick={() => fetchHistory()}
+						>
+							<span class="sm-caption">{historyLoading ? 'Loading…' : 'Load more'}</span>
+						</PillButton>
+					</div>
+				{/if}
+			{/if}
+		</div>
+	</Card>
+</OsaGlow>
 
 <style lang="scss">
 	.head {

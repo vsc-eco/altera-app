@@ -20,7 +20,7 @@ const toHive = {
 	minAmountOut: '8000'
 };
 
-/** AFFILIATE-HBD-1: the Altera fee every swap names, long and short. */
+/** AFFILIATE-HBD-1: the OsaSwap fee every swap names, long and short. */
 const FEE = { beneficiary: 'hive:altera.app', ref_bps: '25' };
 const FEE_SHORT = '&b=hive:altera.app&r=25';
 
@@ -385,7 +385,7 @@ describe('buildEvmSwapInstruction: the USDC deposit-recipient channel', () => {
 	 * whose fee does not fit goes exactly as it went before the fee, rather
 	 * than not at all.
 	 */
-	describe("the Altera fee and the deposit contract's bound", () => {
+	describe("the OsaSwap fee and the deposit contract's bound", () => {
 		const evmOnMagi = {
 			...usdcToHive,
 			recipient: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',

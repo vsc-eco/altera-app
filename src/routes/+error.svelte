@@ -10,7 +10,7 @@
 </script>
 
 <svelte:head>
-	<title>{page.status} · Altera</title>
+	<title>{page.status} · OsaSwap</title>
 </svelte:head>
 
 <div class="page">
@@ -19,7 +19,7 @@
 	<div class="shell">
 		<div class="card">
 			<div class="logo-wrap">
-				<img src="/magi.svg" alt="Altera" class="logo" />
+				<img src="/magi.svg" alt="OsaSwap" class="logo" />
 				<div class="glow"></div>
 			</div>
 
@@ -30,11 +30,11 @@
 			<!-- The swap screen, not `/dashboard`: that is the old shell, kept as a
 		     backup but no longer somewhere the app sends anyone. `/` is also
 		     public, so this works for a signed-out visitor who hit a bad URL. -->
-			<PillButton href="/" styleType="invert">Go to Altera</PillButton>
+			<PillButton href="/" styleType="invert">Go to OsaSwap</PillButton>
 		</div>
 
 		<footer>
-			<span>Altera - VSC Multi-Chain Wallet</span>
+			<span>OsaSwap - VSC Multi-Chain Wallet</span>
 		</footer>
 	</div>
 </div>

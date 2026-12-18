@@ -10,6 +10,7 @@
 -->
 <script lang="ts">
 	import AccBalance from '$lib/AccBalance.svelte';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import HeldTokenList from '$lib/tokens/HeldTokenList.svelte';
 	import Segmented from '$lib/ui/Segmented.svelte';
 	import AssetBalanceChart from '$lib/cards/Balance/AssetBalanceChart.svelte';
@@ -58,55 +59,57 @@
 </svelte:head>
 
 <div class="grid">
-	<section class="alt-card assets">
-		<div class="card-head">
-			<h2>Assets</h2>
-			<!-- Once, above the list. Per-row these were three icons on each of
-			     five rows — fifteen controls competing with the balances, which
-			     are what the list is for. Here they are asset-agnostic: each
-			     flow starts on whatever the reader holds. -->
-			<div class="asset-actions">
-				{#each ASSET_ACTIONS as action (action)}
-					{@const Icon = ACTION_ICON[action]}
-					{@const href = assetActionHref(action)}
-					{@const label = ACTION_LABEL[action]}
-					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- static route -->
-					<a class="asset-action" {href} title={label} aria-label={label}>
-						<Icon size={15} aria-hidden="true" />
-					</a>
-				{/each}
-			</div>
-		</div>
-		{#if did}
-			<div class="tabs">
-				<Segmented items={ASSET_TABS} bind:value={assetTab} ariaLabel="Asset group" />
-			</div>
-			<!-- One box, sized by Base, with Custom laid over it.
-
-			     Base is a fixed five-row list; Custom is however many tokens
-			     this account happens to hold. Swapping one for the other
-			     resized the card under the reader's cursor — 526px on Base,
-			     350px on Custom — and the row stopped lining up with the
-			     cards beside it. So Base stays in the flow and keeps the box
-			     at its own height whichever tab is showing, and Custom is
-			     laid over that box and scrolls inside it when it is longer.
-			     `visibility: hidden` and not `display: none`: the hidden
-			     panel still has to occupy its space, and visibility already
-			     takes it out of the tab order and the a11y tree. -->
-			<div class="panels">
-				<div class="panel" class:off={assetTab !== 'base'}>
-					<AccBalance {did} />
+	<OsaGlow>
+		<section class="alt-card assets">
+			<div class="card-head">
+				<h2>Assets</h2>
+				<!-- Once, above the list. Per-row these were three icons on each of
+				     five rows — fifteen controls competing with the balances, which
+				     are what the list is for. Here they are asset-agnostic: each
+				     flow starts on whatever the reader holds. -->
+				<div class="asset-actions">
+					{#each ASSET_ACTIONS as action (action)}
+						{@const Icon = ACTION_ICON[action]}
+						{@const href = assetActionHref(action)}
+						{@const label = ACTION_LABEL[action]}
+						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- static route -->
+						<a class="asset-action" {href} title={label} aria-label={label}>
+							<Icon size={15} aria-hidden="true" />
+						</a>
+					{/each}
 				</div>
-				{#if assetTab === 'custom'}
-					<div class="panel over">
-						<HeldTokenList {did} />
-					</div>
-				{/if}
 			</div>
-		{:else}
-			<p class="empty">Connect a wallet to see your balances.</p>
-		{/if}
-	</section>
+			{#if did}
+				<div class="tabs">
+					<Segmented items={ASSET_TABS} bind:value={assetTab} ariaLabel="Asset group" />
+				</div>
+				<!-- One box, sized by Base, with Custom laid over it.
+
+				     Base is a fixed five-row list; Custom is however many tokens
+				     this account happens to hold. Swapping one for the other
+				     resized the card under the reader's cursor — 526px on Base,
+				     350px on Custom — and the row stopped lining up with the
+				     cards beside it. So Base stays in the flow and keeps the box
+				     at its own height whichever tab is showing, and Custom is
+				     laid over that box and scrolls inside it when it is longer.
+				     `visibility: hidden` and not `display: none`: the hidden
+				     panel still has to occupy its space, and visibility already
+				     takes it out of the tab order and the a11y tree. -->
+				<div class="panels">
+					<div class="panel" class:off={assetTab !== 'base'}>
+						<AccBalance {did} />
+					</div>
+					{#if assetTab === 'custom'}
+						<div class="panel over">
+							<HeldTokenList {did} />
+						</div>
+					{/if}
+				</div>
+			{:else}
+				<p class="empty">Connect a wallet to see your balances.</p>
+			{/if}
+		</section>
+	</OsaGlow>
 
 	<!-- Both cards answer "where else is my money?", so they stack in one
 	     column beside Assets rather than being placed independently — grid
@@ -130,22 +133,24 @@
 	     wallet, not a per-asset detail, and in one grid column the plot had
 	     half the room of the list it is explaining — a year of balance
 	     squeezed into 380px while the right of the page sat empty. -->
-	<section class="alt-card history">
-		<div class="card-head">
-			<h2>Balance by asset</h2>
-			<PopOut title="Balance by asset">
-				{#snippet content(room)}
-					<!-- `room` is the height the dialog body has for us. The chart
-					     draws a caption row above the plot and a legend plus
-					     footnote below it — 116px together, measured — so the plot
-					     takes what is left of that, and never less than 260, below
-					     which the pop-out would not be showing anything bigger. -->
-					<AssetBalanceChart {did} zoomable height={Math.max(260, room - 120)} />
-				{/snippet}
-			</PopOut>
-		</div>
-		<AssetBalanceChart {did} />
-	</section>
+	<OsaGlow class="history-cell">
+		<section class="alt-card history">
+			<div class="card-head">
+				<h2>Balance by asset</h2>
+				<PopOut title="Balance by asset">
+					{#snippet content(room)}
+						<!-- `room` is the height the dialog body has for us. The chart
+						     draws a caption row above the plot and a legend plus
+						     footnote below it — 116px together, measured — so the plot
+						     takes what is left of that, and never less than 260, below
+						     which the pop-out would not be showing anything bigger. -->
+						<AssetBalanceChart {did} zoomable height={Math.max(260, room - 120)} />
+					{/snippet}
+				</PopOut>
+			</div>
+			<AssetBalanceChart {did} />
+		</section>
+	</OsaGlow>
 </div>
 
 <style lang="scss">
@@ -182,7 +187,8 @@
 	/* Every column of the row. `auto-fit` tracks are explicit tracks, so
 	   `1 / -1` spans however many the viewport turned out to have — one on a
 	   phone, two or three on a desktop. */
-	.history {
+	/* On the glow wrapper (osaswap accents), which is the grid item now. */
+	:global(.osa-glow-wrap.history-cell) {
 		grid-column: 1 / -1;
 	}
 	h2 {

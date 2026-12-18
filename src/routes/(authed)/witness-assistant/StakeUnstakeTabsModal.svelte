@@ -5,6 +5,7 @@
 	import WithdrawModal from './ConsensusUnstakeModal.svelte';
 	import DepositModal from './ConsensusStakeModal.svelte';
 	import Card from '$lib/cards/Card.svelte';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import Tabs from '$lib/zag/Tabs.svelte';
 	import { Coins } from '@lucide/svelte';
 	import { Hint } from '$lib/ui';
@@ -38,18 +39,20 @@
 	beside it. One head, one explanation, and the tab row says which of the two
 	you are doing.
 -->
-<Card>
-	<div class="head">
-		<h3><Coins size={18} /> Consensus stake</h3>
-		<Hint size={16}>
-			Staking locks HIVE into VSC consensus and puts your account in the running for a committee
-			seat. Unstaking has a cooldown of about a day before the HIVE returns to your liquid
-			balance. Only Hive accounts can stake.
-			<a href="https://docs.magiprotocol.com" target="_blank" rel="noopener">Learn more →</a>
-		</Hint>
-	</div>
-	<Tabs items={data}></Tabs>
-</Card>
+<OsaGlow>
+	<Card>
+		<div class="head">
+			<h3><Coins size={18} /> Consensus stake</h3>
+			<Hint size={16}>
+				Staking locks HIVE into VSC consensus and puts your account in the running for a committee
+				seat. Unstaking has a cooldown of about a day before the HIVE returns to your liquid
+				balance. Only Hive accounts can stake.
+				<a href="https://docs.magiprotocol.com" target="_blank" rel="noopener">Learn more →</a>
+			</Hint>
+		</div>
+		<Tabs items={data}></Tabs>
+	</Card>
+</OsaGlow>
 
 <style lang="scss">
 	.head {

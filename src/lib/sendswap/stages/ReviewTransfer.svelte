@@ -78,7 +78,7 @@
 	// recipient gets Magi-side funds, NOT a payout to a Bitcoin address or their
 	// Hive account. Warn loudly before signing — picking "Internal Transfer" for
 	// what should have been a withdrawal (as happened on mainnet) leaves the
-	// funds stuck until the recipient logs into Altera to move them.
+	// funds stuck until the recipient logs into OsaSwap to move them.
 	const CHAIN_BACKED = new Set(['btc', 'sats', 'hive', 'hbd', 'eth', 'usdc']);
 	let isInternalMagi = $derived(
 		txState.from?.network.value === Network.magi.value &&
@@ -213,7 +213,7 @@
 			<Notice
 				tone="error"
 				title="These funds stay on Magi."
-				hint="You are sending {toCoin.label} to {txState.toDisplayName} inside Magi. It will NOT reach {externalWhere} - {txState.toDisplayName} can only get at it by signing in to Altera, or another Magi wallet. If you meant to send to {externalWhere}, go back and pick that network. An internal transfer to the wrong account may not be recoverable."
+				hint="You are sending {toCoin.label} to {txState.toDisplayName} inside Magi. It will NOT reach {externalWhere} - {txState.toDisplayName} can only get at it by signing in to OsaSwap, or another Magi wallet. If you meant to send to {externalWhere}, go back and pick that network. An internal transfer to the wrong account may not be recoverable."
 			>
 				{txState.toDisplayName} receives it on Magi, not on {externalWhere}.
 			</Notice>

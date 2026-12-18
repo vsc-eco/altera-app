@@ -8,11 +8,9 @@
  * FX-3  the fee label states the rate the amount beside it was charged at.
  * FX-9  the guard's notice uses the guard's own wording for the rule in force.
  * FX-11 a swap paid from Bitcoin settles in about an hour, not 10 minutes.
- * FX-12 a swap worth far less than it costs, at market prices, is said so, and
- *       from 15% it needs an explicit "swap anyway".
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen } from '@testing-library/svelte';
 import { SwapTxState } from '$lib/sendswap/utils/txState.svelte';
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 
@@ -94,16 +92,16 @@ describe('FX-1: an Ethereum payout shows what arrives', () => {
 		render(Harness, { txState: usdcPayout(484_051), next: vi.fn(), goHome: vi.fn() });
 		await screen.findByText(/Bridge fees/);
 		const body = dialogText();
-		// With the Altera fee on (a Magi-paid swap, a router call): 3.507871
+		// With the OsaSwap fee on (a Magi-paid swap, a router call): 3.507871
 		// less 25 bps (0.008769) = 3.499102, less 0.15 proving and 0.484051 gas
 		// = 2.865051. Without the fee it was 2.87382, what arrived on 12-16.
 		expect(body).toMatch(/about 2\.865051/);
 		// 3.472793 - floor(0.008681.98) = 3.464112 (the contract floors the
 		// fee), - 0.634051 = 2.830061.
 		expect(body).toMatch(/2\.830061/);
-		expect(body).toMatch(/Altera Fee \(0\.25%\)\s*0\.008769 USDC/);
+		expect(body).toMatch(/OsaSwap Fee \(0\.25%\)\s*0\.008769 USDC/);
 		// Said once, with its amount: the percentage-only row repeated it.
-		expect(body).not.toMatch(/Exchange Fee \(Altera\)/);
+		expect(body).not.toMatch(/Exchange Fee \(OsaSwap\)/);
 		// The fee row: 0.15 + 0.484051.
 		expect(body).toMatch(/0\.634051/);
 		// The swap output is no longer what the To line promises: the large
@@ -117,7 +115,7 @@ describe('FX-1: an Ethereum payout shows what arrives', () => {
 		render(Harness, { txState: usdcPayout(undefined), next: vi.fn(), goHome: vi.fn() });
 		await screen.findByText(/Bridge fees/);
 		const body = dialogText();
-		// 3.499102 (after the Altera fee) - 0.15 proving, and the line under
+		// 3.499102 (after the OsaSwap fee) - 0.15 proving, and the line under
 		// the large amount says the gas still comes off it.
 		const legs = document.querySelectorAll('.leg-amount');
 		const subs = document.querySelectorAll('.leg-sub');
@@ -132,7 +130,7 @@ describe('FX-1: an Ethereum payout shows what arrives', () => {
 		render(Harness, { txState: s, next: vi.fn(), goHome: vi.fn() });
 		await screen.findByText(/Min amount received/);
 		expect(dialogText()).not.toMatch(/Bridge fees/);
-		// The quote less the Altera fee: kept on Magi pays it too.
+		// The quote less the OsaSwap fee: kept on Magi pays it too.
 		expect(dialogText()).toMatch(/3\.499102/);
 	});
 });
@@ -159,7 +157,7 @@ describe("Owner 17.12: Review shows the card's fee rows, as amounts, and their t
 			value: text(r.querySelector('.row-value') as HTMLElement)
 		}));
 
-	it('USDC on Ethereum: protocol, slip, Altera, ETH network fee, total = their sum', async () => {
+	it('USDC on Ethereum: protocol, slip, OsaSwap, ETH network fee, total = their sum', async () => {
 		const s = usdcPayout(484_051);
 		s.swapFees = { protocol: '5', slip: '141' };
 		render(Harness, { txState: s, next: vi.fn(), goHome: vi.fn() });
@@ -169,19 +167,19 @@ describe("Owner 17.12: Review shows the card's fee rows, as amounts, and their t
 		expect(get('Protocol fee')).toBe('0.000005 USDC');
 		expect(get('Slip fee')).toBe('0.000141 USDC');
 		// floor(3,507,871 x 25 / 10,000), as the pool takes it
-		expect(get('Altera fee (0.25%)')).toBe('0.008769 USDC');
+		expect(get('OsaSwap fee (0.25%)')).toBe('0.008769 USDC');
 		// 0.15 ZK proof + 0.484051 gas, one fee
 		expect(get('ETH network fee')).toBe('0.634051 USDC');
 		// 5 + 141 + 8,769 + 634,051
 		expect(get('Total fee')).toBe('0.642966 USDC');
-		expect(dialogText()).not.toMatch(/Bridge fees|Swap fee|Altera Fee/);
+		expect(dialogText()).not.toMatch(/Bridge fees|\bSwap fee|OsaSwap Fee/);
 		// The rows sit in the card's order, the total last.
 		const labels = rows.map((r) => r.label);
 		const i = labels.indexOf('Protocol fee');
 		expect(labels.slice(i, i + 5)).toEqual([
 			'Protocol fee',
 			'Slip fee',
-			'Altera fee (0.25%)',
+			'OsaSwap fee (0.25%)',
 			'ETH network fee',
 			'Total fee'
 		]);
@@ -254,40 +252,5 @@ describe('FX-11: paid from Bitcoin', () => {
 		render(Harness, { txState: s, next: vi.fn(), goHome: vi.fn() });
 		await screen.findByText(/Settlement Time/);
 		expect(dialogText()).toMatch(/Settlement Time About an hour/);
-	});
-});
-
-describe('FX-12: a swap worth far less than it costs', () => {
-	it('from 15% the Swap button waits for "swap anyway"', async () => {
-		const s = usdcPayout(484_051);
-		s.valueLossPct = 47;
-		render(Harness, { txState: s, next: vi.fn(), goHome: vi.fn() });
-		await screen.findByText(/You get about 47% less than you pay, at market prices/);
-		const swap = await screen.findByRole('button', { name: 'Swap' });
-		expect(swap.hasAttribute('disabled')).toBe(true);
-		await fireEvent.click(screen.getByRole('checkbox', { name: /swap anyway/ }));
-		await waitFor(() => expect(swap.hasAttribute('disabled')).toBe(false));
-	});
-
-	it('between 5% and 15% it warns and lets the swap through', async () => {
-		const s = usdcPayout(484_051);
-		s.valueLossPct = 8;
-		render(Harness, { txState: s, next: vi.fn(), goHome: vi.fn() });
-		await screen.findByText(/You get about 8% less/);
-		expect(screen.queryByRole('checkbox', { name: /swap anyway/ })).toBeNull();
-		expect((await screen.findByRole('button', { name: 'Swap' })).hasAttribute('disabled')).toBe(
-			false
-		);
-	});
-
-	it('under 5%, or not measurable, says nothing', async () => {
-		for (const v of [2, undefined]) {
-			const s = usdcPayout(484_051);
-			s.valueLossPct = v;
-			const { unmount } = render(Harness, { txState: s, next: vi.fn(), goHome: vi.fn() });
-			await screen.findByText(/Min amount received/);
-			expect(dialogText()).not.toMatch(/less than you pay/);
-			unmount();
-		}
 	});
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import { KeyTypes } from '@aioha/aioha';
 	import { getAuth } from '$lib/auth/store';
 	import { vscNetworkId } from '../../../client';
@@ -86,7 +87,7 @@
 	<p class="muted">Loading widget…</p>
 {/if}
 
-<div bind:this={host} class="widget-host"></div>
+<OsaGlow><div bind:this={host} class="widget-host"></div></OsaGlow>
 
 <style>
 	:global(h1) {

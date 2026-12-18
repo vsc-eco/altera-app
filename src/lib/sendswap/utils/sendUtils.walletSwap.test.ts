@@ -111,7 +111,7 @@ describe('send(): a wallet account swapping its Magi balance', () => {
 			asset_in: 'BTC',
 			asset_out: 'HBD',
 			amount_in: '50000',
-			// The Altera fee is on: 25 bps comes off the output before the
+			// The OsaSwap fee is on: 25 bps comes off the output before the
 			// contract checks the minimum, so the minimum is scaled the same.
 			min_amount_out: '41895',
 			beneficiary: 'hive:altera.app',

@@ -122,6 +122,9 @@
 			0 8px 24px -8px rgba(111, 106, 248, 0.5);
 	}
 	.swap-screen :global(#send-footer .button-wrapper button:disabled) {
+		/* PillButton shrinks a disabled button to 98%, which left the greyed
+		   Review 5px short of the card's and the tags' edges on each side. */
+		transform: none;
 		box-shadow: none;
 		background: var(--alt-dis-bg, rgba(255, 255, 255, 0.06));
 		color: var(--alt-dis-tx, #9a9ab8);
@@ -164,14 +167,21 @@
 		color: var(--alt-tx);
 	}
 
+	/* The row runs the Review button's full width, so its outer edges line up
+	   with the button's (owner 18.12); each tag stretches to share the room. */
 	.tags {
 		display: flex;
 		gap: 8px;
 		flex-wrap: wrap;
 		justify-content: center;
 		margin-top: 18px;
+		width: 100%;
+		max-width: 470px;
 	}
 	.tags span {
+		flex: 1 1 auto;
+		text-align: center;
+		white-space: nowrap;
 		padding: 6px 14px;
 		border-radius: 999px;
 		border: 1px solid var(--alt-card-border);

@@ -18,7 +18,7 @@ import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 import { BTC_MAINNET_CAIP } from '$lib/auth/btcCaip';
 
 const BTC_ADDR = 'bc1qf87mytrp3dj9sm2y2yensj3g454n3p6k2t6sr5';
-/** AFFILIATE-HBD-1: the Altera fee every swap paid with Bitcoin names; the BTC
+/** AFFILIATE-HBD-1: the OsaSwap fee every swap paid with Bitcoin names; the BTC
  *  contract passes it on to the router, which takes it once at the HBD point. */
 const FEE = { beneficiary: 'hive:altera.app', ref_bps: '25' };
 

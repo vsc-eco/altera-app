@@ -98,7 +98,7 @@ describe('connectedIdentity', () => {
 	// the network to mainnet in App Preferences, and was asked to approve the
 	// SAME testnet account again — on a network where no Bitcoin path can use
 	// it. Refused now, with both networks named.
-	it('refuses a Bitcoin testnet address while Altera is on Magi mainnet', () => {
+	it('refuses a Bitcoin testnet address while OsaSwap is on Magi mainnet', () => {
 		const got = connectedIdentity({
 			address: BTC_TESTNET,
 			caipAddress: `bip122:${BTC_TESTNET_CAIP}:${BTC_TESTNET}`,
@@ -107,7 +107,7 @@ describe('connectedIdentity', () => {
 		});
 		expect(got.kind).toBe('reject');
 		expect(got.kind === 'reject' && got.message).toContain('Bitcoin testnet address');
-		expect(got.kind === 'reject' && got.message).toContain('Altera is on Mainnet');
+		expect(got.kind === 'reject' && got.message).toContain('OsaSwap is on Mainnet');
 	});
 
 	it('refuses a testnet address on mainnet even before caipAddress settles', () => {
@@ -123,8 +123,8 @@ describe('connectedIdentity', () => {
 	});
 
 	// The other way round, which was allowed at first and should not have
-	// been: a real mainnet wallet connected to a testnet Altera.
-	it('refuses a Bitcoin mainnet address while Altera is on Magi testnet', () => {
+	// been: a real mainnet wallet connected to a testnet OsaSwap.
+	it('refuses a Bitcoin mainnet address while OsaSwap is on Magi testnet', () => {
 		const got = connectedIdentity({
 			address: BTC_SEGWIT,
 			caipAddress: `bip122:${BTC_MAINNET_CAIP}:${BTC_SEGWIT}`,
@@ -133,7 +133,7 @@ describe('connectedIdentity', () => {
 		});
 		expect(got.kind).toBe('reject');
 		expect(got.kind === 'reject' && got.message).toContain('Bitcoin mainnet address');
-		expect(got.kind === 'reject' && got.message).toContain('Altera is on Testnet');
+		expect(got.kind === 'reject' && got.message).toContain('OsaSwap is on Testnet');
 	});
 
 	it.each([

@@ -20,7 +20,6 @@
 	import { swapFeeExceedsGuard, swapFeeGuardReason, swapFeeLabelPct } from '$lib/pools/swapCalc';
 	import { payoutArrival, type EvmPayoutGas } from '$lib/magiTransactions/eth/payoutFee';
 	import { describeEvmWithdraw } from '$lib/magiTransactions/eth/withdrawFee';
-	import { valueLossLevel, valueLossMessage } from '$lib/sendswap/utils/swapValue';
 	import { numberFormatLanguage } from '$lib/constants';
 	import { getUsernameFromAuth } from '$lib/getAccountName';
 	import {
@@ -261,7 +260,7 @@
 	const payWithUsdcWallet = $derived(payWithEthWallet && fromCoin.value === Coin.usdc.value);
 
 	/** The bridge's MagiDepositV2 (256 bytes), once it names one: a USDC swap
-	 *  then goes through it, so the Altera fee fits every receiver. Null until
+	 *  then goes through it, so the OsaSwap fee fits every receiver. Null until
 	 *  read and on a bridge without it (MagiDeposit's 128 bytes then). */
 	let usdcDepositV2 = $state<string | null>(null);
 	$effect(() => {
@@ -608,8 +607,6 @@
 		}
 	});
 	function onConfirm() {
-		// Backstop for the disabled button (FX-12).
-		if (valueLossBlocks) return;
 		if (payWithEthWallet) {
 			// Backstop for the disabled button: this route signs outside send().
 			if (ethSwapBlocked) return;
@@ -944,7 +941,7 @@
 		});
 	});
 
-	// USD equivalent of the min-amount-out (after Altera fee deduction if applicable).
+	// USD equivalent of the min-amount-out (after OsaSwap fee deduction if applicable).
 	let minAmountInUsd = $state<CoinAmount<Coin>>();
 	$effect(() => {
 		const minRaw = asSwap?.minAmountOut;
@@ -1021,22 +1018,13 @@
 		return payoutArrival(raw, evmPayoutReview.proofFee, evmPayoutReview.gas);
 	}
 
-	/** FX-12: the market-value check the card measured (swapValue.ts). */
-	const valueLevel = $derived(valueLossLevel(asSwap?.valueLossPct));
-	let valueLossAccepted = $state(false);
-	// A fresh look each time Review opens. While it is open the notice shows
-	// the current figure; the signed minimum still holds on chain.
-	$effect(() => {
-		if (!isActive) valueLossAccepted = false;
-	});
-	const valueLossBlocks = $derived(valueLevel === 'confirm' && !valueLossAccepted);
 	// The guard's own wording for the rule in force: under the parity rule the
 	// fee IS the trade's price impact, and "abnormally high, above the usual
 	// ~0.1%" would be false (FX-9).
 	const feeGuardHint = $derived(
 		slipFeeRuleInForce() === 'off'
-			? 'The pool would charge far above the usual ~0.1% on this trade. Altera stops the swap rather than letting it through at that price.'
-			: "Under the network's slip-fee rule a trade pays its own price impact as its fee, so this says the trade is large against the pool, not that anything is broken. Altera stops a swap above 10%."
+			? 'The pool would charge far above the usual ~0.1% on this trade. OsaSwap stops the swap rather than letting it through at that price.'
+			: "Under the network's slip-fee rule a trade pays its own price impact as its fee, so this says the trade is large against the pool, not that anything is broken. OsaSwap stops a swap above 10%."
 	);
 
 	/** A swap is drawn as the owner's redesign (17.12); a deposit, withdrawal
@@ -1148,7 +1136,7 @@
 	});
 	/**
 	 * The swap's fee rows, the card's own (owner 17.12; swapFeeRows): protocol,
-	 * slip, Altera and network fee as amounts, and their total. Null when the
+	 * slip, OsaSwap and network fee as amounts, and their total. Null when the
 	 * card did not hand over its pool fees (`swapFees`): the dashboard's older
 	 * swap card does not, and keeps its rows.
 	 */
@@ -1398,8 +1386,8 @@
 								{@render feeValue(false)}
 							</td>
 						</tr>
-						<!-- The Altera fee is one row, "Altera Fee (0.25%)" with its amount,
-						     below. A second "Exchange Fee (Altera) 0.25%" row said the same
+						<!-- The OsaSwap fee is one row, "OsaSwap Fee (0.25%)" with its amount,
+						     below. A second "Exchange Fee (OsaSwap) 0.25%" row said the same
 						     thing without the amount. -->
 						{#if txState.to}
 							{#if isToBtcMainnet && btcFeeEstimate}
@@ -1431,7 +1419,7 @@
 							{#if exchangeFeePct !== null}
 								<tr>
 									<td class="icon"><Dot size="32" /></td>
-									<td class="sm-caption label">Altera Fee ({alteraFeeLabelPct}%)</td>
+									<td class="sm-caption label">OsaSwap Fee ({alteraFeeLabelPct}%)</td>
 									<td class="content">
 										{@render alteraFeeValue()}
 									</td>
@@ -1586,7 +1574,7 @@
 			{/if}
 			{#if !reviewFeeRows && exchangeFeePct !== null}
 				<div class="row">
-					<span class="row-label">Altera Fee ({alteraFeeLabelPct}%)</span>
+					<span class="row-label">OsaSwap Fee ({alteraFeeLabelPct}%)</span>
 					<span class="row-value">{@render alteraFeeValue()}</span>
 				</div>
 			{/if}
@@ -1627,25 +1615,6 @@
 			<div class="fee-guard-warning">
 				<Notice tone="error" title="Swap blocked to protect you." hint={feeGuardHint}>
 					{swapFeeGuardReason(asSwap?.swapFeeBps)}
-				</Notice>
-			</div>
-		{/if}
-
-		{#if valueLevel !== 'none' && asSwap?.valueLossPct != null && !feeGuardTripped}
-			<div class="fee-guard-warning">
-				<Notice
-					tone={valueLevel === 'confirm' ? 'error' : 'warn'}
-					title={valueLossMessage(asSwap.valueLossPct)}
-					hint="Both sides are priced from market feeds, not from the pool, and what is compared is what arrives, after any bridge fees. A pool far from the market price, or fees that are large against a small amount, cause it."
-				>
-					{#if valueLevel === 'confirm'}
-						<label class="value-loss-accept">
-							<input type="checkbox" bind:checked={valueLossAccepted} />
-							I understand, swap anyway
-						</label>
-					{:else}
-						Check the amount you receive before you confirm.
-					{/if}
 				</Notice>
 			</div>
 		{/if}
@@ -1835,7 +1804,6 @@
 					onclick={onConfirm}
 					disabled={waiting ||
 						feeGuardTripped ||
-						valueLossBlocks ||
 						btcWalletNeedsQuote ||
 						!!btcSwapBlocked ||
 						!btcRefundCheck.ok ||
@@ -1862,7 +1830,6 @@
 					styleType="invert"
 					disabled={waiting ||
 						feeGuardTripped ||
-						valueLossBlocks ||
 						btcWalletNeedsQuote ||
 						!!btcSwapBlocked ||
 						!btcRefundCheck.ok ||
@@ -2080,12 +2047,6 @@
 	/* Only the placement; the box itself is `ui/Notice`. */
 	.fee-guard-warning {
 		margin: 0.75rem 0 0;
-	}
-	.value-loss-accept {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.5rem;
-		cursor: pointer;
 	}
 	/* The wallet buttons are a choice, not the card's primary action: a row of
 	   small pills rather than the full-width default each one has alone.

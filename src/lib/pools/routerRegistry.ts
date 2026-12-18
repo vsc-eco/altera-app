@@ -5,7 +5,7 @@
  * directly, which is how mainnet's HBD:LASSECASH pool came to hold funds
  * (`lp_minted` = isqrt(a0*a1), the first-deposit formula, straight to the pool
  * on 2026-09-08). Router registration is a separate step — it's what lets the
- * ROUTER find the pool. Everything Altera does goes through the router, so a
+ * ROUTER find the pool. Everything OsaSwap does goes through the router, so a
  * pool missing that registration accepts nothing from us: swaps and both
  * liquidity directions abort.
  *
@@ -141,7 +141,7 @@ export function registrationHint(reg: RouterRegistration | undefined, pair: stri
 		// known to be wrong on chain, and waiting for someone else to fix it is
 		// the one thing that cannot help here.
 		return (
-			`Altera could not reach the DEX router to check ${pair}, so adding liquidity ` +
+			`OsaSwap could not reach the DEX router to check ${pair}, so adding liquidity ` +
 			`is held back until it can. This is a connection problem on this device, not ` +
 			`a problem with the pool - reload, and if it persists check the Magi node ` +
 			`in Preferences.`

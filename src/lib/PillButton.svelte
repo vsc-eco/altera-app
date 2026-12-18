@@ -11,6 +11,8 @@
 		theme?: string;
 		hide?: boolean;
 		styleType?: StyleFlag | (string & {});
+		/** osaswap accents: the light band across the one primary button. Hidden while disabled. */
+		shine?: boolean;
 	};
 	export type AnchorProps = { href: string; onclick?: undefined } & HTMLAnchorAttributes;
 	export type ButtonAttributes = {
@@ -23,6 +25,7 @@
 		theme = 'neutral',
 		hide = false,
 		styleType: styleType,
+		shine = false,
 		class: additionalClasses = '',
 		...rest
 	}: Props = $props();
@@ -41,14 +44,20 @@
 			icon: iconStyle,
 			subtle: subtleStyle,
 			submit: submitStyle,
-			hide: hide
+			hide: hide,
+			'osa-shine-btn': shine
 		},
 		additionalClasses
 	]);
 </script>
 
 {#snippet inner()}
-	{#if children}
+	{#if shine}
+		<span class="osa-shine-label"
+			>{#if children}{@render children()}{:else}Click me!{/if}</span
+		>
+		<span class="osa-shine" aria-hidden="true"></span>
+	{:else if children}
 		{@render children()}
 	{:else}
 		Click me!

@@ -1,5 +1,5 @@
 /**
- * The receipt after a withdrawal: no Altera fee (only a swap pays it; the
+ * The receipt after a withdrawal: no OsaSwap fee (only a swap pays it; the
  * fee-on change of 12-16 showed 0.25% on every withdrawal), and for USDC to
  * Ethereum about what arrives, not the whole amount.
  */
@@ -35,12 +35,12 @@ function withdrawal(coin: typeof Coin.usdc, to: typeof Network.ethMainnet, amoun
 }
 
 describe('Complete: withdrawals', () => {
-	it('a HIVE withdrawal shows no Altera fee', async () => {
+	it('a HIVE withdrawal shows no OsaSwap fee', async () => {
 		render(Harness, { txState: withdrawal(Coin.hive, Network.hiveMainnet, '10') });
-		expect(body()).not.toMatch(/Altera Fee/);
+		expect(body()).not.toMatch(/OsaSwap Fee/);
 	});
 
-	it('a USDC withdrawal to Ethereum: no Altera fee, about what arrives', async () => {
+	it('a USDC withdrawal to Ethereum: no OsaSwap fee, about what arrives', async () => {
 		const s = withdrawal(Coin.usdc, Network.ethMainnet, '3');
 		s.evmWithdrawFee = usdcWithdrawFee(
 			3_000_000,
@@ -51,11 +51,11 @@ describe('Complete: withdrawals', () => {
 			1_487_474_633n
 		);
 		render(Harness, { txState: s });
-		expect(body()).not.toMatch(/Altera Fee/);
+		expect(body()).not.toMatch(/OsaSwap Fee/);
 		expect(body()).toMatch(/about 2\.328381 USDC/);
 	});
 
-	it('a swap still shows its Altera fee', async () => {
+	it('a swap still shows its OsaSwap fee', async () => {
 		const s = new SwapTxState();
 		s.from = { coin: Coin.hbd, network: Network.magi };
 		s.to = { coin: Coin.usdc, network: Network.magi };
@@ -63,7 +63,7 @@ describe('Complete: withdrawals', () => {
 		s.toAmount = '3.499102';
 		s.expectedOutput = '3507871';
 		render(Harness, { txState: s });
-		expect(body()).toMatch(/Altera Fee \(0\.25%\)/);
+		expect(body()).toMatch(/OsaSwap Fee \(0\.25%\)/);
 	});
 
 	it('an ETH withdrawal: about what arrives with the box ticked, the amount without', async () => {

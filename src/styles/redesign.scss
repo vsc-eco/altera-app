@@ -1,5 +1,5 @@
 /**
- * Altera redesign — design tokens.
+ * OsaSwap redesign — design tokens.
  *
  * From the swap-redesign handoff. Every value is a CSS variable on a wrapper
  * element (`.alt-root`), NOT on `:root`, so a redesigned page and a page still
@@ -266,18 +266,46 @@ html {
 	display: flex;
 	flex-direction: column;
 	overflow-x: hidden;
+	/* clip, not hidden: `hidden` made the page frame a scroll box, so a window
+	   glow reaching past the last card drew a second scrollbar inside the
+	   page. `clip` cuts the same overflow without one. Browsers without
+	   `clip` keep the line above. */
+	overflow: clip;
 }
 
+/**
+ * The page glow. Its gradients are sized in percent of the box they paint,
+ * so painted straight onto the page they grew and shrank with the page's
+ * height: the logged-out landing (about 2,000px tall on desktop, 2,750px on
+ * a phone) got a wide, bright glow, and a one-screen page (the same swap
+ * card once a wallet is connected) a small one, so it looked darker. The
+ * glow now paints on a layer at least as tall as the landing, clipped to the
+ * page: the landing is unchanged and every shorter page gets the same light.
+ */
 .alt-mesh {
 	position: absolute;
 	inset: 0;
+	overflow: hidden;
 	pointer-events: none;
 	opacity: var(--alt-mesh-opacity);
+}
+.alt-mesh::before {
+	content: '';
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: max(100%, 2010px);
 	background:
 		radial-gradient(ellipse at 15% 10%, hsla(243, 90%, 65%, 0.32) 0, transparent 40%),
 		radial-gradient(ellipse at 82% 8%, hsla(238, 60%, 55%, 0.18) 0, transparent 38%),
 		radial-gradient(ellipse at 50% 45%, hsla(230, 50%, 40%, 0.16) 0, transparent 45%),
 		radial-gradient(ellipse at 6% 75%, hsla(245, 70%, 55%, 0.16) 0, transparent 35%);
+}
+@media (max-width: 700px) {
+	.alt-mesh::before {
+		height: max(100%, 2750px);
+	}
 }
 
 /** Main surface. Padding is 8px — inner field panels carry their own 16px. */

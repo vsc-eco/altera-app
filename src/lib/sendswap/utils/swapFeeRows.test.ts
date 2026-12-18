@@ -48,7 +48,7 @@ describe('swapFeeRows: the rows', () => {
 		expect(r.map((x) => x.label)).toEqual([
 			'Protocol fee',
 			'Slip fee',
-			'Altera fee (0.25%)',
+			'OsaSwap fee (0.25%)',
 			'Total fee'
 		]);
 	});
@@ -108,9 +108,9 @@ describe('swapFeeRows: the rows', () => {
 		expect(byKey(r, 'total').value).toMatch(/\+ miner fee$/);
 	});
 
-	it('no Altera fee: the row says Free and adds nothing', () => {
+	it('no OsaSwap fee: the row says Free and adds nothing', () => {
 		const r = rows({ ...usdc, protocol: 100n, slip: 200n, poolOutput: 1000000n, alteraFeeBps: 0 });
-		expect(byKey(r, 'altera')).toMatchObject({ label: 'Altera fee', value: 'Free', usd: null });
+		expect(byKey(r, 'altera')).toMatchObject({ label: 'OsaSwap fee', value: 'Free', usd: null });
 		expect(byKey(r, 'total').value).toBe('0.000300 USDC');
 	});
 
@@ -141,7 +141,7 @@ describe('swapFeeRows: the rows', () => {
 	it('no price: no dollar figures, the amounts still add up', () => {
 		const r = rows({ ...usdc, protocol: 100n, slip: 5n, poolOutput: 1000000n, usdPerUnit: 0 });
 		expect(r.every((x) => x.usd === null)).toBe(true);
-		// 100 + 5 + 2,500 (the Altera fee on 1 USDC)
+		// 100 + 5 + 2,500 (the OsaSwap fee on 1 USDC)
 		expect(byKey(r, 'total').value).toBe('0.002605 USDC');
 	});
 });

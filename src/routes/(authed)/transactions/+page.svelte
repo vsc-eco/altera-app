@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { getAccountNameFromDid, getDidFromUsername } from '$lib/getAccountName';
 	import { page } from '$app/state';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import Table from './Table/Table.svelte';
 	import FilterBar from './FilterBar.svelte';
 	import { EMPTY_FILTERS, type TxFilters } from './filters';
@@ -153,7 +154,7 @@
 			<!-- Remount per account: the table's paging, polling and deep-link
 			     state all assume one account for its lifetime. -->
 			{#key viewDid}
-				<Table did={viewDid} initialOpen={autoOpenOp} {filters}></Table>
+				<OsaGlow><Table did={viewDid} initialOpen={autoOpenOp} {filters}></Table></OsaGlow>
 			{/key}
 		{/if}
 	{/if}

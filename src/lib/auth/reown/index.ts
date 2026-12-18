@@ -62,7 +62,7 @@ export function ethReadUrl(): string {
 	);
 }
 
-// ONE Bitcoin network, the one Altera is set to. Everything that reads a
+// ONE Bitcoin network, the one OsaSwap is set to. Everything that reads a
 // Bitcoin address picks its chain with `isVscTestnet()` — the mapping
 // contract (constants.ts), the mempool links, the refund check a deposit
 // makes — and `connectedIdentity` now refuses a login from the other one, in
@@ -74,7 +74,7 @@ export function ethReadUrl(): string {
 // This drops a deliberate workaround: BTC used to be listed mainnet-first on
 // both networks so Xverse, which defaults to Mainnet, was not handed a
 // testnet chain it may not be configured for. On Magi testnet it now is. A
-// wallet that cannot do Bitcoin testnet cannot log in to a testnet Altera —
+// wallet that cannot do Bitcoin testnet cannot log in to a testnet OsaSwap —
 // which was already true, since the login is refused; it is just said at the
 // wallet now instead of after.
 //
@@ -146,11 +146,11 @@ export function initModal() {
 		 * wallet a Hive login uses to pay for a swap. That wallet is not the
 		 * login and its network is none of AppKit's business. Reported from a
 		 * real browser: MetaMask already had the deposit on screen, correctly on
-		 * Ethereum, with this modal sitting over Altera behind it.
+		 * Ethereum, with this modal sitting over OsaSwap behind it.
 		 * `withSideWallet` sweeps that connection away, but AppKit syncs it on
 		 * the connect event — a race the sweep cannot win.
 		 *
-		 * Altera never reads the chain off AppKit: every send names
+		 * OsaSwap never reads the chain off AppKit: every send names
 		 * `chainId: ETH_CHAIN_ID` and switches the wallet itself at the moment it
 		 * matters — `switchChain` on the Reown route (bridgeDeposit.ts),
 		 * `requireChain` for an injected or phone wallet (magiDeposit.ts). That
@@ -162,10 +162,10 @@ export function initModal() {
 			analytics: false, // Optional - defaults to your Cloud configuration
 			// Wallets only. `connectMethodsOrder` merely ORDERS what is on offer,
 			// so email and social were still reachable — and they are not a login
-			// Altera can use: each mints a Reown EMBEDDED wallet, whose key the
+			// OsaSwap can use: each mints a Reown EMBEDDED wallet, whose key the
 			// user does not hold, and every one of those counts a monthly active
 			// user against the Reown plan (self-custodial wallet connects do
-			// not). Every Altera login is a wallet signature — Hive through
+			// not). Every OsaSwap login is a wallet signature — Hive through
 			// aioha, EVM/BTC through a wallet — so both are off.
 			email: false,
 			socials: false,
@@ -224,7 +224,7 @@ export function initModal() {
 					} catch {
 						// Cannot happen for an EVM-shaped address, but a throw here
 						// is exactly the silent failure above: say so instead.
-						await refuse('That wallet gave an Ethereum address Altera could not read.');
+						await refuse('That wallet gave an Ethereum address OsaSwap could not read.');
 						return;
 					}
 				}

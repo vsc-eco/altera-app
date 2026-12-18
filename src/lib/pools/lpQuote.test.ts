@@ -1,5 +1,5 @@
 /**
- * LP-SLIP-1: Altera's LP quote must match what the router and pool do on
+ * LP-SLIP-1: OsaSwap's LP quote must match what the router and pool do on
  * chain, or the signed min_lp_out refuses good deposits (quote too high) or
  * lets bad ones through (too low). Same numbers as dex-contracts
  * tests/lp_slip_router_test.go.

@@ -14,6 +14,7 @@
 <script lang="ts">
 	import { Spinner } from '$lib/ui';
 	import Card from '$lib/cards/Card.svelte';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import Countdown from './Countdown.svelte';
 	import { loadPendingUpdates, type LoadResult } from './loader';
 	import { tsToUnixSec, type ContractUpdateView } from './types';
@@ -80,118 +81,120 @@
 	}
 </script>
 
-<Card>
-	<div class="card-inner" class:dormant={isDormant}>
-	<header class="head">
-		<div>
-			<h3>
-				<ShieldAlert size={18} />
-				Contract updates
-			</h3>
-			<p class="lead">
-				System-contract code changes (pools, bridge, gateway, …) are time-locked. Audit the new code
-				before it activates.
-			</p>
-		</div>
-		{#if isMock}
-			<div
-				class="mock-badge"
-				title={`Backend not yet returning data (${mockReason}). Showing mock fixtures until go-vsc-node PR #210 is live on the configured VSC node.`}
-			>
-				MOCK DATA · PR #210
+<OsaGlow>
+	<Card>
+		<div class="card-inner" class:dormant={isDormant}>
+		<header class="head">
+			<div>
+				<h3>
+					<ShieldAlert size={18} />
+					Contract updates
+				</h3>
+				<p class="lead">
+					System-contract code changes (pools, bridge, gateway, …) are time-locked. Audit the new code
+					before it activates.
+				</p>
 			</div>
-		{:else if isDormant}
-			<div class="dormant-badge" title="This node doesn't serve contract updates yet. The section activates automatically when the backend (go-vsc-node PR #210) deploys.">
-				AWAITING BACKEND
-			</div>
-		{/if}
-	</header>
-
-	<section>
-		<h4 class="section-heading">
-			<span>Pending</span>
-			{#if pending.length > 0}
-				<span class="count pending">{pending.length}</span>
-			{:else}
-				<span class="count">0</span>
+			{#if isMock}
+				<div
+					class="mock-badge"
+					title={`Backend not yet returning data (${mockReason}). Showing mock fixtures until go-vsc-node PR #210 is live on the configured VSC node.`}
+				>
+					MOCK DATA · PR #210
+				</div>
+			{:else if isDormant}
+				<div class="dormant-badge" title="This node doesn't serve contract updates yet. The section activates automatically when the backend (go-vsc-node PR #210) deploys.">
+					AWAITING BACKEND
+				</div>
 			{/if}
-		</h4>
+		</header>
 
-		{#if state.source === 'loading'}
-			<p class="empty loading">
-				<Spinner size={14} inline label="Loading" />
-				Loading pending updates…
-			</p>
-		{:else if isDormant}
-			<p class="empty dormant-note">
-				Contract-update tracking isn&rsquo;t available on this node yet. It will turn on automatically
-				once the backend is wired up - no action needed.
-			</p>
-		{:else if pending.length === 0}
-			<p class="empty">No pending contract updates.</p>
-		{:else}
-			<ul class="list">
-				<!-- Keyed on the queued VERSION, not the contract: a contract can
-				     have several updates pending at once (mainnet queued
-				     vsc1BdZFXb8… twice, six seconds apart), and a duplicate key
-				     makes Svelte throw each_key_duplicate mid-render — the count
-				     updates while the list stays stuck on "Loading…". -->
-				{#each pending as u (`${u.id}-${u.creation_height}`)}
-					<li class="row pending-row">
-						<a class="row-main" href={`/witness-assistant/contract-update/${u.id}`}>
-							<div class="row-head">
-								<span class="kind kind-{categoryFor(u)}">
-									{u.metadata?.category ?? 'contract'}
-								</span>
-								<strong class="title">{titleFor(u)}</strong>
+		<section>
+			<h4 class="section-heading">
+				<span>Pending</span>
+				{#if pending.length > 0}
+					<span class="count pending">{pending.length}</span>
+				{:else}
+					<span class="count">0</span>
+				{/if}
+			</h4>
+
+			{#if state.source === 'loading'}
+				<p class="empty loading">
+					<Spinner size={14} inline label="Loading" />
+					Loading pending updates…
+				</p>
+			{:else if isDormant}
+				<p class="empty dormant-note">
+					Contract-update tracking isn&rsquo;t available on this node yet. It will turn on automatically
+					once the backend is wired up - no action needed.
+				</p>
+			{:else if pending.length === 0}
+				<p class="empty">No pending contract updates.</p>
+			{:else}
+				<ul class="list">
+					<!-- Keyed on the queued VERSION, not the contract: a contract can
+					     have several updates pending at once (mainnet queued
+					     vsc1BdZFXb8… twice, six seconds apart), and a duplicate key
+					     makes Svelte throw each_key_duplicate mid-render — the count
+					     updates while the list stays stuck on "Loading…". -->
+					{#each pending as u (`${u.id}-${u.creation_height}`)}
+						<li class="row pending-row">
+							<a class="row-main" href={`/witness-assistant/contract-update/${u.id}`}>
+								<div class="row-head">
+									<span class="kind kind-{categoryFor(u)}">
+										{u.metadata?.category ?? 'contract'}
+									</span>
+									<strong class="title">{titleFor(u)}</strong>
+								</div>
+								<div class="row-meta">
+									<span class="proposer">
+										<User size={12} />
+										proposed by <strong>{u.proposer}</strong>
+									</span>
+									<span class="dot">·</span>
+									<span>owner <code>{u.owner}</code></span>
+									<span class="dot">·</span>
+									<span>at block #{u.creation_height.toLocaleString()}</span>
+								</div>
+							</a>
+							<div class="row-countdown">
+								<span class="cd-label">Activates in</span>
+								<Countdown targetUnixSec={tsToUnixSec(u.activation_ts)} />
+								<span class="cd-sub">block #{u.activation_height.toLocaleString()}</span>
 							</div>
-							<div class="row-meta">
-								<span class="proposer">
-									<User size={12} />
-									proposed by <strong>{u.proposer}</strong>
-								</span>
-								<span class="dot">·</span>
-								<span>owner <code>{u.owner}</code></span>
-								<span class="dot">·</span>
-								<span>at block #{u.creation_height.toLocaleString()}</span>
+							<div class="row-links">
+								<a
+									href={proposerTxUrl(u.proposer)}
+									target="_blank"
+									rel="noopener"
+									title="Proposer account on explorer"
+								>
+									<ExternalLink size={14} />
+									<span>Proposer</span>
+								</a>
+								<a href={codeIpfsUrl(u.code)} target="_blank" rel="noopener" title="New code on IPFS">
+									<FileCode2 size={14} />
+									<span>New code</span>
+								</a>
+								<a
+									href={contractExplorerUrl(u.id)}
+									target="_blank"
+									rel="noopener"
+									title="Contract on the VSC explorer"
+								>
+									<ExternalLink size={14} />
+									<span>Explorer</span>
+								</a>
 							</div>
-						</a>
-						<div class="row-countdown">
-							<span class="cd-label">Activates in</span>
-							<Countdown targetUnixSec={tsToUnixSec(u.activation_ts)} />
-							<span class="cd-sub">block #{u.activation_height.toLocaleString()}</span>
-						</div>
-						<div class="row-links">
-							<a
-								href={proposerTxUrl(u.proposer)}
-								target="_blank"
-								rel="noopener"
-								title="Proposer account on explorer"
-							>
-								<ExternalLink size={14} />
-								<span>Proposer</span>
-							</a>
-							<a href={codeIpfsUrl(u.code)} target="_blank" rel="noopener" title="New code on IPFS">
-								<FileCode2 size={14} />
-								<span>New code</span>
-							</a>
-							<a
-								href={contractExplorerUrl(u.id)}
-								target="_blank"
-								rel="noopener"
-								title="Contract on the VSC explorer"
-							>
-								<ExternalLink size={14} />
-								<span>Explorer</span>
-							</a>
-						</div>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</section>
-	</div>
-</Card>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
+		</div>
+	</Card>
+</OsaGlow>
 
 <style lang="scss">
 	/* Dormant state: backend not wired (PR #210 not on this node). Grayed

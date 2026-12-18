@@ -4,7 +4,7 @@
  * ───────────────────────────────────────────────────────────────────────────
  *
  * One file, on purpose. The arithmetic used to live in about forty places:
- * `raw / 10 ** decimals` appeared in fourteen components, the Altera fee was
+ * `raw / 10 ** decimals` appeared in fourteen components, the OsaSwap fee was
  * applied by four different expressions, five functions formatted a dollar
  * amount and three of them disagreed about sub-cent values. When a formula is
  * written down more than once, the copies drift — and in a wallet a drifted

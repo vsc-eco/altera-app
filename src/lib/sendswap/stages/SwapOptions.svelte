@@ -2,6 +2,7 @@
 	import SwapFees from './SwapFees.svelte';
 	import SwapAmountField from './SwapAmountField.svelte';
 	import { getAuth } from '$lib/auth/store';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import {
 		getFee,
 		getTxSessionId,
@@ -111,13 +112,12 @@
 		applyAlteraFeeBig,
 		swapPaysAlteraFee
 	} from '$lib/magiTransactions/hive/vscOperations/swap';
-	import { ETH_NETWORK, ETH_PAYOUT_NOTE } from '$lib/sendswap/utils/ethNetworkCopy';
+	import { ETH_NETWORK } from '$lib/sendswap/utils/ethNetworkCopy';
 	import { isNativeAsset } from '$lib/pools/assets';
 	import {
 		estimateBtcUnmapFee,
 		type BtcFeeEstimate
 	} from '$lib/magiTransactions/bitcoin/btcFeeEstimate';
-	import { valueLossPct } from '$lib/sendswap/utils/swapValue';
 	import {
 		ethPayoutGasLimit,
 		fetchEvmPayoutGas,
@@ -482,7 +482,7 @@
 				txState.swapHop1Fee = hop1;
 			}
 
-			// Display amount, so after the Altera fee like the rows below: only
+			// Display amount, so after the OsaSwap fee like the rows below: only
 			// when the fee is charged (`shownExpectedOutput`). Taken off always,
 			// the big number read 0.25% under "Expected output" with the switch
 			// off (3.231526 over 3.239626 USDC).
@@ -528,7 +528,7 @@
 	}
 
 	/**
-	 * What the card SHOWS, after the Altera fee.
+	 * What the card SHOWS, after the OsaSwap fee.
 	 *
 	 * The quote from `calculateRouteSwap` is pool math only. The transaction
 	 * then scales `min_amount_out` down by the fee because the contract checks
@@ -578,32 +578,6 @@
 		const amt = new CoinAmount(fromAmount, fromCoinDef.coin).toNumber();
 		if (!Number.isFinite(amt) || amt <= 0) return null;
 		return amt * fromPriceUsdRaw;
-	});
-
-	/**
-	 * FX-12: how much less the swap delivers than it costs, at market prices
-	 * (swapValue.ts). The fee guard measures a trade against its own pool and
-	 * cannot see a pool that is off the market. What is compared is what
-	 * ARRIVES: on Ethereum that is after the bridge's fees, which belong in it
-	 * (the user gets that much less), and while the gas is not priced the
-	 * proving fee alone is taken off. A custom token is priced from its own
-	 * pool, so the comparison would only measure the pool against itself.
-	 */
-	const swapValueLossPct = $derived.by<number | null>(() => {
-		const from = txState.from?.coin;
-		const to = txState.to?.coin;
-		if (!from || !to || !swapResult) return null;
-		if (!isNativeAsset(from.value) || !isNativeAsset(to.value)) return null;
-		if (toPriceUsdRaw <= 0) return null;
-		const outRaw = payoutView
-			? (payoutView.arrives ?? payoutView.sent)
-			: Number(shownExpectedOutput);
-		const outUsd = (outRaw / 10 ** to.decimalPlaces) * toPriceUsdRaw;
-		return valueLossPct(inputAmountUsd, outUsd);
-	});
-	$effect(() => {
-		const v = swapValueLossPct ?? undefined;
-		if (txState.valueLossPct !== v) txState.valueLossPct = v;
 	});
 
 	/**
@@ -1081,7 +1055,7 @@
 		const isUsdc = to.coin.value === Coin.usdc.value;
 		const proofFee = isUsdc ? $evmProofFee.usdc : $evmProofFee.eth;
 		const min = isUsdc ? $evmMinWithdrawal.usdc : $evmMinWithdrawal.eth;
-		// The floor after the Altera fee: what the router is held to and sends.
+		// The floor after the OsaSwap fee: what the router is held to and sends.
 		// The quote's own minimum, before the fee, let through a swap whose
 		// payout falls under the bridge minimum once the fee is off.
 		const minOut = swapResult ? Number(shownMinAmountOut) : null;
@@ -1240,10 +1214,11 @@
 			const v = payoutView;
 			return {
 				chain: 'Ethereum',
-				arrives: v.arrives != null ? `about ${amt(v.arrives)}` : `${amt(v.sent)} less Ethereum gas`,
+				// No "less Ethereum gas" after the amount: the ETH network fee and
+				// Total fee rows right below already say "+ gas" (owner 18.12).
+				arrives: v.arrives != null ? `about ${amt(v.arrives)}` : amt(v.sent),
 				arrivesUsd: usd(v.arrives),
-				minArrives:
-					v.minArrives != null ? amt(v.minArrives) : `${amt(v.minSent)} less Ethereum gas`,
+				minArrives: v.minArrives != null ? amt(v.minArrives) : amt(v.minSent),
 				minArrivesUsd: usd(v.minArrives)
 			};
 		}
@@ -1750,7 +1725,7 @@
 	 * The Buy amount can be typed too (owner 17.12): the Sell amount is then
 	 * worked out from it. The swap itself stays exact-in, as the router and
 	 * the bridges take it: Sell is set to the smallest amount whose quote,
-	 * after the Altera fee where it is charged, is at least what was typed, so
+	 * after the OsaSwap fee where it is charged, is at least what was typed, so
 	 * the expected output is never under the typed figure. While Buy is the
 	 * side typed, a pool refresh re-solves Sell and Buy stays as typed.
 	 * Typing in Sell, or changing either token, hands control back to Sell.
@@ -2726,241 +2701,222 @@
 	     who gets paid; the rate line that opens into every fee row. Advanced
 	     adds the settlement-network choice above the address, inside the same
 	     card. Review stays the machine's own button, right under the card. -->
-	<section class="quick-swap-card" aria-labelledby="swap-card-title">
-		<div class="card-head">
-			<h2 class="card-title" id="swap-card-title">Swap</h2>
-			<div class="card-tools">
-				<button
-					type="button"
-					class={['slippage-btn', { open: slippageOpen }]}
-					aria-expanded={slippageOpen}
-					aria-controls="swap-slippage"
-					aria-label="Max slippage {slippageText}"
-					onclick={() => (slippageOpen = !slippageOpen)}
-				>
-					<SlidersHorizontal size={16} />
-					<span>{slippageText}</span>
-				</button>
-				<label class="advanced-toggle">
-					<input
-						type="checkbox"
-						checked={advanced}
-						onchange={(e) => setAdvanced(e.currentTarget.checked)}
-					/>
-					Advanced
-				</label>
-			</div>
-		</div>
-
-		{#if slippageOpen}
-			<div class="slippage-panel" id="swap-slippage">
-				<span class="slippage-label">
-					Max slippage
-					<Hint
-						size={14}
-						label="About slippage"
-						text="How far the price may move against you between signing and execution before the swap is cancelled instead. Too low and it fails; too high and you can be filled at a worse rate."
-					/>
-				</span>
-				<SlippageControl bind:slippageBps />
-			</div>
-		{/if}
-
-		<div class="amounts">
-			<SwapAmountField
-				label="Sell"
-				variant="sell"
-				hint="The asset leaving your wallet, and how much of it. Everything below updates from this amount."
-				networkLabel={chainName(txState.from?.network)}
-				balance={txState.from && maxAmount
-					? `${maxAmount.toPrettyAmountString()} ${coinDisplayLabel(txState.from.coin)}`
-					: undefined}
-				coinIcon={txState.from?.coin.icon}
-				coinLabel={txState.from ? coinDisplayLabel(txState.from.coin) : undefined}
-				onPickToken={() => openDialog('from')}
-				usd={inputAmountUsd !== null ? usdApprox(inputAmountUsd) : null}
-				priceUnavailable={pricesFailed &&
-					!!txState.from &&
-					!!txState.fromAmount &&
-					txState.fromAmount !== '0'}
-				amount={fromAmountInput}
-				amountText={txState.fromAmount}
-				errors={fromErrors}
-				notice={hiveSourceNeedsConnect || sourceNeedsWallet ? sourceNotice : undefined}
-			/>
-
-			<!-- On the seam between the two panels, as in the design. -->
-			<div class="swap-toggle-wrapper">
-				<button
-					type="button"
-					class={['swap-arrow-btn', { disabled: !canSwapPositions }]}
-					disabled={!canSwapPositions}
-					onclick={swapPositions}
-					aria-label="Swap token positions"
-				>
-					<span class="arrow-icon arrow-single"><ArrowDown size={18} /></span>
-					<span class="arrow-icon arrow-swap"><ArrowUpDown size={18} /></span>
-				</button>
-			</div>
-
-			<SwapAmountField
-				label="Buy"
-				variant="buy"
-				hint="The estimate at the current pool price, after fees. The exact amount is set when the swap executes - 'Min received' below is the floor you are protected to. You can type an amount here too: Sell is worked out from it."
-				networkLabel={chainName(txState.to?.network)}
-				coinIcon={txState.to?.coin.icon}
-				coinLabel={txState.to ? coinDisplayLabel(txState.to.coin) : undefined}
-				onPickToken={() => openDialog('to')}
-				usd={expectedOutputUsd !== null && !(drivenBy === 'buy' && buyUnreachable)
-					? usdApprox(expectedOutputUsd)
-					: null}
-				priceUnavailable={pricesFailed &&
-					!!txState.to &&
-					!!txState.toAmount &&
-					txState.toAmount !== '0'}
-				amount={toAmountInput}
-				amountText={buyShown.toAmountString()}
-				errors={toErrors}
-				arrives={payoutRows && !btcPayoutBelowDust
-					? `Arrives on ${payoutRows.chain}: ${payoutRows.arrives}`
-					: null}
-			/>
-		</div>
-
-		<!-- Advanced: which chain the output settles on. It governs the address
-		     below, so it sits right above it. -->
-		{#if advanced}
-			<div class="dest-network-row">
-				<span class="dest-network-label">Settlement network</span>
-				<div class="dest-network-toggle">
+	<!-- osaswap accents: the window glow, and the wasp trail pointing at the
+	     card, logged in or not (owner 18.12: "needs to be there"). -->
+	<OsaGlow pointer>
+		<section class="quick-swap-card" aria-labelledby="swap-card-title">
+			<div class="card-head">
+				<h2 class="card-title" id="swap-card-title">Swap</h2>
+				<div class="card-tools">
 					<button
-						class:active={destNetwork.value !== Network.magi.value}
-						disabled={mainnetDestImpossible}
-						title={mainnetDestBlocked}
-						onclick={() => setDestNetworkChoice('mainnet')}>{chainLabel}</button
+						type="button"
+						class={['slippage-btn', { open: slippageOpen }]}
+						aria-expanded={slippageOpen}
+						aria-controls="swap-slippage"
+						aria-label="Max slippage {slippageText}"
+						onclick={() => (slippageOpen = !slippageOpen)}
 					>
-					<button
-						class:active={destNetwork.value === Network.magi.value}
-						onclick={() => setDestNetworkChoice('magi')}>Magi Network</button
-					>
+						<SlidersHorizontal size={16} />
+						<span>{slippageText}</span>
+					</button>
+					<label class="advanced-toggle">
+						<input
+							type="checkbox"
+							checked={advanced}
+							onchange={(e) => setAdvanced(e.currentTarget.checked)}
+						/>
+						Advanced
+					</label>
 				</div>
-				{#if mainnetDestBlocked && destNetworkChoice === 'mainnet'}
-					<p class="dest-hint sm-caption">{mainnetDestBlocked}</p>
-				{/if}
 			</div>
-		{/if}
 
-		<!-- Who gets paid. Always empty until typed (owner 17.12): never the
-		     login, whichever layout. -->
-		<div class="recipient-field">
-			<div class={['to-row', { invalid: !!destError }]}>
-				<label class="to-label" for="swap-recipient">To</label>
-				<textarea
-					id="swap-recipient"
-					bind:this={destAddressInput}
-					bind:value={destAddress}
-					aria-label="Recipient address"
-					placeholder="Paste {recipientHint(recipientTarget)}"
-					rows="1"
-					spellcheck="false"
-					autocapitalize="off"
-					aria-invalid={!!destError}
-					class:invalid={!!destError}
-					class:long={destAddress.trim().length > 34}
-				></textarea>
-				{#if destAddress.trim() && destValid}
-					<svg
-						class="to-valid"
-						width="16"
-						height="16"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2.5"
-						role="img"
-						aria-label="Valid address"><path d="M5 12l5 5L20 7"></path></svg
+			{#if slippageOpen}
+				<div class="slippage-panel" id="swap-slippage">
+					<span class="slippage-label">
+						Max slippage
+						<Hint
+							size={14}
+							label="About slippage"
+							text="How far the price may move against you between signing and execution before the swap is cancelled instead. Too low and it fails; too high and you can be filled at a worse rate."
+						/>
+					</span>
+					<SlippageControl bind:slippageBps />
+				</div>
+			{/if}
+
+			<div class="amounts">
+				<SwapAmountField
+					label="Sell"
+					variant="sell"
+					hint="The asset leaving your wallet, and how much of it. Everything below updates from this amount."
+					networkLabel={chainName(txState.from?.network)}
+					balance={txState.from && maxAmount
+						? `${maxAmount.toPrettyAmountString()} ${coinDisplayLabel(txState.from.coin)}`
+						: undefined}
+					coinIcon={txState.from?.coin.icon}
+					coinLabel={txState.from ? coinDisplayLabel(txState.from.coin) : undefined}
+					onPickToken={() => openDialog('from')}
+					usd={inputAmountUsd !== null ? usdApprox(inputAmountUsd) : null}
+					priceUnavailable={pricesFailed &&
+						!!txState.from &&
+						!!txState.fromAmount &&
+						txState.fromAmount !== '0'}
+					amount={fromAmountInput}
+					amountText={txState.fromAmount}
+					errors={fromErrors}
+					notice={hiveSourceNeedsConnect || sourceNeedsWallet ? sourceNotice : undefined}
+				/>
+
+				<!-- On the seam between the two panels, as in the design. -->
+				<div class="swap-toggle-wrapper">
+					<button
+						type="button"
+						class={['swap-arrow-btn', { disabled: !canSwapPositions }]}
+						disabled={!canSwapPositions}
+						onclick={swapPositions}
+						aria-label="Swap token positions"
 					>
-				{/if}
+						<span class="arrow-icon arrow-single"><ArrowDown size={18} /></span>
+						<span class="arrow-icon arrow-swap"><ArrowUpDown size={18} /></span>
+					</button>
+				</div>
+
+				<SwapAmountField
+					label="Buy"
+					variant="buy"
+					hint="The estimate at the current pool price, after fees. The exact amount is set when the swap executes - 'Min received' below is the floor you are protected to. You can type an amount here too: Sell is worked out from it."
+					networkLabel={chainName(txState.to?.network)}
+					coinIcon={txState.to?.coin.icon}
+					coinLabel={txState.to ? coinDisplayLabel(txState.to.coin) : undefined}
+					onPickToken={() => openDialog('to')}
+					usd={expectedOutputUsd !== null && !(drivenBy === 'buy' && buyUnreachable)
+						? usdApprox(expectedOutputUsd)
+						: null}
+					priceUnavailable={pricesFailed &&
+						!!txState.to &&
+						!!txState.toAmount &&
+						txState.toAmount !== '0'}
+					amount={toAmountInput}
+					amountText={buyShown.toAmountString()}
+					errors={toErrors}
+					arrives={payoutRows && !btcPayoutBelowDust
+						? `Arrives on ${payoutRows.chain}: ${payoutRows.arrives}`
+						: null}
+				/>
 			</div>
-			{#if destError}
-				<p class="dest-error sm-caption">{destError}</p>
-			{:else if evmPayout}
-				<!-- A payout on Ethereum is not just "it arrives": the bridge's
-				     proving fee and the chain's gas come out of the amount, and
-				     below its minimum withdrawal it cannot go at all. -->
-				{#if advanced}
-					{@const unit = coinDisplayLabel(evmPayout.coin)}
-					{@const dec = evmPayout.coin.decimalPlaces}
-					<p class="dest-hint sm-caption">
-						{unit} is sent to this address on {ETH_NETWORK} by the bridge. {ETH_PAYOUT_NOTE} Its proving
-						fee ({shortUnits(evmPayout.proofFee, dec)}
-						{unit}) and the Ethereum gas come out of the amount.
-						{#if payoutView?.arrives != null && payoutView.gas != null}
-							<!-- The expected arrival, as the rows say: it read the
-							     minimum before the Altera fee, a second figure. -->
-							Ethereum gas now: {shortUnits(payoutView.gas, dec)}
-							{unit}. Arrives: about {shortUnits(payoutView.arrives, dec)}
-							{unit}.
-						{:else if payoutGas.status === 'legacy'}
-							The bridge takes the most the Ethereum gas can cost{evmPayout.coin.value ===
-							Coin.usdc.value
-								? ' (up to half its minimum withdrawal, in USDC)'
-								: ''} and returns the unused part to your Magi account after the payout settles.
-						{:else if payoutGas.status === 'unavailable'}
-							The bridge is waiting for a fresh Ethereum block: the payout goes out as soon as it
-							can, usually within minutes.
+
+			<!-- Advanced: which chain the output settles on. It governs the address
+			     below, so it sits right above it. -->
+			{#if advanced}
+				<div class="dest-network-row">
+					<span class="dest-network-label">Settlement network</span>
+					<div class="dest-network-toggle">
+						<button
+							class:active={destNetwork.value !== Network.magi.value}
+							disabled={mainnetDestImpossible}
+							title={mainnetDestBlocked}
+							onclick={() => setDestNetworkChoice('mainnet')}>{chainLabel}</button
+						>
+						<button
+							class:active={destNetwork.value === Network.magi.value}
+							onclick={() => setDestNetworkChoice('magi')}>Magi Network</button
+						>
+					</div>
+					{#if mainnetDestBlocked && destNetworkChoice === 'mainnet'}
+						<p class="dest-hint sm-caption">{mainnetDestBlocked}</p>
+					{/if}
+				</div>
+			{/if}
+
+			<!-- Who gets paid. Always empty until typed (owner 17.12): never the
+			     login, whichever layout. -->
+			<div class="recipient-field">
+				<div class={['to-row', { invalid: !!destError }]}>
+					<label class="to-label" for="swap-recipient">To</label>
+					<textarea
+						id="swap-recipient"
+						bind:this={destAddressInput}
+						bind:value={destAddress}
+						aria-label="Recipient address"
+						placeholder="Paste {recipientHint(recipientTarget)}"
+						rows="1"
+						spellcheck="false"
+						autocapitalize="off"
+						aria-invalid={!!destError}
+						class:invalid={!!destError}
+						class:long={destAddress.trim().length > 34}
+					></textarea>
+					{#if destAddress.trim() && destValid}
+						<svg
+							class="to-valid"
+							width="16"
+							height="16"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2.5"
+							role="img"
+							aria-label="Valid address"><path d="M5 12l5 5L20 7"></path></svg
+						>
+					{/if}
+				</div>
+				{#if destError}
+					<p class="dest-error sm-caption">{destError}</p>
+				{:else if evmPayout}
+					<!-- Just where it goes (owner 18.12): the proving fee and the gas are
+					     rows in the details below, so they are not repeated here. -->
+					{#if advanced}
+						<p class="dest-hint sm-caption">
+							{coinDisplayLabel(evmPayout.coin)} is sent to this address on {ETH_NETWORK}.
+						</p>
+						{#if payoutLine?.heavy}
+							<p class="dest-error sm-caption">
+								Ethereum gas is more than a tenth of this payout: a larger swap loses less to it.
+							</p>
 						{/if}
-					</p>
-					{#if payoutLine?.heavy}
+					{/if}
+					{#if destAddress.trim() && !destValid}
 						<p class="dest-error sm-caption">
-							Ethereum gas is more than a tenth of this payout: a larger swap loses less to it.
+							Not a valid Ethereum address, or its checksum does not match.
 						</p>
 					{/if}
-				{/if}
-				{#if destAddress.trim() && !destValid}
-					<p class="dest-error sm-caption">
-						Not a valid Ethereum address, or its checksum does not match.
+					<!-- Under the minimum withdrawal: said on the receive field
+					     (toErrors), where it shows with Advanced off too. -->
+				{:else if advanced}
+					<p class="dest-hint sm-caption">
+						{coinDisplayLabel(toCoin)} is sent to this address on {destNetwork.label}.
 					</p>
 				{/if}
-				<!-- Under the minimum withdrawal: said on the receive field
-				     (toErrors), where it shows with Advanced off too. -->
-			{:else if advanced}
-				<p class="dest-hint sm-caption">
-					{coinDisplayLabel(toCoin)} arrives on {destNetwork.value === Network.magi.value
-						? 'Magi'
-						: chainLabel} - accepts {recipientHint(recipientTarget)}
-				</p>
-			{/if}
-		</div>
+			</div>
 
-		<!-- The rate line, opening into every fee row. -->
-		{#if txState.from && txState.to}
-			{@const toDec = txState.to.coin.decimalPlaces}
-			{@const toUnit = coinDisplayLabel(txState.to.coin)}
-			<SwapFees
-				{slippageBps}
-				{advanced}
-				{rateLine}
-				eta={settlementTime}
-				{priceImpactPct}
-				expectedOutput={swapResult
-					? `${formatSmallUnits(shownExpectedOutput, toDec)} ${toUnit}`
-					: undefined}
-				expectedOutputUsd={expectedOutputUsd !== null ? usdApprox(expectedOutputUsd) : null}
-				minAmountOut={swapResult
-					? `${formatSmallUnits(shownMinAmountOut, toDec)} ${toUnit}`
-					: undefined}
-				minAmountOutUsd={minAmountOutUsd !== null ? usdApprox(minAmountOutUsd) : null}
-				{feeRows}
-				hasQuote={!!swapResult && !quoteGivesNothing}
-				{poolLoadFailed}
-				{poolLoadingRetry}
-				onRetry={() => loadPoolsWithRetry()}
-				payout={payoutRows}
-				valueLossPct={swapValueLossPct}
-			/>
-		{/if}
-	</section>
+			<!-- The rate line, opening into every fee row. -->
+			{#if txState.from && txState.to}
+				{@const toDec = txState.to.coin.decimalPlaces}
+				{@const toUnit = coinDisplayLabel(txState.to.coin)}
+				<SwapFees
+					{slippageBps}
+					{advanced}
+					{rateLine}
+					eta={settlementTime}
+					{priceImpactPct}
+					expectedOutput={swapResult
+						? `${formatSmallUnits(shownExpectedOutput, toDec)} ${toUnit}`
+						: undefined}
+					expectedOutputUsd={expectedOutputUsd !== null ? usdApprox(expectedOutputUsd) : null}
+					minAmountOut={swapResult
+						? `${formatSmallUnits(shownMinAmountOut, toDec)} ${toUnit}`
+						: undefined}
+					minAmountOutUsd={minAmountOutUsd !== null ? usdApprox(minAmountOutUsd) : null}
+					{feeRows}
+					hasQuote={!!swapResult && !quoteGivesNothing}
+					{poolLoadFailed}
+					{poolLoadingRetry}
+					onRetry={() => loadPoolsWithRetry()}
+					payout={payoutRows}
+				/>
+			{/if}
+		</section>
+	</OsaGlow>
 </div>
 
 <!-- What the source needs before it can be paid, inside the Sell panel. The
@@ -3377,6 +3333,9 @@
 		.dest-error,
 		.dest-hint {
 			margin: 0 12px;
+			/* They inherited a line box as tall as the text (14px on 14px),
+			   so a four-line note read as one block (owner 18.12). */
+			line-height: 1.45;
 		}
 	}
 	.to-row {

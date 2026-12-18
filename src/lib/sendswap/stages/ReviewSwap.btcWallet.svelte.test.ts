@@ -310,7 +310,7 @@ describe('ReviewSwap: swap paid with Bitcoin from a Bitcoin wallet', () => {
 			swap_asset_out: 'hbd',
 			destination_chain: 'HIVE',
 			refund_to: BTC_ADDR,
-			// AFFILIATE-HBD-1: the Altera fee, and the floor less it.
+			// AFFILIATE-HBD-1: the OsaSwap fee, and the floor less it.
 			min_amount_out: '8579',
 			beneficiary: 'hive:altera.app',
 			ref_bps: '25'

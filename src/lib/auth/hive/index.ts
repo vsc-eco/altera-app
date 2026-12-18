@@ -67,7 +67,7 @@ if (browser) {
 		aioha = new Aioha(hiveApiUrl);
 		aioha.setup({
 			hiveauth: {
-				name: "Magi's Altera",
+				name: "Magi's OsaSwap",
 				description: 'Magi/Hive exchange',
 				icon: 'https://avatars.githubusercontent.com/u/133249767'
 			},
@@ -221,7 +221,7 @@ export async function login(
 	}
 
 	const login = await aioha.login(aiohaProvider, username, {
-		msg: `Sign into Altera`,
+		msg: `Sign into OsaSwap`,
 		hiveauth: {
 			cbWait: (payload) => {
 				displayQr(payload);

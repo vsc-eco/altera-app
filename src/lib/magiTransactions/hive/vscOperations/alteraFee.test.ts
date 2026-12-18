@@ -18,7 +18,7 @@ import {
  * for HIVE/HBD output, while the card showed 0.25% only for BTC output and
  * "Free" for BTC→HIVE/HBD.
  */
-describe('the Altera fee rule', () => {
+describe('the OsaSwap fee rule', () => {
 	it('is one rule with no inputs — every swap pays while active', () => {
 		expect(swapPaysAlteraFee()).toBe(ALTERA_FEE_ACTIVE);
 	});

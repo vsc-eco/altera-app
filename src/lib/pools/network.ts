@@ -27,7 +27,7 @@ const NETWORKS: Readonly<Record<number, string>> = {
  * The network(s) to show for a pool, or null when it names none.
  *
  * `chainId` is the bridge's chain (constants.ETH_CHAIN_ID) and `testnet` is
- * whether Altera is on the Magi testnet (`isVscTestnet()`) — both passed in
+ * whether OsaSwap is on the Magi testnet (`isVscTestnet()`) — both passed in
  * rather than read here, so this stays a pure function with a unit test.
  *
  * A pool of two bridged assets names both, in the order the sides are given:

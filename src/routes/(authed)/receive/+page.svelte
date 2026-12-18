@@ -2,14 +2,14 @@
 	The wallet's Receive tab: how somebody else pays you.
 
 	The mirror of Transfer, and deliberately not a deposit screen. What it
-	hands out is the Magi account itself — the thing another Altera user types
+	hands out is the Magi account itself — the thing another OsaSwap user types
 	into their recipient field — while Deposit issues a one-off address on
 	Bitcoin or Hive L1 for bringing outside funds in. Saying which is which is
 	most of this page's job, because "Receive" reads like "deposit address" and
 	BTC sent to a Hive username is gone.
 
 	The QR holds an `https://` link to this app's own transfer page rather than
-	the address on its own: Altera has no camera, so a code only it could read
+	the address on its own: OsaSwap has no camera, so a code only it could read
 	would be a code nothing can read. A phone camera opens the link, the
 	transfer flow fills the recipient in from `?to=`, and the payer confirms
 	the amount themselves — see `receiveLink.ts`.
@@ -49,7 +49,7 @@
 					<Qr data={link} />
 				</div>
 				<p class="qr-hint">
-					Scan with a phone camera. It opens Altera with you already filled in as the recipient -
+					Scan with a phone camera. It opens OsaSwap with you already filled in as the recipient -
 					the payer chooses the asset and the amount.
 				</p>
 			</div>
@@ -76,7 +76,7 @@
 	{:else if auth.status === 'authenticated'}
 		<!-- Authenticated with a login shape `receiveTarget` does not know. An
 		     address under "pay me here" has to be right or not be there. -->
-		<p class="muted">Altera cannot show a receive address for this account yet.</p>
+		<p class="muted">OsaSwap cannot show a receive address for this account yet.</p>
 	{:else}
 		<p class="muted">Connecting…</p>
 	{/if}

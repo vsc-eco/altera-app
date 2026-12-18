@@ -108,13 +108,13 @@ describe('Review: USDC withdrawal to Ethereum', () => {
 	});
 });
 
-describe('Review: no Altera fee on a withdrawal', () => {
-	it('a USDC withdrawal shows the Altera fee as free (only a swap pays it)', async () => {
+describe('Review: no OsaSwap fee on a withdrawal', () => {
+	it('a USDC withdrawal shows the OsaSwap fee as free (only a swap pays it)', async () => {
 		const fee = usdcWithdrawFee(3_000_000, 3_000_000, 150_000, 100_000, 1_350_000_000n, BASE);
 		render(Harness, { txState: usdcWithdrawal(fee), next: vi.fn(), goHome: vi.fn() });
 		await screen.findByText(/Bridge fees/);
-		expect(body()).not.toMatch(/Altera Fee \(0\.25%\)/);
-		expect(body()).toMatch(/Altera Fee \(0\.0%\)\s*Free/);
+		expect(body()).not.toMatch(/OsaSwap Fee \(0\.25%\)/);
+		expect(body()).toMatch(/OsaSwap Fee \(0\.0%\)\s*Free/);
 	});
 
 	it('a HIVE withdrawal: the To row is the full amount, no 0.25% off it', async () => {
@@ -125,9 +125,9 @@ describe('Review: no Altera fee on a withdrawal', () => {
 		s.toAmount = '10';
 		s.toUsername = 'innopay';
 		render(Harness, { txState: s, next: vi.fn(), goHome: vi.fn() });
-		await screen.findByText(/Altera Fee/);
+		await screen.findByText(/OsaSwap Fee/);
 		expect(body()).not.toMatch(/9\.975/);
-		expect(body()).toMatch(/Altera Fee \(0\.0%\)\s*Free/);
+		expect(body()).toMatch(/OsaSwap Fee \(0\.0%\)\s*Free/);
 	});
 });
 

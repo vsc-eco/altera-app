@@ -5,7 +5,7 @@
 	unstaked while the witness is still an electable committee candidate. On
 	mainnet there is NO node-config toggle for `witness.enabled` — it is derived
 	from libp2p reachability — so an on-chain `account_update` is the only way
-	to take a seat out of the running, and until now Altera could not send one.
+	to take a seat out of the running, and until now OsaSwap could not send one.
 
 	The second half of the rule is the part that catches people, so the UI says
 	it rather than leaving it to be discovered: the halt also holds the bond
@@ -20,6 +20,7 @@
 	import HiveLogin from '$lib/auth/HiveLogin.svelte';
 	import { Notice, Button, Segmented, Spinner } from '$lib/ui';
 	import Card from '$lib/cards/Card.svelte';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import { Radio, RadioTower, PowerOff } from '@lucide/svelte';
 	import {
 		fetchWitnessState,
@@ -137,119 +138,124 @@
 	}
 </script>
 
-<Card>
-	<div class="head">
-		<h2><RadioTower size={18} aria-hidden="true" /> Witness status</h2>
-		{#if isWitness}
-			<span class={['badge', onChain]}>
-				<Radio size={13} aria-hidden="true" />
-				{onChain === 'enabled' ? 'Enabled' : 'Disabled'}
-			</span>
-		{/if}
-	</div>
-
-	{#if !username}
-		<Notice tone="warn" title="Connect a Hive wallet to manage your witness.">
-			{#snippet actions()}<HiveLogin label="Connect Hive wallet" />{/snippet}
-		</Notice>
-	{:else if loading && witness === null}
-		<div class="loading"><Spinner /></div>
-	{:else if readFailed}
-		<div class="stack">
-			<Notice tone="error" title="Couldn't read your witness registration">
-				The Magi node didn't answer. Nothing has changed on chain.
-			</Notice>
-			<div><Button variant="secondary" onclick={refresh}>Try again</Button></div>
+<OsaGlow>
+	<Card>
+		<div class="head">
+			<h2><RadioTower size={18} aria-hidden="true" /> Witness status</h2>
+			{#if isWitness}
+				<span class={['badge', onChain]}>
+					<Radio size={13} aria-hidden="true" />
+					{onChain === 'enabled' ? 'Enabled' : 'Disabled'}
+				</span>
+			{/if}
 		</div>
-	{:else if !isWitness}
-		<Notice tone="info" title="@{username} has no witness announcement">
-			This control enables and disables an announced VSC node. Run magid and let it announce first;
-			there is nothing to toggle until then.
-		</Notice>
-	{:else}
-		<div class="stack">
-			<p class="lead">
-				Disabling takes your seat out of the running for the committee. It is the first step of
-				getting a consensus bond back - the chain refuses to unstake one while the witness can still
-				be elected.
-			</p>
 
-			<Segmented
-				items={[
-					{ value: 'enabled', label: 'Enabled', hint: 'Electable for the committee' },
-					{ value: 'disabled', label: 'Disabled', hint: 'Not electable; bond can be released' }
-				]}
-				bind:value={choice}
-				ariaLabel="Witness enabled"
-				disabled={busy}
-			/>
-
-			{#if choice === 'disabled' && onChain === 'enabled'}
-				<!-- Shown BEFORE broadcasting, not only after: the node has to be
-			     stopped for this to achieve anything, and someone who learns
-			     that afterwards has already restarted the 3-day clock. -->
-				<Notice tone="warn" title="Stop the node too - disabling alone is not enough">
-					magid re-announces every 24 hours and again the moment it starts, and on mainnet it
-					derives <code>enabled</code> from its own reachability. A node left running will republish
-					<code>enabled: true</code> and reset the clock, so the window can never elapse while it is up.
+		{#if !username}
+			<Notice tone="warn" title="Connect a Hive wallet to manage your witness.">
+				{#snippet actions()}<HiveLogin label="Connect Hive wallet" />{/snippet}
+			</Notice>
+		{:else if loading && witness === null}
+			<div class="loading"><Spinner /></div>
+		{:else if readFailed}
+			<div class="stack">
+				<Notice tone="error" title="Couldn't read your witness registration">
+					The Magi node didn't answer. Nothing has changed on chain.
 				</Notice>
-			{/if}
-
-			{#if error}
-				<Notice tone="error" title="The chain refused this">{error}</Notice>
-			{/if}
-
-			{#if justDisabled}
-				<Notice
-					tone="warn"
-					title="Now shut the node down - keep it off until about {silentUntilText}"
-				>
-					Stop magid now and leave it stopped. The exit halt holds your bond while the chain has
-					seen <em>any</em> announcement from you inside the last {poaExitHaltBlocks().toLocaleString()}
-					blocks - including the one you just sent - so a single restart puts the full wait back on the
-					clock.
-				</Notice>
-				<p class="reassure">
-					Being offline is not slashable. Only double block signing and invalid block proposals are;
-					downtime costs you block rewards until the next election drops the seat, nothing more.
+				<div><Button variant="secondary" onclick={refresh}>Try again</Button></div>
+			</div>
+		{:else if !isWitness}
+			<Notice tone="info" title="@{username} has no witness announcement">
+				This control enables and disables an announced VSC node. Run magid and let it announce
+				first; there is nothing to toggle until then.
+			</Notice>
+		{:else}
+			<div class="stack">
+				<p class="lead">
+					Disabling takes your seat out of the running for the committee. It is the first step of
+					getting a consensus bond back - the chain refuses to unstake one while the witness can
+					still be elected.
 				</p>
-			{:else if onChain === 'disabled'}
-				{#if halt.windowElapsed}
-					<Notice tone="success" title="The silence window has passed">
-						No announcement has been seen for a full window, so the exit halt should no longer hold
-						your bond. Unstaking still waits five elections after that.
-					</Notice>
-				{:else}
-					<Notice tone="warn" title="Keep the node off until about {silentUntilText}">
-						Your witness is disabled, but it announced recently - block
-						{witness?.height?.toLocaleString() ?? '-'}, about
-						{halt.blocksRemaining?.toLocaleString() ?? '-'} blocks ago by the window's reckoning. The
-						bond stays locked until the chain has seen nothing from you for
-						{poaExitHaltBlocks().toLocaleString()} blocks.
+
+				<Segmented
+					items={[
+						{ value: 'enabled', label: 'Enabled', hint: 'Electable for the committee' },
+						{ value: 'disabled', label: 'Disabled', hint: 'Not electable; bond can be released' }
+					]}
+					bind:value={choice}
+					ariaLabel="Witness enabled"
+					disabled={busy}
+				/>
+
+				{#if choice === 'disabled' && onChain === 'enabled'}
+					<!-- Shown BEFORE broadcasting, not only after: the node has to be
+				     stopped for this to achieve anything, and someone who learns
+				     that afterwards has already restarted the 3-day clock. -->
+					<Notice tone="warn" title="Stop the node too - disabling alone is not enough">
+						magid re-announces every 24 hours and again the moment it starts, and on mainnet it
+						derives <code>enabled</code> from its own reachability. A node left running will
+						republish
+						<code>enabled: true</code> and reset the clock, so the window can never elapse while it is
+						up.
 					</Notice>
 				{/if}
-			{/if}
 
-			<div class="actions">
-				<Button variant="primary" disabled={!dirty || busy} loading={busy} onclick={apply}>
-					{#if choice === 'disabled'}
-						<PowerOff size={16} aria-hidden="true" /> Disable witness
+				{#if error}
+					<Notice tone="error" title="The chain refused this">{error}</Notice>
+				{/if}
+
+				{#if justDisabled}
+					<Notice
+						tone="warn"
+						title="Now shut the node down - keep it off until about {silentUntilText}"
+					>
+						Stop magid now and leave it stopped. The exit halt holds your bond while the chain has
+						seen <em>any</em> announcement from you inside the last {poaExitHaltBlocks().toLocaleString()}
+						blocks - including the one you just sent - so a single restart puts the full wait back on
+						the clock.
+					</Notice>
+					<p class="reassure">
+						Being offline is not slashable. Only double block signing and invalid block proposals
+						are; downtime costs you block rewards until the next election drops the seat, nothing
+						more.
+					</p>
+				{:else if onChain === 'disabled'}
+					{#if halt.windowElapsed}
+						<Notice tone="success" title="The silence window has passed">
+							No announcement has been seen for a full window, so the exit halt should no longer
+							hold your bond. Unstaking still waits five elections after that.
+						</Notice>
 					{:else}
-						<Radio size={16} aria-hidden="true" /> Enable witness
+						<Notice tone="warn" title="Keep the node off until about {silentUntilText}">
+							Your witness is disabled, but it announced recently - block
+							{witness?.height?.toLocaleString() ?? '-'}, about
+							{halt.blocksRemaining?.toLocaleString() ?? '-'} blocks ago by the window's reckoning. The
+							bond stays locked until the chain has seen nothing from you for
+							{poaExitHaltBlocks().toLocaleString()} blocks.
+						</Notice>
 					{/if}
-				</Button>
-				{#if status && !error}<span class="status">{status}</span>{/if}
-			</div>
+				{/if}
 
-			{#if witness?.height != null}
-				<p class="meta">
-					Last announced at Hive block {witness.height.toLocaleString()}.
-					{#if head != null}Chain head {head.toLocaleString()}.{/if}
-				</p>
-			{/if}
-		</div>
-	{/if}
-</Card>
+				<div class="actions">
+					<Button variant="primary" disabled={!dirty || busy} loading={busy} onclick={apply}>
+						{#if choice === 'disabled'}
+							<PowerOff size={16} aria-hidden="true" /> Disable witness
+						{:else}
+							<Radio size={16} aria-hidden="true" /> Enable witness
+						{/if}
+					</Button>
+					{#if status && !error}<span class="status">{status}</span>{/if}
+				</div>
+
+				{#if witness?.height != null}
+					<p class="meta">
+						Last announced at Hive block {witness.height.toLocaleString()}.
+						{#if head != null}Chain head {head.toLocaleString()}.{/if}
+					</p>
+				{/if}
+			</div>
+		{/if}
+	</Card>
+</OsaGlow>
 
 <style lang="scss">
 	.head {

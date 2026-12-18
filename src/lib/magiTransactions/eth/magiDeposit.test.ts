@@ -7,7 +7,9 @@ import {
 	MAGI_DEPOSIT_ABI,
 	depositTiming,
 	discoverBrowserWallets,
+	depositRecipientCapFor,
 	magiDepositAddressFor,
+	magiDepositV2AddressFor,
 	magiDepositTxs,
 	sendMagiDepositFromBrowserWallet,
 	sendVaultSwapFromBrowserWallet,
@@ -18,6 +20,10 @@ import {
 // The real mainnet pair: generation 0's vault and its MagiDeposit (CREATE2).
 const VAULT = '0x88161a75f8519d0d333c83012df78ada5fff796a';
 const DC = '0xc55F271dB1f0Ac7D5FF2FBC08c104CF05343ED08';
+// Its MagiDepositV2 (AFFILIATE-HBD-1), derived outside this code: foundry
+// `cast compute-address` over account-mapping l1-deposit/MagiDepositV2.creation.hex
+// (the same command gives DC for MagiDeposit.creation.hex).
+const DC2 = '0x1FE57160EDd735aC8c8255DB70EBF6AF3a5b88Af';
 const FROM = '0xF434fb109Fb6467e4FC37345c48A8b23F11d329B';
 const SIX = '0x6666666666666666666666666666666666666666';
 const HIVE = 'hive:alice';
@@ -66,6 +72,15 @@ describe('magiDepositAddressFor (the bridge derivation: CREATE2, deployer, salt 
 		expect(magiDepositAddressFor('0xe3cc9a205bc46538eb0b1c7fe291ee0de765c43e')).toBe(
 			'0x9cbe4Cf36d89A11FB584E514b6BB9d6177416096'
 		);
+	});
+
+	it('MagiDepositV2 has its own address for the same vault, and each its own bound', () => {
+		expect(magiDepositV2AddressFor(VAULT)).toBe(DC2);
+		expect(depositRecipientCapFor(VAULT, DC)).toBe(128);
+		expect(depositRecipientCapFor(VAULT, DC2)).toBe(256);
+		expect(depositRecipientCapFor(VAULT, SIX)).toBeNull();
+		// Another vault's V2 is not this vault's.
+		expect(depositRecipientCapFor('0xe3cc9a205bc46538eb0b1c7fe291ee0de765c43e', DC2)).toBeNull();
 	});
 });
 
@@ -128,7 +143,8 @@ function fakeWallet(o: {
 			if ((eth[from] ?? 0n) < BigInt(tx.value)) throw new Error('insufficient funds');
 			return () => (eth[from] -= BigInt(tx.value));
 		}
-		if (to === DC.toLowerCase()) {
+		// MagiDeposit, or MagiDepositV2 (the same calls; only the recipient bound differs).
+		if (to === DC.toLowerCase() || to === DC2.toLowerCase()) {
 			const d = decodeFunctionData({ abi: MAGI_DEPOSIT_ABI, data: tx.data });
 			if (d.functionName === 'deposit') {
 				if ((eth[from] ?? 0n) < BigInt(tx.value)) throw new Error('insufficient funds');
@@ -317,6 +333,35 @@ describe('sendMagiDepositFromBrowserWallet', () => {
 			send('0.005', Coin.eth, f.wallet, '0x1111111111111111111111111111111111111111')
 		).rejects.toThrow(/is not the bridge's MagiDeposit for its vault/);
 		expect(f.calls).toEqual([]);
+	});
+
+	it('MagiDepositV2: a swap instruction over 128 bytes goes through it, and never through MagiDeposit', async () => {
+		const long = `s=did:pkh:eip155:1:0x742d35cc6634c0532925a3b844bc454e4438f44e&a=hbd&m=${'1'.repeat(40)}&c=MAGI&b=hive:altera.app&r=25`;
+		expect(long.length).toBeGreaterThan(128);
+		const viaV1 = fakeWallet({});
+		await expect(
+			sendMagiDepositFromBrowserWallet(
+				new CoinAmount('5', Coin.usdc),
+				DC,
+				VAULT,
+				long,
+				viaV1.wallet
+			)
+		).rejects.toThrow(/takes 128, so nothing was sent/);
+		expect(viaV1.calls).toEqual([]);
+		const viaV2 = fakeWallet({});
+		await sendMagiDepositFromBrowserWallet(
+			new CoinAmount('5', Coin.usdc),
+			DC2,
+			VAULT,
+			long,
+			viaV2.wallet
+		);
+		const dep = viaV2.sends().at(-1)!;
+		expect(dep.to).toBe(DC2);
+		const d = decodeFunctionData({ abi: MAGI_DEPOSIT_ABI, data: dep.data });
+		expect(d.functionName).toBe('depositToken');
+		expect(d.args?.[2]).toBe(long);
 	});
 
 	it('a deposit contract with no code (not deployed yet after a rotation): nothing is sent', async () => {

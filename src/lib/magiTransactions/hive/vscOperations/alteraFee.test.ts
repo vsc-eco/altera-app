@@ -7,7 +7,6 @@ import {
 	applyAlteraFeeBig,
 	swapPaysAlteraFee
 } from './swap';
-import { Network } from '$lib/sendswap/utils/sendOptions';
 
 /**
  * The policy (owner, 2026-11-17): 0.25% on EVERY swap, whatever the assets and
@@ -30,20 +29,14 @@ describe('the Altera fee rule', () => {
 	});
 
 	/**
-	 * A swap paid on Bitcoin or on Ethereum is started by the bridge, whose
-	 * router instruction carries no beneficiary/ref_bps (btc-mapping
-	 * mapping.go:25-41, EVM routeDeposit): nothing is charged, so nothing may
-	 * be shown or taken off the figures. Every router call (Hive, Magi) pays.
+	 * AFFILIATE-HBD-1 (owner 12-18: "every swap, on magi, off magi, between evm
+	 * and btc"): a swap a bridge starts carries the fee too (the BTC contract
+	 * and the EVM bridge pass beneficiary/ref_bps on), so the rule takes no
+	 * source any more and has no exemption.
 	 */
-	it('is not charged on a swap a bridge starts, and is on every router call', () => {
-		for (const net of [Network.btcMainnet, Network.ethMainnet]) {
-			expect(swapPaysAlteraFee(net.value)).toBe(false);
-			expect(alteraFeePct(net.value)).toBe(0);
-		}
-		for (const net of [Network.hiveMainnet, Network.magi]) {
-			expect(swapPaysAlteraFee(net.value)).toBe(true);
-			expect(alteraFeePct(net.value)).toBe(0.25);
-		}
+	it('has no exemption for a swap a bridge starts', () => {
+		expect(swapPaysAlteraFee.length).toBe(0);
+		expect(alteraFeePct.length).toBe(0);
 	});
 
 	it('is 25 bps', () => {

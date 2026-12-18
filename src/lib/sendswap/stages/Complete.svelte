@@ -107,7 +107,7 @@
 	// over a USD threshold), so a receipt could disagree with what was charged.
 	// Only a swap pays it (a withdrawal, deposit or transfer has no router call).
 	const alteraFeeApplies = $derived(
-		txState.kind === 'swap' && swapPaysAlteraFee(txState.from?.network.value)
+		txState.kind === 'swap' && swapPaysAlteraFee()
 	);
 	const alteraFeeAmount = $derived.by(() => {
 		if (!alteraFeeApplies) return undefined;

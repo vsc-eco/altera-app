@@ -55,6 +55,12 @@ import { CoinAmount } from '$lib/currency/CoinAmount';
 import { toChainUnits } from '$lib/currency/chainAmount';
 import { EVM_MIN_ETH_DEPOSIT_WEI } from '$lib/constants';
 import { isVscTestnet } from '../../../client';
+import {
+	ALTERA_FEE_BENEFICIARY,
+	ALTERA_FEE_BPS,
+	applyAlteraFeeBig,
+	swapPaysAlteraFee
+} from '$lib/magiTransactions/hive/vscOperations/swap';
 
 /**
  * Whether `amountEth` (ETH, as typed) reaches the bridge's minimum deposit. The
@@ -120,6 +126,12 @@ export type EvmInstructionChannel = 'calldata' | 'deposit_recipient';
  *  `parseDepositLog` and the deposit is never routed. */
 export const MAX_DEPOSIT_RECIPIENT_BYTES = 128;
 
+/** MagiDepositV2's bound (account-mapping l1-deposit/MagiDepositV2.sol,
+ *  `constants.MaxDepositRecipientLenV2`): room for a swap with the Altera fee
+ *  for every receiver. The bridge names its address (`depositAddressV2`) only
+ *  once its code is attested. */
+export const MAX_DEPOSIT_RECIPIENT_BYTES_V2 = 256;
+
 export type EvmSwapInstructionInput = {
 	/** The receiver, as typed: a Hive name, a Magi DID, or a 0x address. */
 	recipient?: string;
@@ -133,8 +145,14 @@ export type EvmSwapInstructionInput = {
 	toCoin: string;
 	/** The network the output settles on, which becomes `destination_chain`. */
 	toNetwork: string;
-	/** The quote's floor in the output's smallest units. Required. */
+	/** The quote's floor in the output's smallest units, before the Altera
+	 *  fee (the builder takes the fee off, as `buildRouterInstruction` does).
+	 *  Required. */
 	minAmountOut?: string;
+	/** The deposit contract's bound on the `deposit_recipient` channel:
+	 *  `MAX_DEPOSIT_RECIPIENT_BYTES` for MagiDeposit (the default),
+	 *  `MAX_DEPOSIT_RECIPIENT_BYTES_V2` for MagiDepositV2. */
+	recipientCap?: number;
 	/**
 	 * Deliberately absent: `payout_gas_limit` only applies to an ETH payout on
 	 * Ethereum, and this route's input is ETH on Ethereum — the same asset on
@@ -144,7 +162,7 @@ export type EvmSwapInstructionInput = {
 };
 
 export type EvmSwapInstruction =
-	| { ok: true; instruction: string; recipient: string }
+	| { ok: true; instruction: string; recipient: string; paysAlteraFee: boolean }
 	| { ok: false; error: string };
 
 /**
@@ -265,24 +283,47 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 	// value would be stored and compared encoded. The pieces here are a DID, a
 	// coin value, a chain name and digits — none can contain "&" or "=".
 	// The bridge reads one-letter keys as the long ones (EXPLICIT-1 / D1,
-	// `expandInstructionKey`, on both the ETH and the USDC path). The 128-byte
+	// `expandInstructionKey`, on both the ETH and the USDC path). The bounded
 	// deposit channel needs them when the long form does not fit: a Bitcoin
 	// payout to a 62-character taproot address is 128 bytes before the floor's
 	// digits, and a payout on Magi to an EVM account (its full DID) is 124 plus
 	// the floor's digits. Everything that fits keeps the long keys.
-	const longParts = [
-		`swap_to=${recipient}`,
-		`asset_out=${input.toCoin}`,
-		`min_amount_out=${min}`,
-		`destination_chain=${destinationChain}`
-	];
-	const short =
-		channel === 'deposit_recipient' &&
-		(destinationChain === 'BTC' ||
-			new TextEncoder().encode(longParts.join('&')).length > MAX_DEPOSIT_RECIPIENT_BYTES);
-	const parts = short
-		? [`s=${recipient}`, `a=${input.toCoin}`, `m=${min}`, `c=${destinationChain}`]
-		: longParts;
+	//
+	// AFFILIATE-HBD-1: the Altera fee rides along as beneficiary/ref_bps (b/r).
+	// The bridge passes them on to the router, which takes the fee once at the
+	// HBD point and checks min_amount_out after it, so the floor comes down by
+	// the same bps. A bridge from before the fee reads neither key.
+	const cap = input.recipientCap ?? MAX_DEPOSIT_RECIPIENT_BYTES;
+	const byteLen = (p: string[]) => new TextEncoder().encode(p.join('&')).length;
+	const fits = (p: string[]) => channel !== 'deposit_recipient' || byteLen(p) <= cap;
+	const assemble = (withFee: boolean): string[] => {
+		const m = withFee ? applyAlteraFeeBig(BigInt(min)).toString() : min;
+		const long = [
+			`swap_to=${recipient}`,
+			`asset_out=${input.toCoin}`,
+			`min_amount_out=${m}`,
+			`destination_chain=${destinationChain}`,
+			...(withFee ? [`beneficiary=${ALTERA_FEE_BENEFICIARY}`, `ref_bps=${ALTERA_FEE_BPS}`] : [])
+		];
+		const short = channel === 'deposit_recipient' && (destinationChain === 'BTC' || !fits(long));
+		if (!short) return long;
+		return [
+			`s=${recipient}`,
+			`a=${input.toCoin}`,
+			`m=${m}`,
+			`c=${destinationChain}`,
+			...(withFee ? [`b=${ALTERA_FEE_BENEFICIARY}`, `r=${ALTERA_FEE_BPS}`] : [])
+		];
+	};
+	let paysAlteraFee = swapPaysAlteraFee();
+	let parts = assemble(paysAlteraFee);
+	// Only where the bridge has no MagiDepositV2 yet (it names one once attested,
+	// and Altera then uses it): a swap whose fee does not fit MagiDeposit's 128
+	// bytes goes as it went before the fee, rather than not at all.
+	if (paysAlteraFee && !fits(parts) && cap <= MAX_DEPOSIT_RECIPIENT_BYTES) {
+		paysAlteraFee = false;
+		parts = assemble(false);
+	}
 	if (parts.length > MAX_DEPOSIT_INSTRUCTIONS) {
 		// Unreachable with today's fields; the cap is the contract's, so the
 		// check belongs here rather than in a comment.
@@ -294,14 +335,14 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 	// than swapped — refuse before signing instead.
 	if (channel === 'deposit_recipient') {
 		const bytes = new TextEncoder().encode(instruction).length;
-		if (bytes > MAX_DEPOSIT_RECIPIENT_BYTES) {
+		if (bytes > cap) {
 			return {
 				ok: false,
 				error:
-					`Too long for a ${payLabel} deposit (${bytes} of ${MAX_DEPOSIT_RECIPIENT_BYTES} bytes). ` +
+					`Too long for a ${payLabel} deposit (${bytes} of ${cap} bytes). ` +
 					`Send to a Hive username instead.`
 			};
 		}
 	}
-	return { ok: true, instruction, recipient };
+	return { ok: true, instruction, recipient, paysAlteraFee };
 }

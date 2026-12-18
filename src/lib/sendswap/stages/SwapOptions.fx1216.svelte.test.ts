@@ -612,11 +612,12 @@ describe('FX-1: the big "You receive" number is the expected output', () => {
 	});
 
 	/**
-	 * Paid on Bitcoin, the swap is started by the BTC bridge, whose router
-	 * instruction carries no beneficiary/ref_bps: no Altera fee is charged, so
-	 * none may be taken off the figures or shown.
+	 * AFFILIATE-HBD-1 (owner 12-18: "every swap ... between evm and btc"): a
+	 * swap paid on Bitcoin carries the Altera fee too (the BTC contract passes
+	 * beneficiary/ref_bps on), so it is taken off the figures and shown, as on
+	 * a swap paid from Hive.
 	 */
-	it('BTC paid on Bitcoin -> HIVE on Hive: no Altera fee, the bridge starts it', async () => {
+	it('BTC paid on Bitcoin -> HIVE on Hive: the Altera fee, as on every swap', async () => {
 		const { st } = mount(
 			{ coin: Coin.btc, network: Network.btcMainnet },
 			{ coin: Coin.hive, network: Network.hiveMainnet }
@@ -626,9 +627,13 @@ describe('FX-1: the big "You receive" number is the expected output', () => {
 		st.fromAmount = '0.001';
 		await until(() => !!st.minAmountOut);
 		await new Promise((r) => setTimeout(r, 300));
-		expect(BigInt(Math.round(Number(st.toAmount) * 1000))).toBe(BigInt(st.expectedOutput!));
-		expect(feeRow('Altera fee')?.value).toBe('Free');
-		expect(body()).not.toMatch(/Altera fee \(0\.25%\)/);
+		const e = BigInt(st.expectedOutput!);
+		expect(BigInt(Math.round(Number(st.toAmount) * 1000))).toBe(e - (e * 25n) / 10000n);
+		await waitFor(() =>
+			expect(feeRow('Altera fee (0.25%)')?.value).toBe(
+				`${(Number((e * 25n) / 10000n) / 1000).toFixed(3)} HIVE`
+			)
+		);
 		expectRowsAddUp(3);
 	});
 });

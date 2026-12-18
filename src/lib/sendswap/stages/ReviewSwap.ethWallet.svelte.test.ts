@@ -44,12 +44,17 @@ vi.mock('$lib/auth/store', () => ({ getAuth: () => () => auth }));
 
 const VAULT = '0x88161a75f8519d0d333c83012df78ada5fff796a';
 const DC = '0xc55F271dB1f0Ac7D5FF2FBC08c104CF05343ED08';
+// MagiDepositV2 for VAULT (cast compute-address; magiDeposit.test.ts pins it).
+const DC2 = '0x1FE57160EDd735aC8c8255DB70EBF6AF3a5b88Af';
+/** What the bridge names as its MagiDepositV2: null = none yet. */
+let dcV2: string | null = null;
 
 // The Reown route: the login's own wallet, through wagmi.
 const sendViaReown = vi.fn();
 vi.mock('$lib/magiTransactions/eth/bridgeDeposit', () => ({
 	fetchActiveVaultAddress: async () => VAULT,
 	fetchDepositContractAddress: async () => DC,
+	fetchDepositContractV2Address: async () => dcV2,
 	sendBridgeDepositFromWallet: (...a: unknown[]) => sendViaReown(...a),
 	etherscanTxUrl: (h: string) => `https://etherscan.io/tx/${h}`
 }));
@@ -127,7 +132,7 @@ function swapState(opts: { from?: Coin; to?: Coin; toNet?: Network; amount?: str
 }
 
 const INSTRUCTION =
-	'swap_to=hive:innopay&asset_out=hive&min_amount_out=12000&destination_chain=HIVE';
+	'swap_to=hive:innopay&asset_out=hive&min_amount_out=11970&destination_chain=HIVE&beneficiary=hive:altera.app&ref_bps=25';
 
 beforeEach(() => {
 	auth = HIVE_LOGIN;
@@ -196,13 +201,59 @@ describe('ReviewSwap: a swap paid from Ethereum by a Hive login', () => {
 		expect(vault).toBe(VAULT);
 		// The instruction travels where the account normally goes (EXPLICIT-1).
 		expect(recipient).toBe(
-			'swap_to=hive:innopay&asset_out=hive&min_amount_out=12000&destination_chain=HIVE'
+			'swap_to=hive:innopay&asset_out=hive&min_amount_out=11970&destination_chain=HIVE&beneficiary=hive:altera.app&ref_bps=25'
 		);
 		isMetamaskProvider(provider);
 		// An ERC-20 Transfer carries no depositor-signed intent, so the calldata
 		// channel must not be used for it.
 		expect(sendVaultSwap).not.toHaveBeenCalled();
 		expect(sideWallet).toHaveBeenCalledWith('io.metamask');
+	});
+
+	/**
+	 * AFFILIATE-HBD-1: once the bridge names a MagiDepositV2, a USDC swap goes
+	 * through it (256 bytes), so the Altera fee fits a receiver that MagiDeposit's
+	 * 128 could not carry it for.
+	 */
+	it('USDC goes through MagiDepositV2 once the bridge names one, with the fee', async () => {
+		dcV2 = DC2;
+		try {
+			render(Harness, {
+				txState: swapState({ from: Coin.usdc, amount: '5' }),
+				next: vi.fn(),
+				goHome: vi.fn()
+			});
+			await clickSwap();
+			await waitFor(() => expect(sendMagiDeposit).toHaveBeenCalledTimes(1));
+			const [, contract, , recipient] = sendMagiDeposit.mock.calls[0];
+			expect(contract).toBe(DC2);
+			expect(recipient).toBe(
+				'swap_to=hive:innopay&asset_out=hive&min_amount_out=11970&destination_chain=HIVE&beneficiary=hive:altera.app&ref_bps=25'
+			);
+		} finally {
+			dcV2 = null;
+		}
+	});
+
+	/**
+	 * Without a MagiDepositV2, a USDC swap whose fee does not fit MagiDeposit's
+	 * 128 bytes goes without it, and Review neither shows the fee nor takes it
+	 * off the minimum: it shows what the swap is.
+	 */
+	it('USDC without room for the fee on MagiDeposit: sent without it, and not shown', async () => {
+		const st = swapState({ from: Coin.usdc, amount: '5', to: Coin.hbd, toNet: Network.magi });
+		st.toUsername = '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
+		st.minAmountOut = '1'.repeat(40);
+		render(Harness, { txState: st, next: vi.fn(), goHome: vi.fn() });
+		await screen.findByRole('button', { name: 'Swap' });
+		expect(screen.queryByText(/Altera Fee \(0\.25%\)/)).toBeNull();
+		await clickSwap();
+		await waitFor(() => expect(sendMagiDeposit).toHaveBeenCalledTimes(1));
+		const [, contract, , recipient] = sendMagiDeposit.mock.calls[0];
+		expect(contract).toBe(DC);
+		expect(recipient).toBe(
+			`s=did:pkh:eip155:1:0x742d35Cc6634C0532925a3b844Bc454e4438f44e&a=hbd&m=${'1'.repeat(40)}&c=MAGI`
+		);
 	});
 
 	/**

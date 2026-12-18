@@ -3,7 +3,7 @@ import { APPROVE_RC_LIMIT } from '$lib/calc';
 import { SimulateContractCallsStore } from '$houdini';
 import { queryOnce } from '$lib/queryOnce';
 import type { CustomJsonOperation } from '@hiveio/dhive';
-import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
+import { Coin } from '$lib/sendswap/utils/sendOptions';
 import { CoinAmount } from '$lib/currency/CoinAmount';
 import { vscNetworkId, DEX_ROUTER_CONTRACT_ID } from '../../../../client';
 import { BTC_MAPPING_CONTRACT_ID, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants';
@@ -23,49 +23,31 @@ export const ALTERA_FEE_BPS = 25;
 export const ALTERA_FEE_ACTIVE = true;
 
 /**
- * Sources whose swap is started by a bridge, not by a router call Altera
- * signs: BTC paid on Bitcoin (the mapping contract builds the router
- * instruction from its own keys, btc-mapping mapping.go:25-41) and ETH/USDC
- * paid on Ethereum (the EVM bridge's routeDeposit, from the calldata or the
- * deposit recipient). Neither passes `beneficiary`/`ref_bps` on, so these
- * swaps pay no Altera fee and the card must not show one. Charging them is a
- * bridge change (owner's call), not something Altera can add.
- */
-const BRIDGE_STARTED_SOURCES: ReadonlySet<string> = new Set([
-	Network.btcMainnet.value,
-	Network.ethMainnet.value
-]);
-
-/**
  * Does this swap pay the Altera fee?
  *
  * **Every swap does, while the fee is active.** Any input asset, any output
- * asset, any destination — kept on Magi included. No minimum and no cap.
+ * asset, any destination, and any source: a swap Altera signs as a router
+ * call, and a swap a bridge starts (BTC paid on Bitcoin, ETH or USDC paid on
+ * Ethereum). The bridges pass `beneficiary`/`ref_bps` on from the deposit's
+ * own instruction since AFFILIATE-HBD-1 (btc-mapping buildSwapInstruction,
+ * evm-mapping routeDeposit), so those swaps used to be exempt and no longer
+ * are. No minimum and no cap.
  *
- * It used to be far narrower, and wrong against the policy: it charged only
- * when the output LEFT Magi, never when the output was HIVE or HBD, and never
- * for inputs other than HIVE/HBD/BTC, so ETH and custom tokens were free. It
- * also looked up a USD price to compare against a $100 threshold that had
- * already been set to 0 — a price call that could fail, on a path where
- * failing meant silently not charging.
+ * Charged ONCE per swap, by the router, at the HBD point (AFFILIATE-HBD-1,
+ * Chainflip's broker fee): off the input when it is HBD, off the HBD between
+ * the two hops of a route through HBD, off the output when it is HBD (the
+ * pool's referral). Altera only names the fee; it never takes it itself.
  *
- * Charged ONCE per swap. That is the contract's doing, not ours: the pool
- * takes `ref_bps` from the swap's final output, and on a two-hop route the
- * router passes `beneficiary`/`ref_bps` on the second hop only.
- *
- * One argument only, the source network, and only to say whether the swap is
- * a router call at all (`BRIDGE_STARTED_SOURCES`): the transaction builders
- * sign router calls and pass nothing, the screens pass the pair's source. Five
- * places used to hold their own copy of a fee rule and they had drifted apart.
+ * Takes no source on purpose: five places used to hold their own copy of a
+ * fee rule and they had drifted apart.
  */
-export function swapPaysAlteraFee(fromNetwork?: string): boolean {
-	return ALTERA_FEE_ACTIVE && !(fromNetwork && BRIDGE_STARTED_SOURCES.has(fromNetwork));
+export function swapPaysAlteraFee(): boolean {
+	return ALTERA_FEE_ACTIVE;
 }
 
-/** The fee as a percentage, for display: 0 while the switch is off and for a
- *  swap a bridge starts (`BRIDGE_STARTED_SOURCES`). */
-export function alteraFeePct(fromNetwork?: string): number {
-	return swapPaysAlteraFee(fromNetwork) ? ALTERA_FEE_BPS / 100 : 0;
+/** The fee as a percentage, for display: 0 while the switch is off. */
+export function alteraFeePct(): number {
+	return swapPaysAlteraFee() ? ALTERA_FEE_BPS / 100 : 0;
 }
 
 /**

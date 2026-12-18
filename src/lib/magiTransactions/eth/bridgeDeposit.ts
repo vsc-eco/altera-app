@@ -35,10 +35,9 @@ import { readAgreed } from '$lib/nodeSelection/agreedRead';
 import {
 	DEPOSIT_TOKEN_GAS_BEFORE_APPROVE,
 	depositTiming,
-	magiDepositAddressFor,
+	depositRecipientCapFor,
 	magiDepositTxs
 } from './magiDeposit';
-import { MAX_DEPOSIT_RECIPIENT_BYTES } from './evmSwapDeposit';
 
 /**
  * The address deposits go to: the bridge's active vault generation, as nodes of
@@ -98,6 +97,23 @@ export function depositToCalldata(recipient: string): Hex {
  * (RP-7), so a Hive account can be credited ETH and USDC without hex data.
  */
 export async function fetchDepositContractAddress(callerDid: string): Promise<string | null> {
+	return readDepositContract(callerDid, 'depositAddress');
+}
+
+/**
+ * The active vault generation's MagiDepositV2 (256-byte recipient,
+ * AFFILIATE-HBD-1), read with a depositAddressV2 dry run: null until the bridge
+ * has attested its code, and on a bridge from before it (no such action). A
+ * USDC swap uses it when it is there, so the Altera fee fits every receiver.
+ */
+export async function fetchDepositContractV2Address(callerDid: string): Promise<string | null> {
+	return readDepositContract(callerDid, 'depositAddressV2');
+}
+
+async function readDepositContract(
+	callerDid: string,
+	action: 'depositAddress' | 'depositAddressV2'
+): Promise<string | null> {
 	try {
 		const res = await queryOnce(new SimulateContractCallsStore(), {
 			variables: {
@@ -108,7 +124,7 @@ export async function fetchDepositContractAddress(callerDid: string): Promise<st
 					calls: [
 						{
 							contract_id: EVM_BRIDGE_CONTRACT_ID,
-							action: 'depositAddress',
+							action,
 							payload: '',
 							rc_limit: 5000
 						}
@@ -121,7 +137,7 @@ export async function fetchDepositContractAddress(callerDid: string): Promise<st
 		const ret = sim?.success ? (sim.ret ?? '').trim().replace(/^"|"$/g, '') : '';
 		return isAddress(ret) ? getAddress(ret) : null;
 	} catch (err) {
-		console.error('depositAddress dry run failed', err);
+		console.error(`${action} dry run failed`, err);
 		return null;
 	}
 }
@@ -198,11 +214,8 @@ export async function sendBridgeDepositFromWallet(
 	// of their own call and which the bridge has read since account-mapping
 	// PR #35 went live on mainnet (2026-12-06). The USDC branch below passes
 	// the instruction where the account normally goes.
-	if (instruction !== undefined && instruction.length > MAX_DEPOSIT_RECIPIENT_BYTES && !isEth)
-		throw new Error(
-			`The swap instructions are ${instruction.length} bytes and a USDC deposit can carry ` +
-				`${MAX_DEPOSIT_RECIPIENT_BYTES}, so nothing was sent.`
-		);
+	// The bound is the deposit contract's (MagiDeposit 128, MagiDepositV2 256),
+	// checked once the contract is known, below.
 	if (account.chainId !== ETH_CHAIN_ID) await switchChain(config, { chainId: ETH_CHAIN_ID });
 	const vault = getAddress(vaultAddress);
 	const value = BigInt(toChainUnits(amount));
@@ -281,9 +294,16 @@ export async function sendBridgeDepositFromWallet(
 	const dc = getAddress(found);
 	// Only ever the MagiDeposit the bridge derives for its own vault (CREATE2), as
 	// on the any-login path (sendMagiDepositFromBrowserWallet).
-	if (magiDepositAddressFor(vault) !== dc)
+	const cap = depositRecipientCapFor(vault, dc);
+	if (cap === null)
 		throw new Error(
 			`The deposit contract ${dc} is not the bridge's MagiDeposit for its vault ${vault}, so nothing was sent.`
+		);
+	const recipientBytes = new TextEncoder().encode(instruction ?? creditTo).length;
+	if (recipientBytes > cap)
+		throw new Error(
+			`The swap instructions are ${recipientBytes} bytes and a USDC deposit can carry ` +
+				`${cap}, so nothing was sent.`
 		);
 	const allowanceOf = () =>
 		readContract(config, {

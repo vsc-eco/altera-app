@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildEvmSwapInstruction } from './evmSwapDeposit';
+import {
+	buildEvmSwapInstruction,
+	MAX_DEPOSIT_RECIPIENT_BYTES,
+	MAX_DEPOSIT_RECIPIENT_BYTES_V2
+} from './evmSwapDeposit';
 
 const net = vi.hoisted(() => ({ testnet: false }));
 vi.mock('../../../client', async (importOriginal) => ({
@@ -16,6 +20,10 @@ const toHive = {
 	minAmountOut: '8000'
 };
 
+/** AFFILIATE-HBD-1: the Altera fee every swap names, long and short. */
+const FEE = { beneficiary: 'hive:altera.app', ref_bps: '25' };
+const FEE_SHORT = '&b=hive:altera.app&r=25';
+
 /** Parse an instruction back into pairs, so assertions do not depend on order. */
 const pairs = (instruction: string) =>
 	Object.fromEntries(instruction.split('&').map((p) => p.split(/=(.*)/s).slice(0, 2)));
@@ -28,9 +36,12 @@ describe('buildEvmSwapInstruction', () => {
 		expect(pairs(r.instruction)).toEqual({
 			swap_to: 'hive:alice',
 			asset_out: Coin.hbd.value,
-			min_amount_out: '8000',
-			destination_chain: 'HIVE'
+			// The floor comes down by the fee: the router checks it after the fee.
+			min_amount_out: '7980',
+			destination_chain: 'HIVE',
+			...FEE
 		});
+		expect(r.paysAlteraFee).toBe(true);
 		expect(r.instruction).not.toContain('swap_asset_out');
 	});
 
@@ -108,8 +119,9 @@ describe('buildEvmSwapInstruction', () => {
 			expect(pairs(r.instruction)).toEqual({
 				swap_to: `did:pkh:eip155:1:${toEth.recipient}`,
 				asset_out: Coin.usdc.value,
-				min_amount_out: '3000000',
-				destination_chain: 'ETH'
+				min_amount_out: '2992500',
+				destination_chain: 'ETH',
+				...FEE
 			});
 		});
 
@@ -158,7 +170,7 @@ describe('buildEvmSwapInstruction', () => {
 				if (r.ok) {
 					expect(r.recipient).toBe(addr);
 					expect(r.instruction).toBe(
-						`swap_to=${addr}&asset_out=btc&min_amount_out=${toBtc.minAmountOut}&destination_chain=BTC`
+						`swap_to=${addr}&asset_out=btc&min_amount_out=7980&destination_chain=BTC&beneficiary=hive:altera.app&ref_bps=25`
 					);
 				}
 			}
@@ -208,7 +220,7 @@ describe('buildEvmSwapInstruction', () => {
 			});
 			expect(r.ok).toBe(true);
 			if (r.ok) {
-				expect(r.instruction).toBe(`s=${taproot}&a=btc&m=123456789&c=BTC`);
+				expect(r.instruction).toBe(`s=${taproot}&a=btc&m=123148148&c=BTC${FEE_SHORT}`);
 				expect(new TextEncoder().encode(r.instruction).length).toBeLessThanOrEqual(128);
 			}
 		});
@@ -278,8 +290,9 @@ describe('buildEvmSwapInstruction: the USDC deposit-recipient channel', () => {
 		expect(pairs(r.instruction)).toEqual({
 			swap_to: 'hive:alice',
 			asset_out: Coin.hbd.value,
-			min_amount_out: '8000',
-			destination_chain: 'HIVE'
+			min_amount_out: '7980',
+			destination_chain: 'HIVE',
+			...FEE
 		});
 	});
 
@@ -289,7 +302,9 @@ describe('buildEvmSwapInstruction: the USDC deposit-recipient channel', () => {
 		// A 70-digit floor is inside uint256: over the bound with the long keys,
 		// inside it with the short ones.
 		const long = buildEvmSwapInstruction({ ...usdcToHive, minAmountOut: '9'.repeat(70) });
-		expect(long.ok && long.instruction).toBe(`s=hive:alice&a=hbd&m=${'9'.repeat(70)}&c=HIVE`);
+		expect(long.ok && long.instruction).toBe(
+			`s=hive:alice&a=hbd&m=9975${'0'.repeat(66)}&c=HIVE${FEE_SHORT}`
+		);
 		// A 60-digit floor for an EVM account is over it even with the short keys.
 		const over = buildEvmSwapInstruction({
 			...usdcToHive,
@@ -317,7 +332,9 @@ describe('buildEvmSwapInstruction: the USDC deposit-recipient channel', () => {
 		expect(r.ok).toBe(true);
 		if (!r.ok) return;
 		const did = 'did:pkh:eip155:1:0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
-		expect(r.instruction.toLowerCase()).toBe(`s=${did}&a=starpro&m=27773&c=MAGI`.toLowerCase());
+		expect(r.instruction.toLowerCase()).toBe(
+			`s=${did}&a=starpro&m=27704&c=MAGI${FEE_SHORT}`.toLowerCase()
+		);
 		expect(new TextEncoder().encode(r.instruction).length).toBeLessThanOrEqual(128);
 		// ETH pays through the unbounded calldata: the long keys, as before.
 		const viaCalldata = buildEvmSwapInstruction({
@@ -332,8 +349,9 @@ describe('buildEvmSwapInstruction: the USDC deposit-recipient channel', () => {
 		expect(viaCalldata.ok && pairs(viaCalldata.instruction)).toEqual({
 			swap_to: r.ok && r.instruction.split('&')[0].slice(2),
 			asset_out: 'starpro',
-			min_amount_out: '27773',
-			destination_chain: 'MAGI'
+			min_amount_out: '27704',
+			destination_chain: 'MAGI',
+			...FEE
 		});
 	});
 
@@ -361,6 +379,82 @@ describe('buildEvmSwapInstruction: the USDC deposit-recipient channel', () => {
 	// for is ETH, and an ETH payout wants payout_gas_limit — 23 bytes the
 	// 128-byte budget has no room for. Without it a payout to an address that
 	// has never been seen can mine status 0.
+	/**
+	 * AFFILIATE-HBD-1: MagiDepositV2 takes 256 bytes, so the fee fits every
+	 * receiver. On MagiDeposit's 128 alone (a bridge with no V2 yet) a swap
+	 * whose fee does not fit goes exactly as it went before the fee, rather
+	 * than not at all.
+	 */
+	describe("the Altera fee and the deposit contract's bound", () => {
+		const evmOnMagi = {
+			...usdcToHive,
+			recipient: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+			toNetwork: Network.magi.value
+		};
+		const did = 'did:pkh:eip155:1:0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
+		const floor40 = '1'.repeat(40);
+		const floor40LessFee = (BigInt(floor40) - (BigInt(floor40) * 25n) / 10000n).toString();
+
+		it('MagiDeposit: carries the fee when it fits', () => {
+			const r = buildEvmSwapInstruction({ ...evmOnMagi, minAmountOut: '27773' });
+			expect(r.ok && r.paysAlteraFee).toBe(true);
+		});
+
+		it('MagiDeposit: without room for the fee, the swap goes as before the fee', () => {
+			const r = buildEvmSwapInstruction({ ...evmOnMagi, minAmountOut: floor40 });
+			expect(r.ok).toBe(true);
+			if (!r.ok) return;
+			expect(r.paysAlteraFee).toBe(false);
+			expect(r.instruction).toBe(`s=${did}&a=hbd&m=${floor40}&c=MAGI`);
+			expect(new TextEncoder().encode(r.instruction).length).toBeLessThanOrEqual(
+				MAX_DEPOSIT_RECIPIENT_BYTES
+			);
+		});
+
+		it('MagiDepositV2: the same swap carries the fee, its floor less the fee', () => {
+			const r = buildEvmSwapInstruction({
+				...evmOnMagi,
+				minAmountOut: floor40,
+				recipientCap: MAX_DEPOSIT_RECIPIENT_BYTES_V2
+			});
+			expect(r.ok).toBe(true);
+			if (!r.ok) return;
+			expect(r.paysAlteraFee).toBe(true);
+			// 199 bytes: inside 256 with the long keys, so it keeps them.
+			expect(pairs(r.instruction)).toEqual({
+				swap_to: did,
+				asset_out: 'hbd',
+				min_amount_out: floor40LessFee,
+				destination_chain: 'MAGI',
+				...FEE
+			});
+			expect(new TextEncoder().encode(r.instruction).length).toBeGreaterThan(
+				MAX_DEPOSIT_RECIPIENT_BYTES
+			);
+		});
+
+		it('MagiDepositV2: still refuses what does not fit 256, naming 256', () => {
+			const r = buildEvmSwapInstruction({
+				...evmOnMagi,
+				minAmountOut: '9'.repeat(200),
+				recipientCap: MAX_DEPOSIT_RECIPIENT_BYTES_V2
+			});
+			expect(r.ok).toBe(false);
+			expect(!r.ok && r.error).toMatch(/of 256 bytes/);
+		});
+
+		it('ETH calldata is unbounded: always the fee, long keys', () => {
+			const r = buildEvmSwapInstruction({
+				...evmOnMagi,
+				fromCoin: Coin.eth.value,
+				channel: 'calldata',
+				minAmountOut: '9'.repeat(200)
+			});
+			expect(r.ok && r.paysAlteraFee).toBe(true);
+			expect(r.ok && pairs(r.instruction)).toMatchObject(FEE);
+		});
+	});
+
 	it('refuses to settle back on Ethereum, with the reason', () => {
 		const r = buildEvmSwapInstruction({
 			...usdcToHive,

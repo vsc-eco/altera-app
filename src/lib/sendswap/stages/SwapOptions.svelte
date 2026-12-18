@@ -107,7 +107,6 @@
 	} from '$lib/sendswap/utils/recipientValidation';
 	import { isVscTestnet } from '../../../client';
 	import {
-		ALTERA_FEE_ACTIVE,
 		ALTERA_FEE_BPS,
 		applyAlteraFeeBig,
 		swapPaysAlteraFee
@@ -489,9 +488,7 @@
 			// off (3.231526 over 3.239626 USDC).
 			const outputAmt = new CoinAmount(
 				Number(
-					swapPaysAlteraFee(txState.from?.network.value)
-						? applyAlteraFeeBig(result.expectedOutput)
-						: result.expectedOutput
+					swapPaysAlteraFee() ? applyAlteraFeeBig(result.expectedOutput) : result.expectedOutput
 				),
 				toCoin.coin,
 				true
@@ -549,13 +546,13 @@
 	// readers of `swapResult` here are all `.by` too.
 	const shownExpectedOutput = $derived.by(() => {
 		if (!swapResult) return 0n;
-		return swapPaysAlteraFee(txState.from?.network.value)
+		return swapPaysAlteraFee()
 			? applyAlteraFeeBig(swapResult.expectedOutput)
 			: swapResult.expectedOutput;
 	});
 	const shownMinAmountOut = $derived.by(() => {
 		if (!swapResult) return 0n;
-		return swapPaysAlteraFee(txState.from?.network.value)
+		return swapPaysAlteraFee()
 			? applyAlteraFeeBig(swapResult.minAmountOut)
 			: swapResult.minAmountOut;
 	});
@@ -1292,8 +1289,7 @@
 			protocol: poolFees.protocol,
 			slip: poolFees.slip,
 			poolOutput: swapResult.expectedOutput,
-			alteraFeeBps: swapPaysAlteraFee(txState.from?.network.value) ? ALTERA_FEE_BPS : 0,
-			alteraFeeSwitchedOff: !ALTERA_FEE_ACTIVE,
+			alteraFeeBps: swapPaysAlteraFee() ? ALTERA_FEE_BPS : 0,
 			network,
 			decimals: to.coin.decimalPlaces,
 			unit: coinDisplayLabel(to.coin),
@@ -1386,7 +1382,7 @@
 		const route = swapRoute;
 		const from = txState.from;
 		if (!quoteGivesNothing || !route || !from) return null;
-		const paysFee = swapPaysAlteraFee(from.network.value);
+		const paysFee = swapPaysAlteraFee();
 		const out = (x: bigint) => {
 			const r = calculateRouteSwap(x, route, slippageBps).expectedOutput;
 			return paysFee ? applyAlteraFeeBig(r) : r;
@@ -1855,7 +1851,7 @@
 		const typed = buyTyped;
 		if (!from || !to || !route || typed.coin.value !== to.coin.value) return;
 		untrack(() => {
-			const feeOn = swapPaysAlteraFee(from.network.value);
+			const feeOn = swapPaysAlteraFee();
 			const out = (x: bigint) => {
 				const r = calculateRouteSwap(x, route, slippageBps).expectedOutput;
 				return feeOn ? applyAlteraFeeBig(r) : r;

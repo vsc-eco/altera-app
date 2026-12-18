@@ -164,7 +164,8 @@ describe('ReviewSwap: swap paid with Bitcoin from a Bitcoin wallet', () => {
 		const calls = mappingBotCalls();
 		expect(calls).toHaveLength(1);
 		expect(JSON.parse(calls[0][1].body)).toEqual({
-			instruction: 'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE',
+			instruction:
+				'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE&beneficiary=hive%3Aaltera.app&ref_bps=25',
 			network: 'mainnet'
 		});
 		expect(screen.getByText(/Do not save this address/)).toBeTruthy();
@@ -194,7 +195,12 @@ describe('ReviewSwap: swap paid with Bitcoin from a Bitcoin wallet', () => {
 		await clickSwap();
 		await screen.findByText('Send with connected wallet');
 		expect(JSON.parse(mappingBotCalls()[0][1].body).instruction).toBe(
-			new URLSearchParams({ swap_to: LEATHER.value.did, swap_asset_out: 'hbd' }).toString()
+			new URLSearchParams({
+				swap_to: LEATHER.value.did,
+				swap_asset_out: 'hbd',
+				beneficiary: 'hive:altera.app',
+				ref_bps: '25'
+			}).toString()
 		);
 	});
 
@@ -304,7 +310,10 @@ describe('ReviewSwap: swap paid with Bitcoin from a Bitcoin wallet', () => {
 			swap_asset_out: 'hbd',
 			destination_chain: 'HIVE',
 			refund_to: BTC_ADDR,
-			min_amount_out: '8600'
+			// AFFILIATE-HBD-1: the Altera fee, and the floor less it.
+			min_amount_out: '8579',
+			beneficiary: 'hive:altera.app',
+			ref_bps: '25'
 		});
 	});
 
@@ -428,7 +437,9 @@ describe('ReviewSwap: every other swap still confirms through next()', () => {
 				swap_asset_out: Coin.usdc.value,
 				destination_chain: 'ETH',
 				refund_to: BTC_ADDR,
-				min_amount_out: '3000000'
+				min_amount_out: '2992500',
+				beneficiary: 'hive:altera.app',
+				ref_bps: '25'
 			});
 			// An ERC-20 payout carries no gas for its recipient.
 			expect(gasLimit).not.toHaveBeenCalled();

@@ -15,6 +15,7 @@
 	import BasicCopy from '$lib/components/BasicCopy.svelte';
 	import Instructions from '../components/Instructions.svelte';
 	import TxStatus from '../components/shared/TxStatus.svelte';
+	import { describeEvmWithdraw } from '$lib/magiTransactions/eth/withdrawFee';
 
 	const txState = useTransferState();
 
@@ -78,14 +79,30 @@
 	// Hive account. Warn loudly before signing — picking "Internal Transfer" for
 	// what should have been a withdrawal (as happened on mainnet) leaves the
 	// funds stuck until the recipient logs into Altera to move them.
-	const CHAIN_BACKED = new Set(['btc', 'sats', 'hive', 'hbd']);
+	const CHAIN_BACKED = new Set(['btc', 'sats', 'hive', 'hbd', 'eth', 'usdc']);
 	let isInternalMagi = $derived(
 		txState.from?.network.value === Network.magi.value &&
 			txState.to?.network.value === Network.magi.value
 	);
 	let showInternalWarning = $derived(isInternalMagi && CHAIN_BACKED.has(toCoin.value));
 	let externalWhere = $derived(
-		toCoin.value === 'btc' || toCoin.value === 'sats' ? 'a Bitcoin address' : 'their Hive wallet'
+		toCoin.value === 'btc' || toCoin.value === 'sats'
+			? 'a Bitcoin address'
+			: toCoin.value === 'eth' || toCoin.value === 'usdc'
+				? 'an Ethereum wallet'
+				: 'their Hive wallet'
+	);
+
+	// ETH or USDC to an Ethereum address: the bridge's fees, as the card
+	// priced them (EvmTransferFees), so Review does not read as if the whole
+	// amount arrives.
+	const evmFee = $derived(
+		txState.to?.network.value === Network.ethMainnet.value ? txState.evmWithdrawFee : undefined
+	);
+	const evmFeeText = $derived(
+		evmFee
+			? describeEvmWithdraw(evmFee, (u) => new CoinAmount(u, toCoin, true).toPrettyString())
+			: undefined
 	);
 
 	// $inspect(waiting);
@@ -136,6 +153,28 @@
 					<td class="sm-caption label">Network</td>
 					<td class="content">{txState.to?.network.label}</td>
 				</tr>
+				{#if evmFeeText}
+					<tr>
+						<td class="sm-caption label">{evmFeeText.gasLabel}</td>
+						<td class="content">{evmFeeText.gas}</td>
+					</tr>
+					<tr>
+						<td class="sm-caption label">Proving fee, on top</td>
+						<td class="content">{evmFeeText.proof}</td>
+					</tr>
+					<tr>
+						<td class="sm-caption label">Arrives on Ethereum</td>
+						<td class="content">{evmFeeText.arrives}</td>
+					</tr>
+					<tr>
+						<td class="sm-caption label">Leaves your Magi balance</td>
+						<td class="content">{evmFeeText.debit}</td>
+					</tr>
+					<tr>
+						<td class="sm-caption label">Gas not burned, back on Magi later</td>
+						<td class="content">{evmFeeText.back}</td>
+					</tr>
+				{/if}
 			</tbody>
 		</table>
 	</div>

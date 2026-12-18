@@ -24,7 +24,12 @@ import { CoinAmount } from '$lib/currency/CoinAmount';
 import { toChainUnits } from '$lib/currency/chainAmount';
 import { Coin } from '$lib/sendswap/utils/sendOptions';
 import { ETH_CHAIN_ID, USDC_TOKEN_ADDRESS } from '$lib/constants';
-import { CREATE2_DEPLOYER, MAGI_DEPOSIT_CREATION_CODE } from './magiDepositCode';
+import {
+	CREATE2_DEPLOYER,
+	MAGI_DEPOSIT_CREATION_CODE,
+	MAGI_DEPOSIT_V2_CREATION_CODE
+} from './magiDepositCode';
+import { MAX_DEPOSIT_RECIPIENT_BYTES, MAX_DEPOSIT_RECIPIENT_BYTES_V2 } from './evmSwapDeposit';
 
 export const MAGI_DEPOSIT_ABI = parseAbi([
 	'function deposit(string recipient) payable',
@@ -199,15 +204,36 @@ export function watchBrowserWallets(
  * vault as constructor argument). Code at this address can only be MagiDeposit.
  */
 export function magiDepositAddressFor(vault: string): Hex {
+	return depositAddressFor(vault, MAGI_DEPOSIT_CREATION_CODE);
+}
+
+/** MagiDepositV2's address for `vault`, derived the same way from its own code. */
+export function magiDepositV2AddressFor(vault: string): Hex {
+	return depositAddressFor(vault, MAGI_DEPOSIT_V2_CREATION_CODE);
+}
+
+function depositAddressFor(vault: string, creationCode: Hex): Hex {
 	return getContractAddress({
 		opcode: 'CREATE2',
 		from: CREATE2_DEPLOYER,
 		salt: toHex(0, { size: 32 }),
 		bytecode: concat([
-			MAGI_DEPOSIT_CREATION_CODE,
+			creationCode,
 			encodeAbiParameters([{ type: 'address' }], [getAddress(vault)])
 		])
 	});
+}
+
+/**
+ * How many bytes `contract` takes as a recipient when it is one of the
+ * bridge's deposit contracts for `vault`: MagiDeposit 128, MagiDepositV2 256.
+ * Null for any other address (a wrong or tampered answer), which is refused.
+ */
+export function depositRecipientCapFor(vault: string, contract: string): number | null {
+	const c = getAddress(contract);
+	if (magiDepositAddressFor(vault) === c) return MAX_DEPOSIT_RECIPIENT_BYTES;
+	if (magiDepositV2AddressFor(vault) === c) return MAX_DEPOSIT_RECIPIENT_BYTES_V2;
+	return null;
 }
 
 type WalletErr = { code?: number; message?: string };
@@ -398,11 +424,20 @@ export async function sendMagiDepositFromBrowserWallet(
 	opts: WalletSendOptions = {}
 ): Promise<Hex> {
 	const contract = getAddress(depositContract);
-	// Only ever the MagiDeposit the bridge derives for its own vault: any other
-	// address (a wrong or tampered answer) is refused before the wallet opens.
-	if (magiDepositAddressFor(vault) !== contract)
+	// Only ever a MagiDeposit the bridge derives for its own vault (v1 or V2):
+	// any other address (a wrong or tampered answer) is refused before the
+	// wallet opens.
+	const cap = depositRecipientCapFor(vault, contract);
+	if (cap === null)
 		throw new Error(
 			`The deposit contract ${contract} is not the bridge's MagiDeposit for its vault ${getAddress(vault)}, so nothing was sent.`
+		);
+	// Over the contract's bound the deposit reverts (BadRecipient): say why
+	// before the wallet opens rather than after a failed estimate.
+	const recipientBytes = new TextEncoder().encode(recipient).length;
+	if (recipientBytes > cap)
+		throw new Error(
+			`The swap instructions are ${recipientBytes} bytes and this deposit contract takes ${cap}, so nothing was sent. Try again in a moment.`
 		);
 	const from = await chooseAccount(wallet, { pick: opts.pickAccount ?? true });
 	await requireChain(wallet);

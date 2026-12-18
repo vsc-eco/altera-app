@@ -7,6 +7,12 @@ import {
 	DEPOSIT_SWAP_REFUNDS_ACTIVE,
 	MIN_BTC_DEPOSIT_SWAP_SATS
 } from '$lib/constants';
+import {
+	ALTERA_FEE_BENEFICIARY,
+	ALTERA_FEE_BPS,
+	applyAlteraFeeBig,
+	swapPaysAlteraFee
+} from '$lib/magiTransactions/hive/vscOperations/swap';
 
 /**
  * Swaps paid with Bitcoin from the user's own wallet (Leather, Xverse, ...).
@@ -292,6 +298,21 @@ export function meetsBtcSwapMinimum(sats: number): boolean {
 	return sats >= MIN_BTC_DEPOSIT_SWAP_SATS;
 }
 
+/**
+ * AFFILIATE-HBD-1: the Altera fee on a swap paid with Bitcoin. The BTC contract
+ * passes `beneficiary`/`ref_bps` on to the router, which takes the fee once, at
+ * the HBD point, and checks `min_amount_out` after it, so the floor comes down
+ * by the same bps, as `buildRouterInstruction` does for a swap on Magi. A
+ * contract from before the fee reads neither key and runs the swap without it.
+ */
+function withAlteraFee(params: URLSearchParams): void {
+	if (!swapPaysAlteraFee()) return;
+	const min = params.get('min_amount_out');
+	if (min) params.set('min_amount_out', applyAlteraFeeBig(BigInt(min)).toString());
+	params.set('beneficiary', ALTERA_FEE_BENEFICIARY);
+	params.set('ref_bps', String(ALTERA_FEE_BPS));
+}
+
 function finishBtcSwapInstruction(
 	input: BtcSwapInstructionInput,
 	recipient: string,
@@ -341,6 +362,7 @@ function finishBtcSwapInstruction(
 			};
 		}
 		params.set('min_amount_out', min);
+		withAlteraFee(params);
 		return { ok: true, instruction: params.toString(), recipient };
 	}
 
@@ -382,6 +404,7 @@ function finishBtcSwapInstruction(
 		}
 		params.set('min_amount_out', min);
 	}
+	withAlteraFee(params);
 	return { ok: true, instruction: params.toString(), recipient };
 }
 

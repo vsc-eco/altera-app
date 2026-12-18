@@ -55,8 +55,6 @@ export interface SwapFeeRowsInput {
 	poolOutput: bigint;
 	/** The Altera fee's rate in bps; 0 when this swap does not pay it. */
 	alteraFeeBps: number;
-	/** Why it is 0, for the row's hint: switched off, or a swap a bridge starts. */
-	alteraFeeSwitchedOff?: boolean;
 	network: PayoutNetworkFee | null;
 	/** The output asset's decimals and its name as shown. */
 	decimals: number;
@@ -88,8 +86,10 @@ export function poolFeesInOutput(
 	return { protocol, slip };
 }
 
-/** The Altera fee the pool takes from `poolOutput` (dex main.go:385-393: the
- *  fee is floored, as `applyAlteraFeeBig` takes it). */
+/** The Altera fee as a share of `poolOutput`, floored as `applyAlteraFeeBig`
+ *  takes it. The router takes it once at the HBD point (AFFILIATE-HBD-1): off
+ *  an HBD output exactly this; off an HBD input or the HBD between two hops a
+ *  little less in output terms, so the swap pays at least what is shown. */
 export function alteraFeeUnits(poolOutput: bigint, bps: number): bigint {
 	if (bps <= 0 || poolOutput <= 0n) return 0n;
 	return (poolOutput * BigInt(bps)) / 10000n;
@@ -173,7 +173,7 @@ export function swapFeeRows(p: SwapFeeRowsInput): FeeRow[] {
 			'altera',
 			`Altera fee (${(p.alteraFeeBps / 100).toFixed(2)}%)`,
 			altera,
-			`Altera's own fee for running the swap: ${(p.alteraFeeBps / 100).toFixed(2)}% of the swap's output, taken once by the pool. Already taken out of the expected output above.`
+			`Altera's own fee for running the swap: ${(p.alteraFeeBps / 100).toFixed(2)}% of the swap, taken once, in HBD. Already taken out of the expected output above.`
 		);
 	} else {
 		rows.push({
@@ -181,9 +181,7 @@ export function swapFeeRows(p: SwapFeeRowsInput): FeeRow[] {
 			label: 'Altera fee',
 			value: 'Free',
 			usd: null,
-			hint: p.alteraFeeSwitchedOff
-				? "Altera's own fee for running the swap. It is switched off, so every swap is free of it."
-				: "Altera's own fee is not charged on a swap paid straight from Bitcoin or Ethereum: the bridge starts that swap, not Altera."
+			hint: "Altera's own fee for running the swap. Not charged on this swap."
 		});
 	}
 

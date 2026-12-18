@@ -38,6 +38,7 @@
 	import {
 		buildEvmSwapInstruction,
 		ETH_DEPOSIT_MINIMUM_TEXT,
+		MAX_DEPOSIT_RECIPIENT_BYTES_V2,
 		meetsEthDepositMinimum,
 		meetsUsdcDepositMinimum,
 		usdcDepositMinimumText
@@ -45,6 +46,7 @@
 	import {
 		fetchActiveVaultAddress,
 		fetchDepositContractAddress,
+		fetchDepositContractV2Address,
 		sendBridgeDepositFromWallet
 	} from '$lib/magiTransactions/eth/bridgeDeposit';
 	import {
@@ -64,7 +66,6 @@
 	import { canPayFrom, needsEvmWallet } from '$lib/sendswap/utils/sourceNetworks';
 	import { evmMinDeposit, evmProofFee } from '$lib/stores/currentBalance';
 	import {
-		ALTERA_FEE_ACTIVE,
 		ALTERA_FEE_BPS,
 		alteraFeePct,
 		applyAlteraFee,
@@ -259,6 +260,22 @@
 	 *  and cannot settle back on Ethereum; ETH takes the unbounded calldata. */
 	const payWithUsdcWallet = $derived(payWithEthWallet && fromCoin.value === Coin.usdc.value);
 
+	/** The bridge's MagiDepositV2 (256 bytes), once it names one: a USDC swap
+	 *  then goes through it, so the Altera fee fits every receiver. Null until
+	 *  read and on a bridge without it (MagiDeposit's 128 bytes then). */
+	let usdcDepositV2 = $state<string | null>(null);
+	$effect(() => {
+		const did = auth.value?.did;
+		if (!payWithUsdcWallet || !did) return;
+		let live = true;
+		void fetchDepositContractV2Address(did).then((a) => {
+			if (live) usdcDepositV2 = a;
+		});
+		return () => {
+			live = false;
+		};
+	});
+
 	/** The instruction this swap would send, or why it cannot be built. */
 	const ethSwapInstruction = $derived(
 		payWithEthWallet && txState.to
@@ -266,6 +283,8 @@
 					recipient: txState.toUsername,
 					fromCoin: fromCoin.value,
 					channel: payWithUsdcWallet ? 'deposit_recipient' : 'calldata',
+					recipientCap:
+						payWithUsdcWallet && usdcDepositV2 ? MAX_DEPOSIT_RECIPIENT_BYTES_V2 : undefined,
 					toCoin: txState.to.coin.value,
 					toNetwork: txState.to.network.value,
 					minAmountOut: asSwap?.minAmountOut
@@ -366,8 +385,11 @@
 			// address. There is no account in this route to derive it from — the
 			// instruction occupies the argument an account would — so it is read
 			// here, from the login's own DID, as the deposit page does.
+			// MagiDepositV2 when the bridge names one (read again here, as the
+			// instruction may have been sized for it), else MagiDeposit. Each
+			// send checks the instruction against its own contract's bound.
 			const depositContract = payWithUsdcWallet
-				? await fetchDepositContractAddress(did)
+				? ((await fetchDepositContractV2Address(did)) ?? (await fetchDepositContractAddress(did)))
 				: undefined;
 			if (payWithUsdcWallet && !depositContract)
 				throw new Error(
@@ -619,8 +641,13 @@
 	// what was actually charged.
 	// Only a swap pays it: a withdrawal or deposit shown here goes through no
 	// router call (0 keeps the "Free" row it showed while the fee was off).
+	// A USDC swap whose fee does not fit MagiDeposit's 128 bytes (a bridge with
+	// no MagiDepositV2 yet) goes without it: then it is neither shown nor taken
+	// off the minimum.
 	const exchangeFeePct = $derived(
-		txState.kind === 'swap' ? alteraFeePct(txState.from?.network.value) : 0
+		txState.kind === 'swap' && !(ethSwapInstruction?.ok && !ethSwapInstruction.paysAlteraFee)
+			? alteraFeePct()
+			: 0
 	);
 	const isLightningWithdraw = $derived(
 		isLightningWithdrawFlow({
@@ -841,9 +868,7 @@
 				grossInUsd = amt;
 			});
 	});
-	const alteraFeeApplies = $derived(
-		effectiveAlteraFeeBps > 0 && swapPaysAlteraFee(txState.from?.network.value)
-	);
+	const alteraFeeApplies = $derived(effectiveAlteraFeeBps > 0 && swapPaysAlteraFee());
 	const alteraFeeAmount = $derived.by(() => {
 		if (!alteraFeeApplies) return undefined;
 		const out = convertedToAmount ?? new CoinAmount(effectiveToAmount, toCoin);
@@ -1149,7 +1174,6 @@
 			slip: BigInt(fees.slip),
 			poolOutput: BigInt(out),
 			alteraFeeBps: alteraFeeApplies ? effectiveAlteraFeeBps : 0,
-			alteraFeeSwitchedOff: !ALTERA_FEE_ACTIVE,
 			network,
 			decimals: toCoin.decimalPlaces,
 			unit: toUnit,

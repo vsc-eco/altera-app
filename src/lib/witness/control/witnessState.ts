@@ -90,9 +90,16 @@ async function vscQuery<T>(query: string, variables: Record<string, unknown>): P
  */
 export async function fetchWitnessState(account: string): Promise<WitnessState | null> {
 	if (!account) return null;
-	const data = await vscQuery<{
-		getWitness: { account: string | null; enabled: boolean | null; height: number | null } | null;
-	}>(
+	const first = await readWitness(account);
+	if (first !== undefined) return first;
+	return notRegisteredFallback(account);
+}
+
+type WitnessRow = { account: string | null; enabled: boolean | null; height: number | null } | null;
+
+/** One `getWitness` read: the state, or undefined when the read failed. */
+async function readWitness(account: string): Promise<WitnessState | undefined> {
+	const data = await vscQuery<{ getWitness: WitnessRow }>(
 		`query WitnessState($account: String!) {
 			getWitness(account: $account) {
 				account
@@ -102,7 +109,7 @@ export async function fetchWitnessState(account: string): Promise<WitnessState |
 		}`,
 		{ account }
 	);
-	if (!data) return null;
+	if (!data) return undefined;
 	const w = data.getWitness;
 	if (!w) return { account, enabled: null, height: null, registered: false };
 	return {
@@ -111,6 +118,36 @@ export async function fetchWitnessState(account: string): Promise<WitnessState |
 		height: w.height != null ? Number(w.height) : null,
 		registered: true
 	};
+}
+
+/**
+ * The node answers `getWitness` for an account that never announced with an
+ * error, not null: the lookup returns Mongo's "no documents" and the GraphQL
+ * error filter turns that into "internal error" (go-vsc-node witnesses.go
+ * GetWitnessAtHeight, gql/errors.go). Read alone, that looks like an outage.
+ *
+ * So a failed read is checked against the same collection: `witnessNodes` (every
+ * account that announced in the last 86,400 blocks). If that answers and the
+ * account is not in it, `getWitness` is asked once more. "No document" is the
+ * same answer every time, an outage that breaks one read of a collection and not
+ * the read beside it is not, so a second failure is read as "never announced".
+ * That is safe for the unstake gate too: the node only holds a bond for an
+ * account with a POA seat (common_types IsPoaExitHalted), a seat comes from an
+ * election, and only an announced witness, which always has a record, is a
+ * candidate. Anything else stays a failed read (null), which fails closed.
+ */
+async function notRegisteredFallback(account: string): Promise<WitnessState | null> {
+	const head = await fetchHeadHeight();
+	if (head == null) return null;
+	const data = await vscQuery<{ witnessNodes: { account: string }[] | null }>(
+		`query RecentWitnesses($height: Uint64!) { witnessNodes(height: $height) { account } }`,
+		{ height: head }
+	);
+	if (!data?.witnessNodes) return null;
+	if (data.witnessNodes.some((w) => w.account === account)) return null;
+	const again = await readWitness(account);
+	if (again !== undefined) return again;
+	return { account, enabled: null, height: null, registered: false };
 }
 
 /** The chain's current head height, for measuring the silence window. */

@@ -163,6 +163,10 @@
 	 * that explicitly rather than under-reporting the total cost.
 	 */
 	const protocolFees: UnkCoinAmount[] = $derived.by(() => {
+		// A deposit pays no protocol fee. A swap paid from the Hive wallet is one
+		// Hive transaction holding the deposit AND the swap, so the swap's fee
+		// legs share the deposit row's ledger; they belong on the swap's row only.
+		if (t === 'deposit') return [];
 		// Plain object, not Map — this is ephemeral local accumulation inside
 		// a $derived, not reactive state (svelte/prefer-svelte-reactivity).
 		const sums: Record<string, number> = {};

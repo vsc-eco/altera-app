@@ -708,10 +708,12 @@
 	let advanced = $state(false);
 
 	/**
-	 * Who is paid is always the address typed into the recipient field. The
-	 * field opens empty and nothing fills it in: the owner's rule (17.12), after
-	 * the card defaulted every payout to the login's own address. Review waits
-	 * for a valid one (`reviewBlocker`, `destValid`).
+	 * Who is paid is always whatever stands in the recipient field. It opens
+	 * empty — the owner's rule (17.12), after the card defaulted every payout to
+	 * the login's own address — except for the one case 19.12 carves out: a Hive
+	 * login settling on Hive mainnet starts with its own Hive name there
+	 * (`prefilledDest` below). Review still waits for a valid value
+	 * (`reviewBlocker`, `destValid`), and a typed one is never written over.
 	 */
 
 	/** True when the selected TO asset exists only on Magi — i.e. a custom
@@ -816,23 +818,44 @@
 		}
 	});
 
-	/**
-	 * Mainnet settlement is only truly unavailable when the ASSET has no mainnet
-	 * form. "Your wallet cannot receive it there" is not that: typing an address
-	 * settles it, and clicking the button now switches to "Send to address"
-	 * (setDestNetworkChoice) instead of refusing.
-	 *
-	 * Disabling it for that case made the button unreachable at the moment it
-	 * became useful: flipping back to Magi returns the recipient to your own
-	 * wallet, which is exactly the state that had been greying mainnet out — so
-	 * the chain you had just come from could not be returned to.
-	 */
-	const mainnetDestImpossible = $derived(destResolution.blocked === 'magi-only-asset');
-
 	$effect(() => {
 		if (txState.to && txState.to.network.value !== destNetwork.value) {
 			txState.to = { coin: txState.to.coin, network: destNetwork };
 		}
+	});
+
+	/** The signed-in Hive account's own name, or '' for any other login. */
+	const hiveSelfName = $derived(
+		auth.value?.provider === 'aioha' ? (auth.value?.username ?? '') : ''
+	);
+
+	/**
+	 * A Hive login's own account name, put into the recipient field when the
+	 * payout settles on Hive mainnet (owner 19.12) — HIVE and HBD alike, since
+	 * both settle on that one chain. It is the overwhelmingly common case, a
+	 * Hive user swapping to themselves on Hive, and the field is the last thing
+	 * between them and Review.
+	 *
+	 * This narrows the 17.12 rule rather than dropping it: nothing is filled in
+	 * for a login that is NOT a Hive account, nor for any chain but Hive
+	 * mainnet, where that name is not a recipient at all. The name is still
+	 * just a value, which Review shows and the user can clear or replace.
+	 *
+	 * `prefilledDest` is what WE last wrote, so a typed recipient is never
+	 * overwritten by a later chain switch, and leaving Hive mainnet takes the
+	 * name away again instead of paying a Hive name out on Bitcoin.
+	 */
+	let prefilledDest = $state('');
+	$effect(() => {
+		const want =
+			hiveSelfName && destNetwork.value === Network.hiveMainnet.value ? hiveSelfName : '';
+		untrack(() => {
+			// Anything the user typed stays, including a cleared field they are
+			// about to type into: only our own value is replaced.
+			if (destAddress !== '' && destAddress !== prefilledDest) return;
+			prefilledDest = want;
+			if (destAddress !== want) destAddress = want;
+		});
 	});
 
 	/**
@@ -2435,10 +2458,74 @@
 		confirmToSelection(coinOpt, net);
 	}
 
-	/** Change the settlement chain, from the picker or from the toggle. Who is
-	 *  paid does not change with it: always the typed address. */
+	/** Change the settlement chain, from the picker or from the Buy switch. Who
+	 *  is paid does not change with it: always the typed address. */
 	function setDestNetworkChoice(choice: 'magi' | 'mainnet') {
 		destNetworkChoice = choice;
+	}
+
+	/**
+	 * The chains a half can be moved between, as the header switch wants them:
+	 * mainnets first and Magi last, so the line reads "on [Hive|Magi]" with the
+	 * normal swap (M9, mainnet to mainnet) on the left.
+	 *
+	 * `sort` is stable, so assets with two mainnets keep the order their option
+	 * declares.
+	 */
+	function chainChoices(nets: Network[]): { value: string; label: string }[] {
+		return [...nets]
+			.sort(
+				(a, b) => Number(a.value === Network.magi.value) - Number(b.value === Network.magi.value)
+			)
+			.map((n) => ({ value: n.value, label: chainName(n) ?? n.label }));
+	}
+
+	/**
+	 * Advanced puts the chain switch on each half's header, where the chain text
+	 * stands (owner 19.12): changing chain no longer means opening the picker
+	 * and walking its two steps. The same lists the picker offers, so the two
+	 * cannot disagree about what exists — and empty with Advanced off, which
+	 * leaves the plain "on Hive" exactly as it was.
+	 *
+	 * One chain stays plain text: SwapAmountField only draws the switch for two
+	 * or more, the same rule the picker's steps use.
+	 */
+	const fromChainChoices = $derived.by(() => {
+		const from = txState.from;
+		if (!advanced || !from) return [];
+		const opt = findFromOption(from.coin.value);
+		return opt ? chainChoices(selectableNetworks(opt)) : [];
+	});
+	const toChainChoices = $derived.by(() => {
+		const to = txState.to;
+		if (!advanced || !to) return [];
+		const opt = findToOption(to.coin.value);
+		return opt ? chainChoices(destNetworks(opt)) : [];
+	});
+
+	/** Move the source to another of its chains, keeping the asset. */
+	function pickFromChain(value: string) {
+		const from = txState.from;
+		if (!from || from.network.value === value) return;
+		const opt = findFromOption(from.coin.value);
+		const net = opt && selectableNetworks(opt).find((n) => n.value === value);
+		if (net) txState.from = { coin: from.coin, network: net };
+	}
+
+	/**
+	 * Settle the output on another of its chains. This is what the "Settlement
+	 * network" row below the card used to do, so it writes the same state:
+	 * `destNetworkChoice`, which an effect turns into `txState.to.network`.
+	 * Writing the network alone would be overwritten on the next tick.
+	 */
+	function pickToChain(value: string) {
+		const to = txState.to;
+		if (!to || to.network.value === value) return;
+		const opt = findToOption(to.coin.value);
+		const net = opt && destNetworks(opt).find((n) => n.value === value);
+		if (!net) return;
+		setDestNetworkChoice(net.value === Network.magi.value ? 'magi' : 'mainnet');
+		txState.to = { coin: to.coin, network: net };
 	}
 
 	function selectToken(token: AssetObject) {
@@ -2699,8 +2786,10 @@
 	<!-- The owner's swap redesign (17.12): one card. Header with the slippage
 	     button and Advanced; Sell and Buy with the flip arrow on their seam;
 	     who gets paid; the rate line that opens into every fee row. Advanced
-	     adds the settlement-network choice above the address, inside the same
-	     card. Review stays the machine's own button, right under the card. -->
+	     turns each half's chain text into a switch, which is where the
+	     settlement network is chosen now (owner 19.12: the row that used to ask
+	     it separately is gone — it asked about the Buy half from outside it).
+	     Review stays the machine's own button, right under the card. -->
 	<!-- osaswap accents: the window glow, and the wasp trail pointing at the
 	     card, logged in or not (owner 18.12: "needs to be there"). -->
 	<OsaGlow pointer>
@@ -2750,6 +2839,9 @@
 					variant="sell"
 					hint="The asset leaving your wallet, and how much of it. Everything below updates from this amount."
 					networkLabel={chainName(txState.from?.network)}
+					networkChoices={fromChainChoices}
+					activeNetwork={txState.from?.network.value}
+					onPickNetwork={pickFromChain}
 					balance={txState.from && maxAmount
 						? `${maxAmount.toPrettyAmountString()} ${coinDisplayLabel(txState.from.coin)}`
 						: undefined}
@@ -2786,6 +2878,9 @@
 					variant="buy"
 					hint="The estimate at the current pool price, after fees. The exact amount is set when the swap executes - 'Min received' below is the floor you are protected to. You can type an amount here too: Sell is worked out from it."
 					networkLabel={chainName(txState.to?.network)}
+					networkChoices={toChainChoices}
+					activeNetwork={txState.to?.network.value}
+					onPickNetwork={pickToChain}
 					coinIcon={txState.to?.coin.icon}
 					coinLabel={txState.to ? coinDisplayLabel(txState.to.coin) : undefined}
 					onPickToken={() => openDialog('to')}
@@ -2802,34 +2897,14 @@
 					arrives={payoutRows && !btcPayoutBelowDust
 						? `Arrives on ${payoutRows.chain}: ${payoutRows.arrives}`
 						: null}
+					notice={advanced && mainnetDestBlocked ? destBlockedNotice : undefined}
 				/>
 			</div>
 
-			<!-- Advanced: which chain the output settles on. It governs the address
-			     below, so it sits right above it. -->
-			{#if advanced}
-				<div class="dest-network-row">
-					<span class="dest-network-label">Settlement network</span>
-					<div class="dest-network-toggle">
-						<button
-							class:active={destNetwork.value !== Network.magi.value}
-							disabled={mainnetDestImpossible}
-							title={mainnetDestBlocked}
-							onclick={() => setDestNetworkChoice('mainnet')}>{chainLabel}</button
-						>
-						<button
-							class:active={destNetwork.value === Network.magi.value}
-							onclick={() => setDestNetworkChoice('magi')}>Magi Network</button
-						>
-					</div>
-					{#if mainnetDestBlocked && destNetworkChoice === 'mainnet'}
-						<p class="dest-hint sm-caption">{mainnetDestBlocked}</p>
-					{/if}
-				</div>
-			{/if}
-
-			<!-- Who gets paid. Always empty until typed (owner 17.12): never the
-			     login, whichever layout. -->
+			<!-- Who gets paid. A Hive login settling on Hive mainnet opens with its
+			     own name in it (owner 19.12); every other login and every other
+			     chain opens empty, as 17.12 set it. Nothing else fills it in, and
+			     what is typed is never written over. -->
 			<div class="recipient-field">
 				<div class={['to-row', { invalid: !!destError }]}>
 					<label class="to-label" for="swap-recipient">To</label>
@@ -2969,6 +3044,13 @@
 	</div>
 {/if}
 
+<!-- Why the Buy half has no chain switch: the asset exists only on Magi (a
+     custom token, sHBD), so there is nothing to choose. The "Settlement
+     network" row used to say this under a greyed-out button. -->
+{#snippet destBlockedNotice()}
+	<p class="dest-hint sm-caption">{mainnetDestBlocked}</p>
+{/snippet}
+
 <!-- The amount inputs and the inline errors stay here: they are bound to the
      swap state machine and to the quote effect above, and SwapAmountField is
      only the chrome around them. -->
@@ -3104,6 +3186,9 @@
 		--swap-flip-ring: #191838;
 		--swap-flip-tx: #ffffff;
 		--swap-accent: #6f6af8;
+		/* The chain switch's chosen segment: the accent a shade down, so white
+		   text on it clears AA at 13px (SwapAmountField). */
+		--swap-seg-on: #5a54ea;
 
 		position: relative;
 		box-sizing: border-box;
@@ -3407,55 +3492,6 @@
 		font-family: 'Nunito Sans', sans-serif;
 		font-weight: 500;
 		margin-left: auto;
-	}
-	/* ── Advanced: the settlement network, inside the card ── */
-	.dest-network-row {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		padding: 12px 14px;
-		border-radius: 18px;
-		background: var(--swap-buy-bg);
-		border: 1px solid var(--swap-buy-border);
-		.dest-hint {
-			margin: 0;
-		}
-	}
-	.dest-network-label {
-		font-size: 14px;
-		color: var(--swap-text-2);
-	}
-	.dest-network-toggle {
-		display: flex;
-		gap: 6px;
-		button {
-			flex: 1;
-			height: 36px;
-			padding: 0 12px;
-			border: 1px solid var(--swap-pill-border);
-			border-radius: 12px;
-			background: transparent;
-			color: var(--alt-tx, #ffffff);
-			font: inherit;
-			font-size: 13px;
-			font-weight: 600;
-			cursor: pointer;
-			transition:
-				background-color 0.15s ease,
-				border-color 0.15s ease;
-			&.active {
-				background: var(--swap-accent);
-				border-color: var(--swap-accent);
-				color: #ffffff;
-			}
-			&:not(.active):hover:not(:disabled) {
-				background: var(--swap-pill-hover);
-			}
-			&:disabled {
-				opacity: 0.45;
-				cursor: not-allowed;
-			}
-		}
 	}
 	.dest-error {
 		color: var(--alt-red, #ff6b6b);

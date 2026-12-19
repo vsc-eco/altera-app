@@ -133,8 +133,21 @@ const advancedBox = () => screen.getByRole('checkbox', { name: 'Advanced' }) as 
 /** The address field: empty until typed, never the login (owner 17.12). */
 const recipientValue = () =>
 	(screen.getByRole('textbox', { name: 'Recipient address' }) as HTMLTextAreaElement).value;
-/** "on Bitcoin" on the Buy panel: where the output settles. */
-const buyChain = () => document.querySelectorAll('.section-chain')[1]?.textContent ?? '';
+/** "on Bitcoin" on the Buy panel: where the output settles. With Advanced on
+ *  the chain line is a switch (owner 19.12), so read the segment in force. */
+const chainOf = (i: 0 | 1) => {
+	const sec = document.querySelectorAll('.swap-section')[i];
+	const on = sec?.querySelector('.chain-seg button.active');
+	if (on) return `on ${(on.textContent ?? '').trim()}`;
+	return sec?.querySelector('.section-chain')?.textContent ?? '';
+};
+const buyChain = () => chainOf(1);
+const sellChain = () => chainOf(0);
+/** The chains a half offers in its header switch; empty with Advanced off. */
+const chainSwitch = (i: 0 | 1) =>
+	[
+		...(document.querySelectorAll('.swap-section')[i]?.querySelectorAll('.chain-seg button') ?? [])
+	].map((b) => (b.textContent ?? '').trim());
 /** Open Advanced if it is not already (so develop is judged with its panel shown too). */
 async function ensureAdvanced() {
 	await new Promise((r) => setTimeout(r, 300));
@@ -310,6 +323,87 @@ describe('FX-6: Magi is behind Advanced', () => {
 	});
 });
 
+describe("Advanced: each half's chain is a switch where its chain text stands (owner 19.12)", () => {
+	it('Advanced off: both halves name their chain in words, with no switch', async () => {
+		mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet }
+		);
+		await new Promise((r) => setTimeout(r, 300));
+		expect(chainSwitch(0)).toEqual([]);
+		expect(chainSwitch(1)).toEqual([]);
+		expect(sellChain()).toBe('on Hive');
+		expect(buyChain()).toBe('on Hive');
+	});
+
+	it('Advanced on: the Sell half moves between its chains in place, mainnet first', async () => {
+		const { st } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet }
+		);
+		await ensureAdvanced();
+		await waitFor(() => expect(chainSwitch(0)).toEqual(['Hive', 'Magi']));
+		expect(sellChain()).toBe('on Hive');
+		// No picker is opened: the switch is the whole interaction.
+		await fireEvent.click(screen.getByRole('button', { name: 'Sell on Magi' }));
+		await waitFor(() => expect(st.from?.network.value).toBe(Network.magi.value));
+		expect(st.from?.coin.value).toBe(Coin.hive.value);
+		expect(sellChain()).toBe('on Magi');
+		await fireEvent.click(screen.getByRole('button', { name: 'Sell on Hive' }));
+		await waitFor(() => expect(st.from?.network.value).toBe(Network.hiveMainnet.value));
+	});
+
+	it('Advanced on: the Buy half is the settlement network, and the separate row is gone', async () => {
+		const { st } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet }
+		);
+		await ensureAdvanced();
+		await waitFor(() => expect(chainSwitch(1)).toEqual(['Hive', 'Magi']));
+		expect(body()).not.toMatch(/Settlement network/);
+		expect(document.querySelector('.dest-network-row')).toBeNull();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Buy on Magi' }));
+		await waitFor(() => expect(st.to?.network.value).toBe(Network.magi.value));
+		expect(buyChain()).toBe('on Magi');
+		// It sticks: the effect that derives the payout chain agrees with it.
+		await new Promise((r) => setTimeout(r, 300));
+		expect(st.to?.network.value).toBe(Network.magi.value);
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Buy on Hive' }));
+		await waitFor(() => expect(st.to?.network.value).toBe(Network.hiveMainnet.value));
+		await new Promise((r) => setTimeout(r, 300));
+		expect(st.to?.network.value).toBe(Network.hiveMainnet.value);
+	});
+
+	it('every asset with more than one chain gets the switch: BTC, and ETH on the Buy half', async () => {
+		const { st } = mount(
+			{ coin: Coin.btc, network: Network.btcMainnet },
+			{ coin: Coin.eth, network: Network.ethMainnet }
+		);
+		await ensureAdvanced();
+		await waitFor(() => expect(chainSwitch(0)).toEqual(['Bitcoin', 'Magi']));
+		await waitFor(() => expect(chainSwitch(1)).toEqual(['Ethereum', 'Magi']));
+		await fireEvent.click(screen.getByRole('button', { name: 'Buy on Magi' }));
+		await waitFor(() => expect(st.to?.network.value).toBe(Network.magi.value));
+		expect(st.to?.coin.value).toBe(Coin.eth.value);
+	});
+
+	it('turning Advanced off puts the chain back in words', async () => {
+		mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet }
+		);
+		await ensureAdvanced();
+		await waitFor(() => expect(chainSwitch(0)).toEqual(['Hive', 'Magi']));
+		await fireEvent.click(advancedBox());
+		await waitFor(() => expect(advancedBox().checked).toBe(false));
+		expect(chainSwitch(0)).toEqual([]);
+		expect(chainSwitch(1)).toEqual([]);
+		expect(sellChain()).toBe('on Hive');
+	});
+});
+
 describe('FX-6: turning Advanced off lands on a mainnet the login can use', () => {
 	it('a Bitcoin-wallet login with ETH on Magi: the source goes to ETH on Ethereum, which says to connect an EVM wallet; Advanced stays off', async () => {
 		h.auth = {
@@ -356,6 +450,10 @@ describe('FX-5: a custom token can be paid to someone else', () => {
 			{ coin: customTokenCoin(token), network: Network.magi }
 		);
 		await ensureAdvanced();
+		// The card opens with Advanced off, which moves a Magi output to its
+		// mainnet (FX-6), so name the Magi-only token once Advanced is on.
+		st.to = { coin: customTokenCoin(token), network: Network.magi } as never;
+		await new Promise((r) => setTimeout(r, 300));
 		// No "my own wallet" card: the field is the only way to name a receiver.
 		expect(document.querySelector('button.dest-card')).toBeNull();
 		const box = (await waitFor(() => {
@@ -363,7 +461,12 @@ describe('FX-5: a custom token can be paid to someone else', () => {
 			expect(t).not.toBeNull();
 			return t;
 		})) as HTMLTextAreaElement;
-		expect(box.value).toBe('');
+		// Nothing is prefilled off Hive mainnet: a Hive name is not a receiver
+		// a Magi-only payout should arrive at by default (owner 19.12).
+		await waitFor(() => expect(box.value).toBe(''));
+		// One chain, so the header says it in words rather than offering a switch.
+		expect(chainSwitch(1)).toEqual([]);
+		expect(buyChain()).toBe('on Magi');
 		expect(box.disabled).toBe(false);
 		expect(st.toUsername).toBe('');
 		await fireEvent.input(box, { target: { value: 'bob' } });
@@ -709,6 +812,10 @@ describe('Owner 17.12 drive: a wrong address leaves no live Review button', () =
 		await typeInto(sellInput(), '10');
 		await until(() => !!st.toAmount && st.toAmount !== '0');
 		const box = await screen.findByRole('textbox', { name: 'Recipient address' });
+		// The field opens with the Hive login's own name (owner 19.12); empty it,
+		// which is the case this is about.
+		await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe('alice'));
+		await fireEvent.input(box, { target: { value: '' } });
 		// Empty: the press is the way to the field.
 		await waitFor(() => expect(buttons?.fwd?.label).toBe('Review Swap'));
 		for (const bad of ['@alice', 'bc1qnotarealaddress', 'x']) {
@@ -747,9 +854,40 @@ describe('the simple card has an address field', () => {
 		expect(st.to?.network.value).toBe(Network.btcMainnet.value);
 	});
 
-	it('Hive login, HIVE -> HBD on Hive: the field is there and empty, the login is never filled in', async () => {
-		const { st, editStage } = mount(
+	it("Hive login, HIVE -> HBD on Hive: the field opens with the login's own Hive name (owner 19.12)", async () => {
+		const { st } = mount(
 			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
+			'10'
+		);
+		const box = (await screen.findByRole('textbox', {
+			name: 'Recipient address'
+		})) as HTMLTextAreaElement;
+		await waitFor(() => expect(box.value).toBe('alice'));
+		// It is the recipient, not decoration: the router is paid this name.
+		await waitFor(() => expect(st.toUsername).toBe('alice'));
+		// Not scolded for it either: it goes in clean, as a typed name would.
+		// (The green tick waits on the live Hive-account lookup, which this
+		// suite does not answer, exactly as it does for a name typed by hand.)
+		expect(document.querySelector('.recipient-field .dest-error')).toBeNull();
+		// Still just a value in a field: it takes one edit to pay someone else.
+		await fireEvent.input(box, { target: { value: 'bob' } });
+		await waitFor(() => expect(st.toUsername).toBe('bob'));
+		expect(box.value).toBe('bob');
+		expect(advancedBox().checked).toBe(false);
+	});
+
+	it('a wallet login gets nothing filled in: only a Hive account has a Hive name', async () => {
+		h.auth = {
+			status: 'authenticated',
+			value: {
+				did: 'did:pkh:bip122:000000000019d6689c085ae165831e93:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+				address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+				provider: 'reown'
+			}
+		};
+		const { st } = mount(
+			{ coin: Coin.btc, network: Network.btcMainnet },
 			{ coin: Coin.hbd, network: Network.hiveMainnet },
 			'10'
 		);
@@ -758,17 +896,44 @@ describe('the simple card has an address field', () => {
 		})) as HTMLTextAreaElement;
 		await new Promise((r) => setTimeout(r, 300));
 		expect(box.value).toBe('');
-		expect(body()).not.toMatch(/\(you\)/);
-		expect(screen.queryByRole('img', { name: 'Valid address' })).toBeNull();
 		expect(st.toUsername).toBe('');
-		expect(screen.queryByRole('button', { name: 'Send to another address' })).toBeNull();
-		expect(screen.queryByRole('button', { name: 'Send to my wallet' })).toBeNull();
-		expect(editStage).not.toHaveBeenLastCalledWith(true);
+		expect(body()).not.toMatch(/\(you\)/);
+	});
 
-		await fireEvent.input(box, { target: { value: 'alice' } });
-		await waitFor(() => expect(st.toUsername).toBe('alice'));
-		expect(box.value).toBe('alice');
-		expect(advancedBox().checked).toBe(false);
+	it('the name is only for Hive mainnet: a Bitcoin payout is not sent to a Hive name', async () => {
+		const { st } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
+			'10'
+		);
+		const box = (await screen.findByRole('textbox', {
+			name: 'Recipient address'
+		})) as HTMLTextAreaElement;
+		await waitFor(() => expect(box.value).toBe('alice'));
+		st.to = { coin: Coin.btc, network: Network.btcMainnet } as never;
+		await waitFor(() => expect(box.value).toBe(''));
+		expect(st.toUsername).toBe('');
+		expect(document.querySelector('.recipient-field .dest-error')).toBeNull();
+	});
+
+	it('a typed recipient is never written over when the payout changes chain', async () => {
+		const { st } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.btc, network: Network.btcMainnet },
+			'10'
+		);
+		const box = (await screen.findByRole('textbox', {
+			name: 'Recipient address'
+		})) as HTMLTextAreaElement;
+		await new Promise((r) => setTimeout(r, 300));
+		expect(box.value).toBe('');
+		await fireEvent.input(box, { target: { value: 'bob' } });
+		await waitFor(() => expect(st.toUsername).toBe('bob'));
+		// HBD on Hive would prefill into an empty field; this one is not empty.
+		st.to = { coin: Coin.hbd, network: Network.hiveMainnet } as never;
+		await new Promise((r) => setTimeout(r, 300));
+		expect(box.value).toBe('bob');
+		expect(st.toUsername).toBe('bob');
 	});
 
 	it('Hive login, HIVE -> HBD on Hive: "@alice" is refused, only the bare name is accepted', async () => {
@@ -1222,7 +1387,7 @@ describe('Owner 17.12 drive: a swap paid from Ethereum that the bridge would ref
 		);
 		await ensureAdvanced();
 		// Settled on Magi with the card's own button, as a user does.
-		await fireEvent.click(await screen.findByRole('button', { name: 'Magi Network' }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Buy on Magi' }));
 		await waitFor(() => expect(buyChain()).toMatch(/on Magi/));
 		await until(() => h.calls.length > 0);
 		await typeInto(sellInput(), '5');

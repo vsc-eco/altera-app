@@ -27,6 +27,9 @@
 		label,
 		hint,
 		networkLabel,
+		networkChoices = [],
+		activeNetwork,
+		onPickNetwork,
 		variant = 'sell',
 		balance,
 		coinIcon,
@@ -46,6 +49,17 @@
 		hint?: string;
 		/** The chain, as the reader names it: "Hive", "Bitcoin", "Magi"… */
 		networkLabel?: string;
+		/**
+		 * The chains this side may be moved between, when the host is offering
+		 * the choice here (Advanced). Two or more turns the chain text into a
+		 * switch in its place; fewer leaves `networkLabel` as it was, because a
+		 * one-item switch is not a question.
+		 */
+		networkChoices?: { value: string; label: string }[];
+		/** Which of `networkChoices` is in force, by `Network.value`. */
+		activeNetwork?: string;
+		/** Takes a `Network.value` from the switch. */
+		onPickNetwork?: (value: string) => void;
 		/** Sell is the lighter panel, Buy the darker one. */
 		variant?: 'sell' | 'buy';
 		/** "12.345 HIVE", already formatted. Omit on the receive side. */
@@ -122,7 +136,25 @@
 			{label}
 			{#if hint}<Hint text={hint} label="About {label}" size={13} />{/if}
 		</span>
-		{#if networkLabel}
+		{#if networkChoices.length > 1 && onPickNetwork}
+			<!-- Advanced: the chain is a switch where the chain text stands, so
+			     each half is moved between its chains in place, without opening
+			     the picker (owner 19.12). -->
+			<span class="section-chain-switch">
+				<span class="chain-on">on</span>
+				<span class="chain-seg" role="group" aria-label="{label} network">
+					{#each networkChoices as net (net.value)}
+						<button
+							type="button"
+							class:active={net.value === activeNetwork}
+							aria-pressed={net.value === activeNetwork}
+							aria-label="{label} on {net.label}"
+							onclick={() => onPickNetwork?.(net.value)}>{net.label}</button
+						>
+					{/each}
+				</span>
+			</span>
+		{:else if networkLabel}
 			<span class="section-chain">on {networkLabel}</span>
 		{/if}
 	</div>
@@ -204,6 +236,52 @@
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+	/* The switch sits on the header line the chain text had, so the line reads
+	   the same way with Advanced on: "Sell … on [Hive|Magi]". */
+	.section-chain-switch {
+		display: inline-flex;
+		align-items: center;
+		flex: none;
+		gap: 6px;
+		white-space: nowrap;
+	}
+	.chain-on {
+		color: var(--swap-muted, #b4b4cc);
+	}
+	.chain-seg {
+		display: inline-flex;
+		padding: 2px;
+		gap: 2px;
+		border-radius: 999px;
+		background: var(--swap-pill-bg, rgba(255, 255, 255, 0.08));
+		border: 1px solid var(--swap-pill-border, rgba(255, 255, 255, 0.14));
+		button {
+			height: 24px;
+			padding: 0 10px;
+			border: 0;
+			border-radius: 999px;
+			background: transparent;
+			color: var(--swap-muted, #b4b4cc);
+			font: inherit;
+			font-size: 13px;
+			font-weight: 600;
+			line-height: 1;
+			cursor: pointer;
+			transition:
+				background-color 0.15s ease,
+				color 0.15s ease;
+			&.active {
+				/* Not --swap-accent: white on #6f6af8 is 4.1:1, under AA for
+				   13px text. A shade down is 5.4:1 and reads the same. */
+				background: var(--swap-seg-on, #5a54ea);
+				color: #ffffff;
+			}
+			&:not(.active):hover {
+				background: var(--swap-pill-hover, rgba(255, 255, 255, 0.14));
+				color: var(--alt-tx, var(--dash-text-primary));
+			}
+		}
 	}
 	.section-arrives {
 		font-size: 0.85rem;
@@ -356,6 +434,10 @@
 		}
 		.token-selector-btn {
 			font-size: 15px;
+		}
+		.chain-seg button {
+			padding: 0 8px;
+			font-size: 12px;
 		}
 	}
 </style>

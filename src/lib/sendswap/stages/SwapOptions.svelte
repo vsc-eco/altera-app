@@ -2257,35 +2257,65 @@
 	 * network source (user must re-pick via the dialog if they want a
 	 * different source). TO network is owned by the destination effect.
 	 */
+	/**
+	 * The flip takes each half's CHAIN with it, not just its asset (owner
+	 * 19.12). Selling HIVE on Magi for BTC on Bitcoin flips to selling BTC on
+	 * Bitcoin for HIVE on Magi — the chain switches change places with the
+	 * pills above them, which is what the arrow looks like it does.
+	 *
+	 * It used to hand the incoming source the OUTGOING source's chain and leave
+	 * the payout's chain alone, so both halves kept the chain of the asset that
+	 * had just left them.
+	 */
 	function swapPositions() {
 		if (!txState.from || !txState.to) return;
-		const prevFromCoin = txState.from.coin;
-		const prevFromNet = txState.from.network;
-		const prevToCoin = txState.to.coin;
-		// Tokens swap; FROM keeps its source network ONLY IF the incoming coin
-		// can be on it. It used to keep it unconditionally, which turned
-		// BTC/Bitcoin -> HIVE into "HIVE on the Bitcoin network" — a pair
-		// `send()` cannot classify as a swap, so Review signed a plain BTC
-		// transfer instead (H1). TO network is managed by the destination
-		// $effect — don't set it here (preserve it).
+		const prevFrom = txState.from;
+		const prevTo = txState.to;
+
+		// The asset coming in from the Buy half brings the chain it was settling
+		// on, as far as it can be paid from there.
 		txState.from = {
-			coin: prevToCoin,
-			network: flipSourceNetwork(prevToCoin.value, prevFromNet.value)
+			coin: prevTo.coin,
+			network: flipChain(selectableNetworks, findFromOption, prevTo.coin.value, prevTo.network)
 		};
-		txState.to = { coin: prevFromCoin, network: txState.to.network };
+
+		const toNet = flipChain(destNetworks, findToOption, prevFrom.coin.value, prevFrom.network);
+		// `destNetworkChoice` is a standing preference, so it is only written
+		// for an asset that HAS both chains — writing 'magi' for one that only
+		// exists there would make every later session open on Magi
+		// (`pickDestNetwork` makes the same point).
+		if (mainnetSwapDest(prevFrom.coin.value).value !== Network.magi.value) {
+			setDestNetworkChoice(toNet.value === Network.magi.value ? 'magi' : 'mainnet');
+		}
+		txState.to = { coin: prevFrom.coin, network: toNet };
 	}
 
 	/**
-	 * The source network a flip hands the incoming coin. `resolveSourceNetwork`
-	 * falls back to the coin's first network, Magi for BTC, which with Advanced
-	 * off turned Advanced back on (`magiInPlay`) on a plain HIVE <-> BTC flip
-	 * (FX-6). Off, it takes a mainnet this login can pay from, as `leaveMagi`.
+	 * The chain a flipped half lands on: the KIND of chain carries over, not
+	 * the chain itself. Magi stays Magi, and a mainnet becomes the incoming
+	 * coin's OWN mainnet — Bitcoin is not a chain HIVE is on, and handing it
+	 * over unchanged is how "HIVE on the Bitcoin network" was built once, a
+	 * pair `send()` cannot read as a swap, so Review signed a plain BTC
+	 * transfer instead (H1).
+	 *
+	 * The offered lists do the rest: `selectableNetworks` and `destNetworks`
+	 * both drop Magi with Advanced off (FX-6), so a flip cannot land on Magi
+	 * and turn Advanced back on, and both drop a chain the coin has not got.
 	 */
-	function flipSourceNetwork(coinValue: string, prevNetValue: string): Network {
-		const net = resolveSourceNetwork(coinValue, prevNetValue);
-		if (advanced || net.value !== Network.magi.value) return net;
-		const opt = findFromOption(coinValue);
-		return (opt && selectableNetworks(opt)[0]) || net;
+	function flipChain(
+		offered: (opt: AssetOption) => Network[],
+		find: (value: string | undefined) => AssetOption | undefined,
+		coinValue: string,
+		prevNet: Network
+	): Network {
+		const opt = find(coinValue);
+		const nets = opt ? offered(opt) : [];
+		if (prevNet.value === Network.magi.value) {
+			const magi = nets.find((n) => n.value === Network.magi.value);
+			if (magi) return magi;
+		}
+		// Its own mainnet, or Magi when it has none (sHBD, a custom token).
+		return nets.find((n) => n.value !== Network.magi.value) ?? nets[0] ?? Network.magi;
 	}
 
 	const canSwapPositions = $derived(!!(txState.from && txState.to));
@@ -2554,21 +2584,11 @@
 				if (!coinOpt) return;
 				pickSourceNetwork(coinOpt, cameFrom);
 			} else {
-				// User is picking TO and clicked the current FROM token.
-				// Swap tokens: old FROM ↔ old TO (each keeps its own network).
-				if (txState.from && txState.to) {
-					const prevFromCoin = txState.from.coin;
-					const prevToCoin = txState.to.coin;
-					txState.to = { coin: prevFromCoin, network: txState.to.network };
-					// Resolve, don't inherit: handing the new source coin the old
-					// one's network is how H1 built "HIVE on the Bitcoin network".
-					// The flip above was fixed; this shortcut was missed, and M9
-					// made it reachable by making Hive L1 the normal source.
-					txState.from = {
-						coin: prevToCoin,
-						network: flipSourceNetwork(prevToCoin.value, txState.from.network.value)
-					};
-				}
+				// User is picking TO and clicked the current FROM token: that is
+				// the flip, so it runs the flip rather than a second copy of it
+				// that has to be kept in step (this one went on handing the new
+				// source the old source's chain after the arrow stopped).
+				swapPositions();
 				closeDialog();
 			}
 			return;

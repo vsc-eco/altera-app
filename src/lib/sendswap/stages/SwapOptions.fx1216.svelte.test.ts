@@ -404,6 +404,68 @@ describe("Advanced: each half's chain is a switch where its chain text stands (o
 	});
 });
 
+describe("the flip takes each half's chain with it (owner 19.12)", () => {
+	const flip = () => fireEvent.click(screen.getByRole('button', { name: 'Swap token positions' }));
+
+	it('HIVE on Magi -> BTC on Bitcoin flips to BTC on Bitcoin -> HIVE on Magi', async () => {
+		const { st } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.btc, network: Network.btcMainnet }
+		);
+		await ensureAdvanced();
+		await fireEvent.click(screen.getByRole('button', { name: 'Sell on Magi' }));
+		await waitFor(() => expect(st.from?.network.value).toBe(Network.magi.value));
+
+		await flip();
+		await waitFor(() => expect(st.from?.coin.value).toBe(Coin.btc.value));
+		await new Promise((r) => setTimeout(r, 300));
+		// The chains changed places with the assets.
+		expect(st.from?.network.value).toBe(Network.btcMainnet.value);
+		expect(st.to?.coin.value).toBe(Coin.hive.value);
+		expect(st.to?.network.value).toBe(Network.magi.value);
+		expect(sellChain()).toBe('on Bitcoin');
+		expect(buyChain()).toBe('on Magi');
+	});
+
+	it('and back again: flipping twice returns the pair it started from', async () => {
+		const { st } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.btc, network: Network.btcMainnet }
+		);
+		await ensureAdvanced();
+		await fireEvent.click(screen.getByRole('button', { name: 'Buy on Magi' }));
+		await waitFor(() => expect(st.to?.network.value).toBe(Network.magi.value));
+
+		await flip();
+		await waitFor(() => expect(st.from?.coin.value).toBe(Coin.btc.value));
+		await new Promise((r) => setTimeout(r, 300));
+		expect(st.from?.network.value).toBe(Network.magi.value);
+		expect(st.to?.network.value).toBe(Network.hiveMainnet.value);
+
+		await flip();
+		await waitFor(() => expect(st.from?.coin.value).toBe(Coin.hive.value));
+		await new Promise((r) => setTimeout(r, 300));
+		expect(st.from?.network.value).toBe(Network.hiveMainnet.value);
+		expect(st.to?.coin.value).toBe(Coin.btc.value);
+		expect(st.to?.network.value).toBe(Network.magi.value);
+	});
+
+	it("a chain the incoming coin has not got becomes its own mainnet, never the other's", async () => {
+		const { st } = mount(
+			{ coin: Coin.btc, network: Network.btcMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet }
+		);
+		await new Promise((r) => setTimeout(r, 300));
+		await flip();
+		await waitFor(() => expect(st.from?.coin.value).toBe(Coin.hive.value));
+		await new Promise((r) => setTimeout(r, 300));
+		// Not "HIVE on the Bitcoin network" (H1): HIVE's own mainnet.
+		expect(st.from?.network.value).toBe(Network.hiveMainnet.value);
+		expect(st.to?.network.value).toBe(Network.btcMainnet.value);
+		expect(advancedBox().checked).toBe(false);
+	});
+});
+
 describe('FX-6: turning Advanced off lands on a mainnet the login can use', () => {
 	it('a Bitcoin-wallet login with ETH on Magi: the source goes to ETH on Ethereum, which says to connect an EVM wallet; Advanced stays off', async () => {
 		h.auth = {

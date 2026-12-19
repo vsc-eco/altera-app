@@ -259,7 +259,9 @@
 		button {
 			height: 24px;
 			padding: 0 10px;
-			border: 0;
+			/* Transparent on every segment, coloured on the chosen one: a border
+			   that appears on selection would move the other segment sideways. */
+			border: 1px solid transparent;
 			border-radius: 999px;
 			background: transparent;
 			color: var(--swap-muted, #b4b4cc);
@@ -269,13 +271,15 @@
 			line-height: 1;
 			cursor: pointer;
 			transition:
+				border-color 0.15s ease,
 				background-color 0.15s ease,
 				color 0.15s ease;
+			/* Outlined, not filled (owner 19.12): the accent fill read as a
+			   button to press rather than the chain in force, and competed with
+			   the card's real accents. */
 			&.active {
-				/* Not --swap-accent: white on #6f6af8 is 4.1:1, under AA for
-				   13px text. A shade down is 5.4:1 and reads the same. */
-				background: var(--swap-seg-on, #5a54ea);
-				color: #ffffff;
+				border-color: var(--swap-seg-border, rgba(255, 255, 255, 0.5));
+				color: var(--alt-tx, var(--dash-text-primary));
 			}
 			&:not(.active):hover {
 				background: var(--swap-pill-hover, rgba(255, 255, 255, 0.14));

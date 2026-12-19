@@ -3193,9 +3193,9 @@
 		--swap-flip-ring: #191838;
 		--swap-flip-tx: #ffffff;
 		--swap-accent: #6f6af8;
-		/* The chain switch's chosen segment: the accent a shade down, so white
-		   text on it clears AA at 13px (SwapAmountField). */
-		--swap-seg-on: #5a54ea;
+		/* The chain switch's chosen segment is outlined, not filled: a plain
+		   border, not the accent (SwapAmountField). */
+		--swap-seg-border: rgba(255, 255, 255, 0.5);
 
 		position: relative;
 		box-sizing: border-box;
@@ -3249,6 +3249,7 @@
 		--swap-flip-hover: #f0efff;
 		--swap-flip-ring: #ffffff;
 		--swap-flip-tx: #4f48d6;
+		--swap-seg-border: rgba(23, 23, 42, 0.45);
 	}
 
 	/* ── Header: title, slippage, Advanced ── */

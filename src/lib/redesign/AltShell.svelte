@@ -3,6 +3,7 @@
 	import OsaWasp from '$lib/osa/OsaWasp.svelte';
 	import { getAuth } from '$lib/auth/store';
 	import { getAccountNameFromAuth } from '$lib/getAccountName';
+	import { getProfilePicUrl } from '$lib/auth/hive/getProfilePicUrl';
 	import { altTheme, altThemeClass } from '$lib/theme';
 	import { WALLET_TABS } from './walletTabs';
 	import { ChevronDown, ChevronLeft, ChevronRight, LogOut, Settings, Users } from '@lucide/svelte';
@@ -29,6 +30,35 @@
 	const auth = $derived(getAuth()());
 	const account = $derived(getAccountNameFromAuth(auth));
 	const connected = $derived(!!auth.value);
+
+	/**
+	 * The account's own picture for the header chip and the menu under it.
+	 * The redesign shell never asked for one, so every account showed the
+	 * initial on a purple disc — including the many that have set a picture.
+	 *
+	 * `getProfilePicUrl` is the same lookup the old topbar's Avatar used: a
+	 * Hive account resolves to its images.hive.blog avatar when its posting
+	 * metadata names one, an Ethereum login to its effigy.im blockie, and
+	 * anything else to null. Null, a failed fetch and an image that will not
+	 * load all land on the initial, which is what was there before.
+	 */
+	let avatarUrl = $state<string | null>(null);
+	$effect(() => {
+		const did = auth.value?.did;
+		avatarUrl = null;
+		if (!did) return;
+		// The DID can change (switch user) while a lookup is in flight, so a
+		// slow answer for the previous account must not land on the new one.
+		let live = true;
+		getProfilePicUrl(did, 'small')
+			.then((url) => {
+				if (live) avatarUrl = url;
+			})
+			.catch(() => {});
+		return () => {
+			live = false;
+		};
+	});
 
 	/**
 	 * Same figure the old top bar showed. Hive accounts get a 10k free tier on
@@ -432,7 +462,7 @@
 							aria-haspopup="menu"
 							onclick={() => toggle('account')}
 						>
-							<span class="avatar">{(account ?? '?').charAt(0).toUpperCase()}</span>
+							{@render avatarChip()}
 							<span class="account-name">{account}</span>
 							<ChevronDown size={14} />
 						</button>
@@ -474,6 +504,19 @@
 	</div>
 </div>
 
+{#snippet avatarChip()}
+	<span class="avatar">
+		{#if avatarUrl}
+			<!-- Decorative: the name is right beside it in both places. A picture
+			     that 404s or is withdrawn falls back to the initial rather than
+			     leaving a broken-image chip. -->
+			<img src={avatarUrl} alt="" onerror={() => (avatarUrl = null)} />
+		{:else}
+			{(account ?? '?').charAt(0).toUpperCase()}
+		{/if}
+	</span>
+{/snippet}
+
 {#snippet accountPopup()}
 	<!-- Right-aligned: this one hangs off the last element in the header, and
 	     `left: 0` would run it off the side of the page. -->
@@ -481,7 +524,7 @@
 		<!-- The chip hides the name below 760px and truncates it at 12ch above,
 		     so the popup is the one place the whole account is readable. -->
 		<div class="popup-head">
-			<span class="avatar">{(account ?? '?').charAt(0).toUpperCase()}</span>
+			{@render avatarChip()}
 			<span class="popup-account">{account}</span>
 		</div>
 		{#if isHiveSession}
@@ -853,6 +896,17 @@
 		justify-content: center;
 		font-size: 13px;
 		font-weight: 800;
+		/* The picture is round like the disc it replaces, and cropped to the
+		   square the disc is rather than squashed into it. */
+		overflow: hidden;
+		flex: none;
+		img {
+			width: 100%;
+			height: 100%;
+			border-radius: inherit;
+			object-fit: cover;
+			display: block;
+		}
 	}
 	.account-name {
 		font-size: 14px;

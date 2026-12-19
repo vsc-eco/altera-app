@@ -1,4 +1,5 @@
 import { BTC_MAPPING_CONTRACT_ID } from '$lib/constants';
+import { markSwapRoutedDeposits } from './btcMappingQueries';
 import { fetchAllEventRows } from './query';
 
 /** A signed change to one account's mapped-BTC balance, in satoshis. */
@@ -11,14 +12,16 @@ type TsRow = { indexer_ts: string };
  *
  * `getStateByKeys` takes no block height, so the mapping contract cannot be
  * read in the past the way `getAccountBalance(height:)` can. The balance is
- * therefore replayed from the contract's own event log, using exactly the
- * arithmetic the indexer's `btc_mapping_balances` view uses:
+ * therefore replayed from the contract's own event log:
  *
  *   deposits(recipient) + transfers(to) − transfers(from) − unmaps(from)
  *
- * Verified 2026-11-13 against mainnet chain state: the replayed totals for
- * hive:v4vapp, hive:oldmans, hive:vaultec and hive:risingstarhub each match
- * the mapping contract's `a-<did>` state key exactly.
+ * except deposits that were swaps (markSwapRoutedDeposits): those are logged as
+ * deposits to the swap's recipient but never reach that BTC balance. The indexer's
+ * `btc_mapping_balances` view still counts them, so it overstates those accounts.
+ *
+ * Verified 2026-12-19 against mainnet chain state: the replayed total of every
+ * account that ever held mapped BTC (108) matches the contract's `a-<did>` key.
  *
  * (The view's "treat sends from the contract address as mints" carve-out only
  * concerns the contract's own row, never a user's, so it has no analogue here.)
@@ -28,9 +31,9 @@ export async function fetchBtcBalanceDeltas(did: string): Promise<BtcBalanceDelt
 	const contract = { _eq: BTC_MAPPING_CONTRACT_ID };
 
 	const [deposits, xferIn, xferOut, unmaps] = await Promise.all([
-		fetchAllEventRows<TsRow & { amount: number | string }>(
+		fetchAllEventRows<TsRow & { amount: number | string; indexer_tx_hash: string }>(
 			'btc_mapping_deposit_events',
-			'indexer_ts amount',
+			'indexer_ts amount indexer_tx_hash',
 			{ indexer_contract_id: contract, recipient: { _eq: did } }
 		),
 		fetchAllEventRows<TsRow & { amount: number | string }>(
@@ -50,8 +53,10 @@ export async function fetchBtcBalanceDeltas(did: string): Promise<BtcBalanceDelt
 		)
 	]);
 
+	const credited = (await markSwapRoutedDeposits(deposits)).filter((d) => !d.swapRouted);
+
 	const deltas: BtcBalanceDelta[] = [
-		...deposits.map((r) => ({ ts: parseTs(r.indexer_ts), sats: num(r.amount) })),
+		...credited.map((r) => ({ ts: parseTs(r.indexer_ts), sats: num(r.amount) })),
 		...xferIn.map((r) => ({ ts: parseTs(r.indexer_ts), sats: num(r.amount) })),
 		...xferOut.map((r) => ({ ts: parseTs(r.indexer_ts), sats: -num(r.amount) })),
 		...unmaps.map((r) => ({ ts: parseTs(r.indexer_ts), sats: -num(r.deducted) }))

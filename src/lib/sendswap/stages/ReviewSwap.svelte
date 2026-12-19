@@ -765,6 +765,14 @@
 		txState.to?.network.value === Network.btcMainnet.value &&
 			txState.to?.coin.value === Coin.btc.value
 	);
+	/**
+	 * A plain BTC withdrawal with "Deduct fee from amount" off: the contract
+	 * charges the miner fee ON TOP (unmap without deduct_fee debits amount +
+	 * fee and sends `amount`), so the amount arrives whole and more leaves Magi.
+	 * Swap payouts to Bitcoin always deduct it (dex-router-v2 sets deduct_fee),
+	 * as does a withdrawal with the box on.
+	 */
+	const btcFeeOnTop = $derived(txState.kind === 'withdraw' && isToBtcMainnet && !txState.deductFee);
 	$effect(() => {
 		if (!isToBtcMainnet) {
 			btcFeeEstimate = null;
@@ -1080,13 +1088,19 @@
 		return `${formatter.format(n)} ${unit}`;
 	}
 	/** The large "From" line, capped the same way. */
-	const fromBig = $derived(
-		evmWithdrawText && !evmWithdraw?.deductFee
-			? evmWithdrawText.debit
-			: bigAmount(total.amount, fromCoin)
-	);
+	const fromBig = $derived.by(() => {
+		if (evmWithdrawText && !evmWithdraw?.deductFee) return evmWithdrawText.debit;
+		if (btcFeeOnTop && btcFeeEstimate) {
+			const sats = total.amount;
+			const low = bigAmount(sats + btcFeeEstimate.minSats);
+			const high = bigAmount(sats + btcFeeEstimate.maxSats);
+			return `~${low.slice(0, low.lastIndexOf(' '))} - ${high}`;
+		}
+		return bigAmount(total.amount, fromCoin);
+	});
 	const toBig = $derived.by<{ text: string; note: string | null } | null>(() => {
 		if (!txState.to) return null;
+		if (btcFeeOnTop) return { text: bigAmount(netToAmount), note: null };
 		if (btcFeeEstimate) {
 			const low = bigAmount(Math.max(0, netToAmount - btcFeeEstimate.maxSats));
 			const high = bigAmount(Math.max(0, netToAmount - btcFeeEstimate.minSats));
@@ -1198,9 +1212,16 @@
 </script>
 
 {#snippet fromValue()}
-	{evmWithdrawText && !evmWithdraw?.deductFee
-		? evmWithdrawText.debit
-		: prettyWithDisplayUnit(total)}
+	{#if evmWithdrawText && !evmWithdraw?.deductFee}
+		{evmWithdrawText.debit}
+	{:else if btcFeeOnTop && btcFeeEstimate}
+		~{prettyRangeWithDisplayUnit(
+			new CoinAmount(total.amount + btcFeeEstimate.minSats, fromCoin, true),
+			new CoinAmount(total.amount + btcFeeEstimate.maxSats, fromCoin, true)
+		)}
+	{:else}
+		{prettyWithDisplayUnit(total)}
+	{/if}
 {/snippet}
 
 {#snippet feeValue(compact: boolean)}
@@ -1277,7 +1298,9 @@
 {/snippet}
 
 {#snippet toValue()}
-	{#if btcFeeEstimate}
+	{#if btcFeeOnTop}
+		{prettyWithDisplayUnit(new CoinAmount(netToAmount, toCoin, true))}
+	{:else if btcFeeEstimate}
 		~{prettyRangeWithDisplayUnit(
 			new CoinAmount(Math.max(0, netToAmount - btcFeeEstimate.maxSats), toCoin, true),
 			new CoinAmount(Math.max(0, netToAmount - btcFeeEstimate.minSats), toCoin, true)

@@ -93,3 +93,107 @@ describe('unstakeBlockedReason', () => {
 		expect(unstakeBlockedReason(witness({ enabled: null }), elapsed)).toMatch(/still enabled/i);
 	});
 });
+
+describe('fetchWitnessState: the node errors for an account that never announced', () => {
+	const ok = (data: unknown) => ({ ok: true, json: async () => ({ data }) });
+	const internal = () => ({
+		ok: true,
+		json: async () => ({ data: { getWitness: null }, errors: [{ message: 'internal error' }] })
+	});
+	type Answer = ReturnType<typeof ok> | ReturnType<typeof internal> | Error;
+	/** fetch that answers by query name; getWitness answers are consumed in order. */
+	function stubNode(
+		getWitness: Answer[],
+		witnessNodes: Answer,
+		head: Answer = ok({ localNodeInfo: { last_processed_block: 112_664_279 } })
+	) {
+		const calls: string[] = [];
+		vi.stubGlobal('fetch', async (_u: string, init: { body: string }) => {
+			const q = JSON.parse(init.body).query as string;
+			const name = /query (\w+)/.exec(q)?.[1] ?? '';
+			calls.push(name);
+			const a =
+				name === 'WitnessState'
+					? getWitness.shift()!
+					: name === 'RecentWitnesses'
+						? witnessNodes
+						: head;
+			if (a instanceof Error) throw a;
+			return a;
+		});
+		return calls;
+	}
+	const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => {});
+
+	it('reads as not registered when getWitness errors twice and the account is not among recent witnesses', async () => {
+		const err = quiet();
+		const { fetchWitnessState } = await import('./witnessState');
+		const calls = stubNode(
+			[internal(), internal()],
+			ok({ witnessNodes: [{ account: 'okinoko' }] })
+		);
+		expect(await fetchWitnessState('lordbutterfly')).toEqual({
+			account: 'lordbutterfly',
+			enabled: null,
+			height: null,
+			registered: false
+		});
+		expect(calls).toEqual(['WitnessState', 'NodeHeadHeight', 'RecentWitnesses', 'WitnessState']);
+		err.mockRestore();
+	});
+
+	it('a real witness reads normally, with no fallback queries', async () => {
+		const { fetchWitnessState } = await import('./witnessState');
+		const calls = stubNode(
+			[ok({ getWitness: { account: 'tibfox', enabled: true, height: 94_701_326 } })],
+			ok({ witnessNodes: [] })
+		);
+		expect(await fetchWitnessState('tibfox')).toMatchObject({
+			registered: true,
+			enabled: true,
+			height: 94_701_326
+		});
+		expect(calls).toEqual(['WitnessState']);
+	});
+
+	it('stays a failed read (null) when the account IS among recent witnesses', async () => {
+		const err = quiet();
+		const { fetchWitnessState } = await import('./witnessState');
+		stubNode([internal(), internal()], ok({ witnessNodes: [{ account: 'lordbutterfly' }] }));
+		expect(await fetchWitnessState('lordbutterfly')).toBeNull();
+		err.mockRestore();
+	});
+
+	it('stays a failed read (null) when witnessNodes fails too', async () => {
+		const err = quiet();
+		const { fetchWitnessState } = await import('./witnessState');
+		stubNode([internal(), internal()], internal());
+		expect(await fetchWitnessState('lordbutterfly')).toBeNull();
+		err.mockRestore();
+	});
+
+	it('stays a failed read (null) when the head height cannot be read', async () => {
+		const err = quiet();
+		const { fetchWitnessState } = await import('./witnessState');
+		stubNode([internal(), internal()], ok({ witnessNodes: [] }), new Error('network'));
+		expect(await fetchWitnessState('lordbutterfly')).toBeNull();
+		err.mockRestore();
+	});
+
+	it('uses the second read when it succeeds (a one-off outage, not a missing record)', async () => {
+		const err = quiet();
+		const { fetchWitnessState } = await import('./witnessState');
+		stubNode(
+			[
+				internal(),
+				ok({ getWitness: { account: 'quietwitness', enabled: false, height: 90_000_000 } })
+			],
+			ok({ witnessNodes: [] })
+		);
+		expect(await fetchWitnessState('quietwitness')).toMatchObject({
+			registered: true,
+			enabled: false
+		});
+		err.mockRestore();
+	});
+});

@@ -11,7 +11,7 @@
 	import Clipboard from '$lib/zag/Clipboard.svelte';
 	import Amount from '../tds/Amount.svelte';
 	import Status from '../tds/Status.svelte';
-	import { CoinAmount, formatUsd } from '$lib/currency/CoinAmount';
+	import { CoinAmount, formatUsd, type UnkCoinAmount } from '$lib/currency/CoinAmount';
 	import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 	import ContractId from '../tds/ContractId.svelte';
 	import Party from '../tds/Party.svelte';
@@ -76,6 +76,25 @@
 	const swapPayload = $derived(classified.swapPayload);
 
 	const isSwap = $derived(swapPayload !== null);
+
+	/**
+	 * Protocol fee legs of a swap: ledger transfers to `pendulum:nodes`, summed
+	 * per asset (a two-hop swap pays in two). The same figure the deposit row
+	 * used to show for a swap paid from the Hive wallet, where the deposit and
+	 * the swap share one transaction; it belongs here, on the swap.
+	 */
+	const protocolFees: UnkCoinAmount[] = $derived.by(() => {
+		if (!isSwap) return [];
+		const sums: Record<string, number> = {};
+		for (const entry of tx.ledger ?? []) {
+			if (!entry || entry.to !== 'pendulum:nodes') continue;
+			const assetKey = String(entry.asset ?? '').split('_')[0];
+			sums[assetKey] = (sums[assetKey] ?? 0) + Number(entry.amount ?? 0);
+		}
+		return Object.entries(sums).map(
+			([assetKey, total]) => new CoinAmount(total, coinForAsset(assetKey), true)
+		);
+	});
 
 	// An EVM bridge `map`: the deposit's amount lives in the proven L1
 	// transaction, not in the payload, so this row's numbers come from the
@@ -414,6 +433,20 @@
 				{/if}
 			</span>
 		</div>
+		{#if protocolFees.length > 0}
+			<div class="fees section">
+				<h3>Fees</h3>
+				<div class="fee-rows">
+					{#each protocolFees as fee, i (i)}
+						<div class="fee-row">
+							<span class="fee-row-label">Protocol fee</span>
+							<span>{fee.toPrettyString()}</span>
+						</div>
+					{/each}
+					<p class="fee-note">LP fee is included in the exchange rate.</p>
+				</div>
+			</div>
+		{/if}
 		<div class="tx-id section">
 			<h3>Transaction Id</h3>
 			<Clipboard value={tx.id} label="" disabled={tx.isPending && tx.id == 'UNK'} />
@@ -430,6 +463,27 @@
 {/snippet}
 
 <style>
+	.fee-rows {
+		display: flex;
+		flex-direction: column;
+		gap: 0.3rem;
+		padding-top: 0.25rem;
+	}
+	.fee-row {
+		display: flex;
+		justify-content: space-between;
+		gap: 1rem;
+		font-size: var(--text-sm);
+	}
+	.fee-row-label {
+		color: var(--dash-text-secondary);
+	}
+	.fee-note {
+		margin: 0.15rem 0 0;
+		font-size: var(--text-sm);
+		color: var(--dash-text-muted);
+		font-style: italic;
+	}
 	tr:hover,
 	tr {
 		cursor: pointer;

@@ -47,12 +47,17 @@
 </script>
 
 {#snippet depositRowContent()}
-	<span><h2>Deposit</h2></span>
+	<span><h2>{event.swapRouted ? 'Swap from Bitcoin' : 'Deposit'}</h2></span>
 	<div class="sections">
 		<div class="amount section">
 			{satsToBtc(Number(event.amount))} BTC
 			<span class="approx-usd"> Approx. {formatUsd(inUsd)} </span>
 		</div>
+		{#if event.swapRouted}
+			<div class="section">
+				This BTC was swapped as it arrived, so it did not stay on your Magi balance as BTC.
+			</div>
+		{/if}
 		<StatusView
 			anchor_ts={anchorTs}
 			from={event.sender}
@@ -85,7 +90,7 @@
 				<a href={getVscExplorerTxUrl(event.indexer_tx_hash)} target="_blank" rel="noreferrer">
 					VSC Block Explorer<ExternalLink />
 				</a>
-				</div>
+			</div>
 		</div>
 	</div>
 {/snippet}
@@ -101,8 +106,13 @@
 	<Party account={event.sender} />
 	<Party account={event.recipient} />
 	<Status status="CONFIRMED" />
-	<Amount amount={displayAmount} direction="incoming" />
-	<Type direction="incoming" t="deposit" />
+	{#if event.swapRouted}
+		<Amount amount={displayAmount} direction="swap" />
+		<Type direction="swap" t="swap" />
+	{:else}
+		<Amount amount={displayAmount} direction="incoming" />
+		<Type direction="incoming" t="deposit" />
+	{/if}
 </tr>
 
 <style>

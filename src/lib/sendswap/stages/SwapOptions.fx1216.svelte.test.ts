@@ -461,14 +461,15 @@ describe('FX-5: a custom token can be paid to someone else', () => {
 			expect(t).not.toBeNull();
 			return t;
 		})) as HTMLTextAreaElement;
-		// Nothing is prefilled off Hive mainnet: a Hive name is not a receiver
-		// a Magi-only payout should arrive at by default (owner 19.12).
-		await waitFor(() => expect(box.value).toBe(''));
+		// Magi takes a Hive username as a recipient, so the login's own name is
+		// there as it is on Hive mainnet (owner 19.12).
+		await waitFor(() => expect(box.value).toBe('alice'));
+		await waitFor(() => expect(st.toUsername).toBe('alice'));
 		// One chain, so the header says it in words rather than offering a switch.
 		expect(chainSwitch(1)).toEqual([]);
 		expect(buyChain()).toBe('on Magi');
 		expect(box.disabled).toBe(false);
-		expect(st.toUsername).toBe('');
+		// Only the field decides who is paid: one edit redirects it.
 		await fireEvent.input(box, { target: { value: 'bob' } });
 		await waitFor(() => expect(st.toUsername).toBe('bob'));
 	});
@@ -900,7 +901,29 @@ describe('the simple card has an address field', () => {
 		expect(body()).not.toMatch(/\(you\)/);
 	});
 
-	it('the name is only for Hive mainnet: a Bitcoin payout is not sent to a Hive name', async () => {
+	it('the name stays when the payout is switched over to Magi (owner 19.12)', async () => {
+		const { st } = mount(
+			{ coin: Coin.hive, network: Network.hiveMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet },
+			'10'
+		);
+		const box = (await screen.findByRole('textbox', {
+			name: 'Recipient address'
+		})) as HTMLTextAreaElement;
+		await waitFor(() => expect(box.value).toBe('alice'));
+		await ensureAdvanced();
+		await fireEvent.click(screen.getByRole('button', { name: 'Buy on Magi' }));
+		await waitFor(() => expect(st.to?.network.value).toBe(Network.magi.value));
+		await new Promise((r) => setTimeout(r, 300));
+		expect(box.value).toBe('alice');
+		expect(st.toUsername).toBe('alice');
+		// And back again.
+		await fireEvent.click(screen.getByRole('button', { name: 'Buy on Hive' }));
+		await waitFor(() => expect(st.to?.network.value).toBe(Network.hiveMainnet.value));
+		expect(box.value).toBe('alice');
+	});
+
+	it('a Bitcoin payout is not sent to a Hive name: the name goes', async () => {
 		const { st } = mount(
 			{ coin: Coin.hive, network: Network.hiveMainnet },
 			{ coin: Coin.hbd, network: Network.hiveMainnet },

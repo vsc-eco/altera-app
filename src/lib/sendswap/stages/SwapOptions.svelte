@@ -830,25 +830,32 @@
 	);
 
 	/**
-	 * A Hive login's own account name, put into the recipient field when the
-	 * payout settles on Hive mainnet (owner 19.12) — HIVE and HBD alike, since
-	 * both settle on that one chain. It is the overwhelmingly common case, a
-	 * Hive user swapping to themselves on Hive, and the field is the last thing
-	 * between them and Review.
+	 * The chains a Hive account name can actually be paid on: Hive mainnet, and
+	 * Magi, where the router takes a Hive username as a recipient
+	 * (`magiRecipient`). Not Bitcoin or Ethereum, where it is not an address at
+	 * all.
+	 */
+	const hiveNamePayableOn = [Network.hiveMainnet.value, Network.magi.value];
+
+	/**
+	 * A Hive login's own account name, put into the recipient field whenever the
+	 * payout settles somewhere that name can be paid (owner 19.12). HIVE and HBD
+	 * alike, since both settle on the one Hive chain; and it stays put when the
+	 * Buy half is switched over to Magi (owner 19.12, second pass), rather than
+	 * emptying the field under the user mid-swap.
 	 *
 	 * This narrows the 17.12 rule rather than dropping it: nothing is filled in
-	 * for a login that is NOT a Hive account, nor for any chain but Hive
-	 * mainnet, where that name is not a recipient at all. The name is still
-	 * just a value, which Review shows and the user can clear or replace.
+	 * for a login that is NOT a Hive account, nor on a chain where the name is
+	 * not a recipient. The name is still just a value, which Review shows and
+	 * the user can clear or replace.
 	 *
 	 * `prefilledDest` is what WE last wrote, so a typed recipient is never
-	 * overwritten by a later chain switch, and leaving Hive mainnet takes the
-	 * name away again instead of paying a Hive name out on Bitcoin.
+	 * overwritten by a later chain switch, and settling on Bitcoin or Ethereum
+	 * takes the name away again instead of paying a Hive name out there.
 	 */
 	let prefilledDest = $state('');
 	$effect(() => {
-		const want =
-			hiveSelfName && destNetwork.value === Network.hiveMainnet.value ? hiveSelfName : '';
+		const want = hiveSelfName && hiveNamePayableOn.includes(destNetwork.value) ? hiveSelfName : '';
 		untrack(() => {
 			// Anything the user typed stays, including a cleared field they are
 			// about to type into: only our own value is replaced.

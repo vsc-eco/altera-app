@@ -27,8 +27,8 @@ importers:
   .:
     dependencies:
       '@aioha/aioha':
-        specifier: ^1.8.2
-        version: 1.8.2(webextension-polyfill@0.10.0)
+        specifier: ^1.8.5
+        version: 1.8.5(webextension-polyfill@0.10.0)
       '@aninest/extensions':
         specifier: ^2.1.3
         version: 2.1.3(aninest@5.0.4)
@@ -79,10 +79,10 @@ importers:
         version: 0.0.7(bufferutil@4.1.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.25.76)
       '@vsc.eco/market-widget':
         specifier: https://market-sdk.okinoko.io/pkg/v/market-widget-0.0.3-local.22dc8b8b18.tgz
-        version: https://market-sdk.okinoko.io/pkg/v/market-widget-0.0.3-local.22dc8b8b18.tgz(@aioha/aioha@1.8.2(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        version: https://market-sdk.okinoko.io/pkg/v/market-widget-0.0.3-local.22dc8b8b18.tgz(@aioha/aioha@1.8.5(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@vsc.eco/token-widget':
         specifier: https://token-sdk.okinoko.io/pkg/v/token-widget-0.0.3-local.a1493b391f.tgz
-        version: https://token-sdk.okinoko.io/pkg/v/token-widget-0.0.3-local.a1493b391f.tgz(@aioha/aioha@1.8.2(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        version: https://token-sdk.okinoko.io/pkg/v/token-widget-0.0.3-local.a1493b391f.tgz(@aioha/aioha@1.8.5(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wagmi/core':
         specifier: ^3.3.1
         version: 3.3.1(@tanstack/query-core@5.85.5)(@types/react@18.3.28)(ox@0.14.15(typescript@5.9.3)(zod@3.25.76))(react@18.3.1)(typescript@5.9.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.45.1(bufferutil@4.1.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.25.76))
@@ -230,7 +230,7 @@ importers:
         version: 6.9.1
       '@testing-library/svelte':
         specifier: ^5.3.1
-        version: 5.3.1(svelte@5.57.0(@typescript-eslint/types@8.54.0))(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3))(vitest@4.1.11(@edge-runtime/vm@3.2.0)(@types/node@24.10.9)(jsdom@27.4.0(@noble/hashes@1.8.0)(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3)))
+        version: 5.3.1(svelte@5.57.0(@typescript-eslint/types@8.54.0))(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3))(vitest@4.1.11(@edge-runtime/vm@3.2.0)(@types/node@24.10.9)(jsdom@27.4.0(@noble/hashes@2.5.1)(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3)))
       '@types/d3-array':
         specifier: ^3.2.2
         version: 3.2.2
@@ -269,7 +269,7 @@ importers:
         version: 16.5.0
       jsdom:
         specifier: ^27.4.0
-        version: 27.4.0(@noble/hashes@1.8.0)(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+        version: 27.4.0(@noble/hashes@2.5.1)(bufferutil@4.1.0)(utf-8-validate@5.0.10)
       prettier:
         specifier: ^3.8.1
         version: 3.8.1
@@ -302,7 +302,7 @@ importers:
         version: 1.17.9(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3))
       vitest:
         specifier: ^4.1.11
-        version: 4.1.11(@edge-runtime/vm@3.2.0)(@types/node@24.10.9)(jsdom@27.4.0(@noble/hashes@1.8.0)(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3))
+        version: 4.1.11(@edge-runtime/vm@3.2.0)(@types/node@24.10.9)(jsdom@27.4.0(@noble/hashes@2.5.1)(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3))
 
 packages:
 
@@ -318,11 +318,11 @@ packages:
   '@adraffy/ens-normalize@1.11.1':
     resolution: {integrity: sha512-nhCBV3quEgesuf7c7KYfperqSS14T8bYuvJ8PcLJp6znkZpFc0AuW4qBtr8eKVyPPe/8RSr7sglCWPU5eaxwKQ==}
 
-  '@aioha/aioha@1.8.2':
-    resolution: {integrity: sha512-Q+WK7/u4oi7kMSrPLnJ6LMjTCVMv8dVAlB1/06s097mjPINmidBqDmLc5VgXnCfj/qQ0bWFE0eDOL3O7Vm7OCg==}
+  '@aioha/aioha@1.8.5':
+    resolution: {integrity: sha512-tYXItxEJkmH9PI/UeNYtJz/W2C5jmXzcWrPg6q/k6ibPMPJqXxiCl4OPEVZSvcDLf8Q4BHvQKEAMZlQ+xEQUyQ==}
 
-  '@aioha/ledger-app-hive@0.0.2':
-    resolution: {integrity: sha512-+ZUe9Iyv00WA5TDfi7TsCHKl5b22prR06JAG9u/9m9jePbGB83dtUMS65e/q3oXiMX78M4/YaDI8DYdIJmnk1A==}
+  '@aioha/ledger-app-hive@0.0.3':
+    resolution: {integrity: sha512-4OohtL0SCM8gDdYBOyEYEBSz1v0Ke3EKTBOKRDLmdJFN9X3bKohSlFIwGWjie7wIa4DVrmMaL5lIV1AvMQVYSA==}
     engines: {node: '>=18.0.0'}
 
   '@aioha/tx-digest@2.0.2':
@@ -979,30 +979,6 @@ packages:
     resolution: {integrity: sha512-8Om4jxF3XLTrpCkrZ8q6kHco4o6u/zKisA7XjLdiUDeSX7VSprlq6fnG2xayrbrc1He+pHQkgj2cHqqUvEHTGg==}
     engines: {node: ^16.14 || >=18}
 
-  '@ledgerhq/devices@8.13.0':
-    resolution: {integrity: sha512-hgGn1kpe/rT0EJ0Qs7rG+1TXA4g6HN2t3dB4DndRTqVqC9aSSbME+ajA0QWLZisxOD3zkwvO4Q0mJ2zARAKyag==}
-
-  '@ledgerhq/devices@8.4.7':
-    resolution: {integrity: sha512-CljHIaPmtv93H2If1Zs1xW0pgg+M37bAoJkm6+V6Yw5S0MgFWFpLnTTNgCvHXyD8pG0+uq8TuOXUiG1oAV5AyA==}
-
-  '@ledgerhq/errors@6.22.0':
-    resolution: {integrity: sha512-rXtpIOfHL62jWB7o77PNFD4EDYdcqyMeVgt7TZcmTkWT78cK+YYSUTMrNuGLhnZZZTMLWH023Wgt65OfKIdGBQ==}
-
-  '@ledgerhq/errors@6.32.0':
-    resolution: {integrity: sha512-BjjvhLM6UXYUbhllqAduo9PSneLt9FXZ3TBEUFQ3MMSZOCHt0gAgDySLwul99R8fdYWkXBza4DYQjUNckpN2lg==}
-
-  '@ledgerhq/hw-transport-webusb@6.33.0':
-    resolution: {integrity: sha512-/CSDMzBykihqumItyRxmrmqvBHIBRO9eQlHk2Xvrok6X09EF8ENglcITmEiyqvtDQEofD9A0+tdUhWgV9z82fg==}
-
-  '@ledgerhq/hw-transport@6.31.7':
-    resolution: {integrity: sha512-R+QMlqoLJDPeCiqwWv85PbZ3m0hel5PwQzWwSIbyEwialqjXnG7LFQgytkgXlgMcayT0chvvLeYjuY5ZfMPY7w==}
-
-  '@ledgerhq/hw-transport@6.34.1':
-    resolution: {integrity: sha512-Bg9Qk2vtm0m0cZn9prZV2Hbvh3b42KBh4uomO00derh+eiwsdg5AXBBptAJiREkew1RVtETRdWxrKchUJfeWvA==}
-
-  '@ledgerhq/logs@6.16.0':
-    resolution: {integrity: sha512-v/PLfb1dq1En35kkpbfRWp8jLYgbPUXxGhmd4pmvPSIe0nRGkNTomsZASmWQAv6pRonVGqHIBVlte7j1MBbOww==}
-
   '@leeoniya/ufuzzy@1.0.19':
     resolution: {integrity: sha512-0pikDeYt0IHEUPza5RTCDXc/17S1pTrYnReEMp8Aa6k1ovzw5QdZLwicW8TjljwEZRb6oYag0xmALohrcq/yOQ==}
 
@@ -1168,6 +1144,10 @@ packages:
   '@noble/hashes@1.8.0':
     resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
     engines: {node: ^14.21.3 || >=16}
+
+  '@noble/hashes@2.5.1':
+    resolution: {integrity: sha512-mhnBGOEFngMqupzVZ3fN0kiDrb5SMM9mXnG3FE4FlUSR+wRlaUr1P5GGvTc7aaiZfW5ZtDwPMILuy7IyNpIE4g==}
+    engines: {node: '>= 20.19.0'}
 
   '@noble/secp256k1@1.7.2':
     resolution: {integrity: sha512-/qzwYl5eFLH8OWIecQWM31qld2g1NfjgylK+TNhqtaUKP37Nm+Y+z30Fjhw0Ct8p9yCQEm2N3W/AckdIb3SMcQ==}
@@ -2496,11 +2476,11 @@ packages:
         optional: true
 
   '@vsc.eco/token-core@https://token-sdk.okinoko.io/pkg/v/token-core-0.0.3-local.a1493b391f.tgz':
-    resolution: {integrity: sha512-jEGnEXQyACe3Rg1ll23wFmwNrWN4wY9KnwBoyXCjBBOqcGF9PYwcD1xWGurnSWOI+MoOptxItbDrbpx13ZFOvw==, tarball: https://token-sdk.okinoko.io/pkg/v/token-core-0.0.3-local.a1493b391f.tgz}
+    resolution: {tarball: https://token-sdk.okinoko.io/pkg/v/token-core-0.0.3-local.a1493b391f.tgz}
     version: 0.0.3-local.a1493b391f
 
   '@vsc.eco/token-sdk@https://token-sdk.okinoko.io/pkg/v/token-sdk-0.0.3-local.a1493b391f.tgz':
-    resolution: {integrity: sha512-LbWKrzfH1xCdrqUV8yI9Wlq5YmOraXreJNlqf0gvnM2NhOPTatlsj0UGgrSABREde3cx4NWIWQ2hzQV54oyv/w==, tarball: https://token-sdk.okinoko.io/pkg/v/token-sdk-0.0.3-local.a1493b391f.tgz}
+    resolution: {tarball: https://token-sdk.okinoko.io/pkg/v/token-sdk-0.0.3-local.a1493b391f.tgz}
     version: 0.0.3-local.a1493b391f
 
   '@vsc.eco/token-widget@https://token-sdk.okinoko.io/pkg/v/token-widget-0.0.3-local.a1493b391f.tgz':
@@ -4156,9 +4136,6 @@ packages:
   jose@6.1.3:
     resolution: {integrity: sha512-0TpaTfihd4QMNwrz/ob2Bp7X04yuxJkjRGi4aKmOqwhov54i6u79oCv7T+C7lo70MKH6BesI3vscD1yb/yzKXQ==}
 
-  js-md5@0.8.3:
-    resolution: {integrity: sha512-qR0HB5uP6wCuRMrWPTrkMaev7MJZwJuuw4fnwAzRgP4J4/F8RwtodOKpGp4XpqsLBFzzgqIO42efFAyz2Et6KQ==}
-
   js-sha3@0.8.0:
     resolution: {integrity: sha512-gF1cRrHhIzNfToc802P800N8PpXS+evLLXfsVpowqmAFR9uwbi89WvXg2QspOmXL8QL86J4T1EpFu+yUkwJY3Q==}
 
@@ -4905,9 +4882,6 @@ packages:
 
   rpc-websockets@9.3.3:
     resolution: {integrity: sha512-OkCsBBzrwxX4DoSv4Zlf9DgXKRB0MzVfCFg5MC+fNnf9ktr4SMWjsri0VNZQlDbCnGcImT6KNEv4ZoxktQhdpA==}
-
-  rxjs@7.8.2:
-    resolution: {integrity: sha512-dhKf903U/PQZY6boNNtAGdWbG85WAbjT/1xYoZIC7FAY0yWapOBQVsVrDl58W86//e1VpMNBtRV4MaXfdMySFA==}
 
   sade@1.8.1:
     resolution: {integrity: sha512-xal3CZX1Xlo/k4ApwCFrHVACi9fBqJ7V+mwhBsuf/1IOKbBy098Fex+Wa/5QMubw09pSZ/u8EY8PWgevJsXp1A==}
@@ -5929,28 +5903,23 @@ snapshots:
 
   '@adraffy/ens-normalize@1.11.1': {}
 
-  '@aioha/aioha@1.8.2(webextension-polyfill@0.10.0)':
+  '@aioha/aioha@1.8.5(webextension-polyfill@0.10.0)':
     dependencies:
-      '@aioha/ledger-app-hive': 0.0.2
+      '@aioha/ledger-app-hive': 0.0.3
       '@aioha/tx-digest': 2.0.2
       '@hiveio/dhive': 1.3.2
       '@hiveio/wax': 2.0.2
-      '@ledgerhq/hw-transport-webusb': 6.33.0
       '@metamask/providers': 22.1.1(webextension-polyfill@0.10.0)
-      js-md5: 0.8.3
+      '@noble/hashes': 2.5.1
     transitivePeerDependencies:
       - encoding
       - supports-color
       - webextension-polyfill
 
-  '@aioha/ledger-app-hive@0.0.2':
+  '@aioha/ledger-app-hive@0.0.3':
     dependencies:
-      '@ledgerhq/errors': 6.22.0
-      '@ledgerhq/hw-transport': 6.31.7
-      '@noble/hashes': 1.8.0
       bip32-path: 0.4.2
       bs58: 6.0.0
-      inherits: 2.0.4
       varint: 6.0.0
 
   '@aioha/tx-digest@2.0.2':
@@ -6561,9 +6530,9 @@ snapshots:
     dependencies:
       '@exodus/bitcoin-wallet-standard-core': 0.0.0
 
-  '@exodus/bytes@1.10.0(@noble/hashes@1.8.0)':
+  '@exodus/bytes@1.10.0(@noble/hashes@2.5.1)':
     optionalDependencies:
-      '@noble/hashes': 1.8.0
+      '@noble/hashes': 2.5.1
 
   '@fastify/busboy@3.2.0': {}
 
@@ -6802,47 +6771,6 @@ snapshots:
   '@kitql/helpers@0.8.13':
     dependencies:
       esm-env: 1.2.2
-
-  '@ledgerhq/devices@8.13.0':
-    dependencies:
-      '@ledgerhq/errors': 6.32.0
-      '@ledgerhq/logs': 6.16.0
-      rxjs: 7.8.2
-      semver: 7.7.3
-
-  '@ledgerhq/devices@8.4.7':
-    dependencies:
-      '@ledgerhq/errors': 6.22.0
-      '@ledgerhq/logs': 6.16.0
-      rxjs: 7.8.2
-      semver: 7.7.4
-
-  '@ledgerhq/errors@6.22.0': {}
-
-  '@ledgerhq/errors@6.32.0': {}
-
-  '@ledgerhq/hw-transport-webusb@6.33.0':
-    dependencies:
-      '@ledgerhq/devices': 8.13.0
-      '@ledgerhq/errors': 6.32.0
-      '@ledgerhq/hw-transport': 6.34.1
-      '@ledgerhq/logs': 6.16.0
-
-  '@ledgerhq/hw-transport@6.31.7':
-    dependencies:
-      '@ledgerhq/devices': 8.4.7
-      '@ledgerhq/errors': 6.22.0
-      '@ledgerhq/logs': 6.16.0
-      events: 3.3.0
-
-  '@ledgerhq/hw-transport@6.34.1':
-    dependencies:
-      '@ledgerhq/devices': 8.13.0
-      '@ledgerhq/errors': 6.32.0
-      '@ledgerhq/logs': 6.16.0
-      events: 3.3.0
-
-  '@ledgerhq/logs@6.16.0': {}
 
   '@leeoniya/ufuzzy@1.0.19': {}
 
@@ -7120,6 +7048,8 @@ snapshots:
     optional: true
 
   '@noble/hashes@1.8.0': {}
+
+  '@noble/hashes@2.5.1': {}
 
   '@noble/secp256k1@1.7.2': {}
 
@@ -8822,14 +8752,14 @@ snapshots:
     dependencies:
       svelte: 5.57.0(@typescript-eslint/types@8.54.0)
 
-  '@testing-library/svelte@5.3.1(svelte@5.57.0(@typescript-eslint/types@8.54.0))(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3))(vitest@4.1.11(@edge-runtime/vm@3.2.0)(@types/node@24.10.9)(jsdom@27.4.0(@noble/hashes@1.8.0)(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3)))':
+  '@testing-library/svelte@5.3.1(svelte@5.57.0(@typescript-eslint/types@8.54.0))(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3))(vitest@4.1.11(@edge-runtime/vm@3.2.0)(@types/node@24.10.9)(jsdom@27.4.0(@noble/hashes@2.5.1)(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3)))':
     dependencies:
       '@testing-library/dom': 10.4.1
       '@testing-library/svelte-core': 1.0.0(svelte@5.57.0(@typescript-eslint/types@8.54.0))
       svelte: 5.57.0(@typescript-eslint/types@8.54.0)
     optionalDependencies:
       vite: 6.4.1(@types/node@24.10.9)(sass@1.97.3)
-      vitest: 4.1.11(@edge-runtime/vm@3.2.0)(@types/node@24.10.9)(jsdom@27.4.0(@noble/hashes@1.8.0)(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3))
+      vitest: 4.1.11(@edge-runtime/vm@3.2.0)(@types/node@24.10.9)(jsdom@27.4.0(@noble/hashes@2.5.1)(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3))
 
   '@tsconfig/node10@1.0.12':
     optional: true
@@ -9122,7 +9052,7 @@ snapshots:
     dependencies:
       '@vsc.eco/market-core': https://market-sdk.okinoko.io/pkg/v/market-core-0.0.2-local.22dc8b8b18.tgz
 
-  '@vsc.eco/market-widget@https://market-sdk.okinoko.io/pkg/v/market-widget-0.0.3-local.22dc8b8b18.tgz(@aioha/aioha@1.8.2(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@vsc.eco/market-widget@https://market-sdk.okinoko.io/pkg/v/market-widget-0.0.3-local.22dc8b8b18.tgz(@aioha/aioha@1.8.5(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@r2wc/react-to-web-component': 2.1.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@vsc.eco/market-core': https://market-sdk.okinoko.io/pkg/v/market-core-0.0.2-local.22dc8b8b18.tgz
@@ -9132,7 +9062,7 @@ snapshots:
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
     optionalDependencies:
-      '@aioha/aioha': 1.8.2(webextension-polyfill@0.10.0)
+      '@aioha/aioha': 1.8.5(webextension-polyfill@0.10.0)
 
   '@vsc.eco/token-core@https://token-sdk.okinoko.io/pkg/v/token-core-0.0.3-local.a1493b391f.tgz': {}
 
@@ -9140,7 +9070,7 @@ snapshots:
     dependencies:
       '@vsc.eco/token-core': https://token-sdk.okinoko.io/pkg/v/token-core-0.0.3-local.a1493b391f.tgz
 
-  '@vsc.eco/token-widget@https://token-sdk.okinoko.io/pkg/v/token-widget-0.0.3-local.a1493b391f.tgz(@aioha/aioha@1.8.2(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@vsc.eco/token-widget@https://token-sdk.okinoko.io/pkg/v/token-widget-0.0.3-local.a1493b391f.tgz(@aioha/aioha@1.8.5(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@r2wc/react-to-web-component': 2.1.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@vsc.eco/token-core': https://token-sdk.okinoko.io/pkg/v/token-core-0.0.3-local.a1493b391f.tgz
@@ -9148,7 +9078,7 @@ snapshots:
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
     optionalDependencies:
-      '@aioha/aioha': 1.8.2(webextension-polyfill@0.10.0)
+      '@aioha/aioha': 1.8.5(webextension-polyfill@0.10.0)
 
   '@wagmi/connectors@7.1.5(641f53c9f5e02f31ad3ffe87fa054181)':
     dependencies:
@@ -11210,9 +11140,9 @@ snapshots:
       vite: 6.4.1(@types/node@24.10.9)(sass@1.97.3)
       vite-plugin-watch-and-run: 1.7.5
 
-  html-encoding-sniffer@6.0.0(@noble/hashes@1.8.0):
+  html-encoding-sniffer@6.0.0(@noble/hashes@2.5.1):
     dependencies:
-      '@exodus/bytes': 1.10.0(@noble/hashes@1.8.0)
+      '@exodus/bytes': 1.10.0(@noble/hashes@2.5.1)
     transitivePeerDependencies:
       - '@noble/hashes'
 
@@ -11388,8 +11318,6 @@ snapshots:
 
   jose@6.1.3: {}
 
-  js-md5@0.8.3: {}
-
   js-sha3@0.8.0: {}
 
   js-tokens@4.0.0: {}
@@ -11402,15 +11330,15 @@ snapshots:
 
   jsbi@4.3.2: {}
 
-  jsdom@27.4.0(@noble/hashes@1.8.0)(bufferutil@4.1.0)(utf-8-validate@5.0.10):
+  jsdom@27.4.0(@noble/hashes@2.5.1)(bufferutil@4.1.0)(utf-8-validate@5.0.10):
     dependencies:
       '@acemir/cssom': 0.9.31
       '@asamuzakjp/dom-selector': 6.7.6
-      '@exodus/bytes': 1.10.0(@noble/hashes@1.8.0)
+      '@exodus/bytes': 1.10.0(@noble/hashes@2.5.1)
       cssstyle: 5.3.7
       data-urls: 6.0.1
       decimal.js: 10.6.0
-      html-encoding-sniffer: 6.0.0(@noble/hashes@1.8.0)
+      html-encoding-sniffer: 6.0.0(@noble/hashes@2.5.1)
       http-proxy-agent: 7.0.2
       https-proxy-agent: 7.0.6
       is-potential-custom-element-name: 1.0.1
@@ -12254,10 +12182,6 @@ snapshots:
       bufferutil: 4.1.0
       utf-8-validate: 5.0.10
 
-  rxjs@7.8.2:
-    dependencies:
-      tslib: 2.8.1
-
   sade@1.8.1:
     dependencies:
       mri: 1.2.0
@@ -12895,7 +12819,7 @@ snapshots:
     optionalDependencies:
       vite: 6.4.1(@types/node@24.10.9)(sass@1.97.3)
 
-  vitest@4.1.11(@edge-runtime/vm@3.2.0)(@types/node@24.10.9)(jsdom@27.4.0(@noble/hashes@1.8.0)(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3)):
+  vitest@4.1.11(@edge-runtime/vm@3.2.0)(@types/node@24.10.9)(jsdom@27.4.0(@noble/hashes@2.5.1)(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3)):
     dependencies:
       '@vitest/expect': 4.1.11
       '@vitest/mocker': 4.1.11(vite@6.4.1(@types/node@24.10.9)(sass@1.97.3))
@@ -12920,7 +12844,7 @@ snapshots:
     optionalDependencies:
       '@edge-runtime/vm': 3.2.0
       '@types/node': 24.10.9
-      jsdom: 27.4.0(@noble/hashes@1.8.0)(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+      jsdom: 27.4.0(@noble/hashes@2.5.1)(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     transitivePeerDependencies:
       - msw
 

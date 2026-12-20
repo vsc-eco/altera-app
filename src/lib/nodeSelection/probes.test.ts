@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { probeIndexer, probeVscApi, probeHiveRpc } from './probes';
+import { probeIndexer, probeVscApi, probeHiveRpc, pickBest } from './probes';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -92,10 +92,17 @@ describe('probeVscApi', () => {
 	// Demote, never disqualify: if nothing can serve state we still have to
 	// hand back a node, and the freshest/fastest one is the best guess left.
 	it('still picks a node when none of them can serve state', async () => {
-		mockFetch((_url, init) =>
-			String(init?.body ?? '').includes('getStateByKeys')
-				? new Error('down')
-				: { data: { localNodeInfo: { last_processed_block: 500 } } }
+		// Both nodes are equally current and neither can serve state, so the
+		// pick falls through to latency. Give `a` the round trip to win on, or
+		// the assertion rides on which of two sub-millisecond probes happens to
+		// cross a `Date.now()` boundary first — a coin flip on a loaded runner.
+		// That ties keep list order is pinned on `pickBest` directly below.
+		mockFetchWithLatency(
+			(_url, init) =>
+				String(init?.body ?? '').includes('getStateByKeys')
+					? new Error('down')
+					: { data: { localNodeInfo: { last_processed_block: 500 } } },
+			(url) => (url.startsWith('https://a') ? 5 : 60)
 		);
 		const pick = await probeVscApi(['https://a.example', 'https://b.example'], ROUTER);
 		expect(pick).toBe('https://a.example');
@@ -130,6 +137,27 @@ describe('probeVscApi', () => {
 		await probeVscApi(['https://a.example'], undefined);
 		expect(seen).toHaveLength(1);
 		expect(seen[0]).not.toContain('getStateByKeys');
+	});
+});
+
+// Ties are decided with a strict `<`, so the first node in the list keeps the
+// pick. Asserted on `pickBest` with hand-built measurements: through a probe
+// this property is only reachable by two real round trips landing in the same
+// millisecond, which is not a thing a test can ask for.
+describe('pickBest tie-breaking', () => {
+	const measured = (url: string, latencyMs: number, healthy?: boolean) =>
+		({ status: 'fulfilled', value: { url, freshness: 500, latencyMs, healthy } }) as const;
+
+	it('keeps list order when latency ties', () => {
+		const nodes = ['https://a.example', 'https://b.example'];
+		const pick = pickBest(nodes, [measured(nodes[0], 7), measured(nodes[1], 7)], 20);
+		expect(pick).toBe('https://a.example');
+	});
+
+	it('keeps list order when every node is equally unhealthy', () => {
+		const nodes = ['https://a.example', 'https://b.example'];
+		const pick = pickBest(nodes, [measured(nodes[0], 7, false), measured(nodes[1], 7, false)], 20);
+		expect(pick).toBe('https://a.example');
 	});
 });
 

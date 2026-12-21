@@ -11,27 +11,37 @@
 	import Clipboard from '$lib/zag/Clipboard.svelte';
 	import Amount from '../tds/Amount.svelte';
 	import Status from '../tds/Status.svelte';
-	import { CoinAmount, formatUsd } from '$lib/currency/CoinAmount';
+	import { CoinAmount, formatUsd, type UnkCoinAmount } from '$lib/currency/CoinAmount';
 	import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 	import ContractId from '../tds/ContractId.svelte';
+	import Party from '../tds/Party.svelte';
 	import PopupTitleRow from './PopupTitleRow.svelte';
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
 	import { hasuraQuery } from '$lib/indexer/query';
-	import { getVscExplorerTxUrl } from '$lib/constants';
+	import { getVscExplorerTxUrl, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants';
 	import {
 		classifyContractOp,
 		isAwaitingSettledAmount,
-		swapEventHashCandidates
+		swapEventHashCandidates,
+		isBridgeMapOp,
+		bridgeCreditFor
 	} from './swapDisplay';
 	import { loadSwapRefund, type SwapRefund } from './failureReason';
-	import { coinForAsset, isNativeAssetName, loadCustomTokenCoins } from '$lib/tokens/assetCoin.svelte';
+	import {
+		coinForAsset,
+		isNativeAssetName,
+		loadCustomTokenCoins
+	} from '$lib/tokens/assetCoin.svelte';
 
 	type Props = {
 		tx: TransactionInter;
 		op: TransactionOpType;
+		/** The account whose list this row is in. A bridge `map` is signed by the
+		 *  bridge operator, so the credited account cannot be read off the tx. */
+		viewDid?: string;
 		onRowClick: (op: [string, number], content: () => ReturnType<Snippet>) => void;
 	};
-	let { tx, op, onRowClick }: Props = $props();
+	let { tx, op, viewDid = undefined, onRowClick }: Props = $props();
 
 	function handleTrigger() {
 		onRowClick([tx.id, op.index], contractRowContent);
@@ -67,6 +77,33 @@
 
 	const isSwap = $derived(swapPayload !== null);
 
+	/**
+	 * Protocol fee legs of a swap: ledger transfers to `pendulum:nodes`, summed
+	 * per asset (a two-hop swap pays in two). The same figure the deposit row
+	 * used to show for a swap paid from the Hive wallet, where the deposit and
+	 * the swap share one transaction; it belongs here, on the swap.
+	 */
+	const protocolFees: UnkCoinAmount[] = $derived.by(() => {
+		if (!isSwap) return [];
+		const sums: Record<string, number> = {};
+		for (const entry of tx.ledger ?? []) {
+			if (!entry || entry.to !== 'pendulum:nodes') continue;
+			const assetKey = String(entry.asset ?? '').split('_')[0];
+			sums[assetKey] = (sums[assetKey] ?? 0) + Number(entry.amount ?? 0);
+		}
+		return Object.entries(sums).map(
+			([assetKey, total]) => new CoinAmount(total, coinForAsset(assetKey), true)
+		);
+	});
+
+	// An EVM bridge `map`: the deposit's amount lives in the proven L1
+	// transaction, not in the payload, so this row's numbers come from the
+	// settled swap event (both sides) or from the ledger credit (one side).
+	const isBridgeMap = $derived(
+		isBridgeMapOp(op.data.action, op.data.contract_id, EVM_BRIDGE_CONTRACT_ID)
+	);
+	const bridgeCredit = $derived(isBridgeMap ? bridgeCreditFor(tx.ledger, viewDid) : null);
+
 	// For confirmed new-router swaps the only trustworthy output is the settled
 	// `amount_out` from the indexer. The swap payload's `amount1` is just
 	// `min_amount_out` (the slippage floor) — showing it as the received amount
@@ -75,7 +112,12 @@
 	// confirmation, so we POLL a handful of times instead of giving up after one
 	// empty response, and we never display the floor in the meantime (see
 	// `awaitingSettledAmount` / the loading copy below).
-	let indexerAmountOut = $state.raw<{ amount_out: number; asset_out: string } | null>(null);
+	let indexerAmountOut = $state.raw<{
+		amount_out: number;
+		asset_out: string;
+		amount_in?: number;
+		asset_in?: string;
+	} | null>(null);
 	// Acts as the current-tx token: stale polls (component reused for a new tx)
 	// detect the change and bail without writing. A fresh mount (e.g. reopening
 	// the popup later) resets this and re-polls, so a transient indexer miss
@@ -83,7 +125,11 @@
 	let startedFetchTxId = '';
 	$effect(() => {
 		// A failed swap produces no settlement event — don't poll the indexer for it.
-		if (!isSwap || !swapPayload?.isNewRouter || tx.isPending || tx.status === 'FAILED') return;
+		// A bridge map polls the same table: when the deposit carried a swap
+		// instruction the router settled it inside this very transaction, so the
+		// event is keyed by this tx and carries BOTH sides of the trade.
+		if (!isSwap && !isBridgeMap) return;
+		if ((isSwap && !swapPayload?.isNewRouter) || tx.isPending || tx.status === 'FAILED') return;
 		const thisTxId = tx.id;
 		if (thisTxId === startedFetchTxId) return;
 		startedFetchTxId = thisTxId;
@@ -98,12 +144,19 @@
 				if (delay) await new Promise((r) => setTimeout(r, delay));
 				if (startedFetchTxId !== thisTxId) return; // superseded by a newer tx
 				const data = await hasuraQuery<{
-					dex_pool_swap_events: Array<{ amount_out: number; asset_out: string }>;
+					dex_pool_swap_events: Array<{
+						amount_out: number;
+						asset_out: string;
+						amount_in: number;
+						asset_in: string;
+					}>;
 				}>(
 					`query GetSwapActualOutput($hashes: [String!]!) {
 						dex_pool_swap_events(where: {indexer_tx_hash: {_in: $hashes}}, limit: 1) {
 							amount_out
 							asset_out
+							amount_in
+							asset_in
 						}
 					}`,
 					{ hashes: hashCandidates }
@@ -207,12 +260,29 @@
 	);
 
 	// ── Swap amounts ────────────────────────────────────────────────────────
-	const fromAmount = $derived(
-		isSwap && swapPayload
-			? new CoinAmount(swapPayload.amount0, coinFromAsset(swapPayload.asset0), true)
+	// A bridge map whose settled swap event is in: the event is the only place
+	// both sides exist, since the ETH paid in never touches the Magi ledger (it
+	// lives in the bridge contract's own balances) and the payload has no amount.
+	const bridgeSwap = $derived(
+		isBridgeMap && indexerAmountOut?.asset_in && indexerAmountOut.amount_in != null
+			? indexerAmountOut
 			: null
 	);
+
+	const fromAmount = $derived.by(() => {
+		if (bridgeSwap)
+			return new CoinAmount(bridgeSwap.amount_in!, coinFromAsset(bridgeSwap.asset_in!), true);
+		return isSwap && swapPayload
+			? new CoinAmount(swapPayload.amount0, coinFromAsset(swapPayload.asset0), true)
+			: null;
+	});
 	const amount = $derived.by(() => {
+		if (bridgeSwap)
+			return new CoinAmount(bridgeSwap.amount_out, coinFromAsset(bridgeSwap.asset_out), true);
+		// Plain deposit, or a swap whose event has not been indexed: show what
+		// the transaction actually credited this account.
+		if (bridgeCredit)
+			return new CoinAmount(bridgeCredit.amount, coinFromAsset(bridgeCredit.asset), true);
 		if (isSwap && swapPayload) {
 			if (indexerAmountOut && !tx.isPending) {
 				return new CoinAmount(
@@ -262,6 +332,8 @@
 
 	// ── Display type & direction ────────────────────────────────────────────
 	const displayType: string = $derived.by(() => {
+		if (bridgeSwap) return 'bridge swap';
+		if (isBridgeMap) return 'bridge deposit';
 		if (isSwap && refund) return 'swap refunded';
 		if (isSwap) return 'swap';
 		if (opKind === 'add-liquidity') return 'add liquidity';
@@ -270,12 +342,16 @@
 		return op.data.action ?? op.type ?? 'call';
 	});
 
-	const direction: 'swap' | 'add-liquidity' | 'remove-liquidity' | 'contract' = $derived.by(() => {
-		if (isSwap) return 'swap';
-		if (opKind === 'add-liquidity') return 'add-liquidity';
-		if (opKind === 'remove-liquidity') return 'remove-liquidity';
-		return 'contract';
-	});
+	const direction: 'swap' | 'add-liquidity' | 'remove-liquidity' | 'contract' | 'incoming' =
+		$derived.by(() => {
+			if (bridgeSwap) return 'swap';
+			// One side only: a credit, so show it green rather than as a "Limit:".
+			if (bridgeCredit) return 'incoming';
+			if (isSwap) return 'swap';
+			if (opKind === 'add-liquidity') return 'add-liquidity';
+			if (opKind === 'remove-liquidity') return 'remove-liquidity';
+			return 'contract';
+		});
 
 	const popupTitle = $derived(
 		displayType
@@ -292,6 +368,10 @@
 	class="clickable-row"
 >
 	<td class="date">{moment(getTimestamp(tx)).format('MMM DD')}</td>
+	<!-- A contract call is signed by one account and addressed to a contract:
+	     that is its From and its To. The signer is the transaction's first
+	     required auth, which is the caller the contract itself sees. -->
+	<Party account={tx.required_auths?.[0] ?? undefined} />
 	<ContractId address={op.data.contract_id ?? ''} />
 	<Status status={tx.status} {tx} opIndex={op.index} />
 	<Amount
@@ -318,7 +398,7 @@
 			{#if isSwap && fromAmount}
 				{fromAmount.toPrettyString()} →
 				{#if isFailedTx || refund}
-					<span class="none">—</span>
+					<span class="none">-</span>
 				{:else if awaitingSettledAmount}
 					<span class="settling"><WaveLoading size={28} /></span>
 				{:else}
@@ -338,9 +418,9 @@
 			{/if}
 			<span class="approx-usd">
 				{#if isFailedTx}
-					Failed — nothing was received.
+					Failed - nothing was received.
 				{:else if refund && refundedAmount}
-					Refunded — the swap could not run, so {refundedAmount.toPrettyString()} went back to
+					Refunded - the swap could not run, so {refundedAmount.toPrettyString()} went back to
 					{refund.to.replace(/^hive:/, '')} on Hive.
 				{:else if awaitingSettledAmount}
 					Waiting for the network to report the settled amount…
@@ -353,6 +433,20 @@
 				{/if}
 			</span>
 		</div>
+		{#if protocolFees.length > 0}
+			<div class="fees section">
+				<h3>Fees</h3>
+				<div class="fee-rows">
+					{#each protocolFees as fee, i (i)}
+						<div class="fee-row">
+							<span class="fee-row-label">Protocol fee</span>
+							<span>{fee.toPrettyString()}</span>
+						</div>
+					{/each}
+					<p class="fee-note">LP fee is included in the exchange rate.</p>
+				</div>
+			</div>
+		{/if}
 		<div class="tx-id section">
 			<h3>Transaction Id</h3>
 			<Clipboard value={tx.id} label="" disabled={tx.isPending && tx.id == 'UNK'} />
@@ -369,6 +463,27 @@
 {/snippet}
 
 <style>
+	.fee-rows {
+		display: flex;
+		flex-direction: column;
+		gap: 0.3rem;
+		padding-top: 0.25rem;
+	}
+	.fee-row {
+		display: flex;
+		justify-content: space-between;
+		gap: 1rem;
+		font-size: var(--text-sm);
+	}
+	.fee-row-label {
+		color: var(--dash-text-secondary);
+	}
+	.fee-note {
+		margin: 0.15rem 0 0;
+		font-size: var(--text-sm);
+		color: var(--dash-text-muted);
+		font-style: italic;
+	}
 	tr:hover,
 	tr {
 		cursor: pointer;

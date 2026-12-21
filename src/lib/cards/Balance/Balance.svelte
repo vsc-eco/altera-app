@@ -4,16 +4,20 @@
 	import { accountBalance } from '$lib/stores/currentBalance';
 	import { accountBalanceHistory } from '$lib/stores/balanceHistory';
 	import AccBalance from '$lib/AccBalance.svelte';
+	import AssetBalanceChart from './AssetBalanceChart.svelte';
 	import { Send } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import QuickSend from '$lib/sendswap/QuickSend.svelte';
 	import { getTxSessionId } from '$lib/sendswap/utils/sendUtils';
 	import {
 		fetchConnectedWalletBalances,
+		formatWalletAmount,
+		walletAssetName,
 		type WalletBalance
 	} from '$lib/cards/ConnectedWallet/connectedWalletBalances';
 	import { CoinAmount } from '$lib/currency/CoinAmount';
 	import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
+	import { dollarsAndCents } from '$lib/calc';
 
 	let auth = $derived(getAuth()());
 	let did = $derived(auth.value?.did);
@@ -29,7 +33,7 @@
 	let toggleQuickSend = $state<(open?: boolean) => void>(() => {});
 
 	// Magi vs. connected-wallet balances, toggled in-place (no extra card).
-	type BalTab = 'magi' | 'wallet';
+	type BalTab = 'magi' | 'wallet' | 'chart';
 	let activeTab = $state<BalTab>('magi');
 	let walletBalances = $state<WalletBalance[]>([]);
 	let walletTotalUsd = $state(0);
@@ -42,17 +46,12 @@
 	// The headline $ amount tracks the active tab: Magi total vs. connected-wallet
 	// total (falls back to the Magi figure while the wallet total is still loading).
 	let displayValue = $derived(activeTab === 'wallet' && !walletLoading ? walletTotalUsd : balance);
-	// Derive dollars and cents from the same rounded integer so a cents field
-	// that rounds up to 100 (e.g. balance = 999.999) correctly bumps the dollar
-	// digit instead of displaying "$999.100".
-	let totalCents = $derived(Math.round(displayValue * 100));
-	let dollars = $derived(Math.floor(totalCents / 100));
-	let cents = $derived(
-		new Intl.NumberFormat('en-US', {
-			minimumIntegerDigits: 2,
-			maximumFractionDigits: 0
-		}).format(totalCents % 100)
-	);
+	// `dollarsAndCents` rounds to cents FIRST and then splits, so a cents
+	// field that carries (balance = 999.999) bumps the dollar digit instead
+	// of printing "$999.100".
+	let split = $derived(dollarsAndCents(displayValue));
+	let dollars = $derived(split.dollars);
+	let cents = $derived(split.cents);
 
 	async function selectTab(tab: BalTab) {
 		activeTab = tab;
@@ -73,62 +72,42 @@
 		}
 	}
 
-	// Sum the wallet's balances in USD. HIVE/HBD/BTC price via CoinAmount; native
-	// ETH isn't a Coin, so it's priced separately via CoinGecko (as MarketPrices does).
+	// Sum the wallet's balances in USD, every asset through CoinAmount. ETH and
+	// USDC used to need a private CoinGecko call here because the v4v feed does
+	// not quote them; `$lib/currency/convert` now folds both into the rate table
+	// from one shared, cached helper, so the special case and its second copy of
+	// the ETH price are gone -- and USDC is priced at all, which it was not.
 	const coinForSymbol = (s: string) =>
-		s === 'HIVE' ? Coin.hive : s === 'HBD' ? Coin.hbd : s === 'BTC' ? Coin.btc : null;
-	async function fetchEthUsd(): Promise<number> {
-		try {
-			const r = await fetch(
-				'https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd'
-			);
-			const d = await r.json();
-			return d?.ethereum?.usd ?? 0;
-		} catch {
-			return 0;
-		}
-	}
+		s === 'HIVE'
+			? Coin.hive
+			: s === 'HBD'
+				? Coin.hbd
+				: s === 'BTC'
+					? Coin.btc
+					: s === 'ETH'
+						? Coin.eth
+						: s === 'USDC'
+							? Coin.usdc
+							: null;
 	async function sumWalletUsd(bals: WalletBalance[]): Promise<number> {
 		let total = 0;
-		let ethUsd: number | null = null;
 		for (const b of bals) {
 			const coin = coinForSymbol(b.symbol);
-			if (coin) {
-				try {
-					const usd = await new CoinAmount(b.amount, coin).convertTo(Coin.usd, Network.lightning);
-					total += usd.toNumber();
-				} catch {
-					// ignore a single failed conversion
-				}
-			} else if (b.symbol === 'ETH') {
-				if (ethUsd === null) ethUsd = await fetchEthUsd();
-				total += b.amount * ethUsd;
+			if (!coin) continue;
+			try {
+				const usd = await new CoinAmount(b.amount, coin).convertTo(Coin.usd, Network.lightning);
+				total += usd.toNumber();
+			} catch {
+				// ignore a single failed conversion
 			}
 		}
 		return total;
 	}
 
-	// Fixed decimals per asset so amounts line up (Hive/HBD 3dp, BTC 8dp, EVM 6dp).
-	const decimalsFor = (symbol: string) => (symbol === 'BTC' ? 8 : symbol === 'ETH' ? 6 : 3);
-	const fmtAmount = (n: number, symbol: string) =>
-		n.toLocaleString(undefined, {
-			minimumFractionDigits: decimalsFor(symbol),
-			maximumFractionDigits: decimalsFor(symbol)
-		});
-	// Match AccBalance's subtitle line under each coin name.
-	const subtitleFor = (symbol: string, sub?: string) => {
-		const base =
-			symbol === 'HIVE'
-				? 'Native Hive Token'
-				: symbol === 'HBD'
-					? 'Hive Backed Dollar'
-					: symbol === 'BTC'
-						? 'Bitcoin'
-						: symbol === 'ETH'
-							? 'Ethereum'
-							: symbol;
-		return sub ? `${base} · ${sub}` : base;
-	};
+	// Decimals-per-asset and the subtitle line moved to
+	// `connectedWalletBalances` when the portfolio page grew a card of its
+	// own: two screens rendering the same rows from two private copies is how
+	// they end up disagreeing.
 
 	function openDeposit() {
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- static route; resolve() not exported in this kit version
@@ -164,6 +143,17 @@
 			>
 				Wallet
 			</button>
+			<span class="bal-toggle-divider" aria-hidden="true"></span>
+			<button
+				type="button"
+				class="bal-toggle-item"
+				class:active={activeTab === 'chart'}
+				role="tab"
+				aria-selected={activeTab === 'chart'}
+				onclick={() => selectTab('chart')}
+			>
+				By asset
+			</button>
 		</div>
 
 		<div class="balance-row">
@@ -193,6 +183,8 @@
 				{#if did}
 					<AccBalance {did} />
 				{/if}
+			{:else if activeTab === 'chart'}
+				<AssetBalanceChart {did} />
 			{:else if walletLoading}
 				<p class="wallet-msg">Loading…</p>
 			{:else if walletError}
@@ -209,9 +201,11 @@
 							<div class="wrow-info">
 								<div class="wname-row">
 									<span class="wcoin-name">{b.symbol}</span>
-									<span class="wrow-amount">{fmtAmount(b.amount, b.symbol)} {b.symbol}</span>
+									<span class="wrow-amount"
+										>{formatWalletAmount(b.amount, b.symbol)} {b.symbol}</span
+									>
 								</div>
-								<span class="wcoin-sub">{subtitleFor(b.symbol, b.sub)}</span>
+								<span class="wcoin-sub">{walletAssetName(b.symbol, b.sub)}</span>
 							</div>
 						</div>
 					{/each}

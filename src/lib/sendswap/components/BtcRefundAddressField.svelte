@@ -43,7 +43,7 @@
 	{:else}
 		<p class="refund-hint">
 			A failed swap goes back to the address you send the BTC from. Add one here only as a backup,
-			for the case where that address cannot be proven — without it the BTC waits for a manual
+			for the case where that address cannot be proven - without it the BTC waits for a manual
 			refund instead.
 		</p>
 	{/if}
@@ -67,8 +67,8 @@
 	.refund-input-wrap {
 		display: flex;
 		align-items: center;
-		background: rgba(0, 0, 0, 0.25);
-		border: 1px solid rgba(255, 255, 255, 0.06);
+		background: var(--dash-swap-field-bg);
+		border: 1px solid var(--dash-card-border);
 		border-radius: 16px;
 		padding: 0.875rem 1rem;
 	}

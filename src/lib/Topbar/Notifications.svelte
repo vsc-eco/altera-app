@@ -216,7 +216,13 @@
 	 *  ledger effect for us, so nothing is shown for a pending or failed one. */
 	function amountLabel(ntf: TxNotification): string | undefined {
 		if (typeof ntf.amount !== 'number' || !ntf.asset) return undefined;
-		const pretty = new CoinAmount(ntf.amount, coinFromAsset(ntf.asset), true).toPrettyString();
+		// The sign comes from the direction alone: a debit's amount can already
+		// be negative, which printed "−-6.000 HBD" (FX-15).
+		const pretty = new CoinAmount(
+			Math.abs(ntf.amount),
+			coinFromAsset(ntf.asset),
+			true
+		).toPrettyString();
 		return `${'to' in ntf ? '−' : '+'}${pretty}`;
 	}
 
@@ -447,7 +453,7 @@
 			height: 1.35rem;
 			border-radius: 50%;
 			margin-top: 0.05rem;
-			background: rgba(255, 255, 255, 0.06);
+			background: var(--dash-chip-hover);
 			color: var(--dash-text-secondary);
 			&.kind-contract-update {
 				color: var(--dash-accent-purple);
@@ -542,7 +548,7 @@
 			background 0.12s,
 			color 0.12s;
 		&:hover:not(:disabled) {
-			background: rgba(255, 255, 255, 0.08);
+			background: var(--dash-chip-hover);
 			color: var(--dash-text-primary);
 		}
 		&:disabled {

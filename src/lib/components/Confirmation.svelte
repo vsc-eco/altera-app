@@ -92,7 +92,7 @@
 <style lang="scss">
 	hr {
 		width: 100%;
-		border-color: rgba(255, 255, 255, 0.06);
+		border-color: var(--dash-card-border);
 	}
 	.confirmation-wrapper {
 		display: flex;
@@ -127,8 +127,9 @@
 		z-index: 15;
 		width: 100%;
 		height: 100%;
-		background-color: rgba(0, 0, 0, 0.5);
-		backdrop-filter: blur(10px);
+		background-color: var(--dash-overlay);
+		backdrop-filter: var(--dash-overlay-blur);
+		-webkit-backdrop-filter: var(--dash-overlay-blur);
 	}
 	[data-part='positioner'] {
 		border-radius: 27px;

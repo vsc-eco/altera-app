@@ -57,9 +57,10 @@ export function currentNetwork(): Network {
 
 /** Mainnet keeps the original cache keys so existing users keep their cache;
  *  testnet gets its own so the two networks never hand each other a node.
- *  Hive is not network-switched, so it is never suffixed. */
+ *  Hive is suffixed too: the Magi testnet anchors to the Hive TESTNET, so a
+ *  mainnet-probed Hive node is the wrong chain there, not merely a slow one. */
 function scoped(key: string, cat: Category, network: Network): string {
-	return cat !== 'hive' && network === 'vsc-testnet' ? `${key}-testnet` : key;
+	return network === 'vsc-testnet' ? `${key}-testnet` : key;
 }
 
 export function isManualMode(cat: Category): boolean {

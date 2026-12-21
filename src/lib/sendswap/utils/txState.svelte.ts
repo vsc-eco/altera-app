@@ -2,6 +2,7 @@ import { getContext, setContext } from 'svelte';
 import type { CoinAmount } from '$lib/currency/CoinAmount';
 import type { Coin, CoinOnNetwork, Network } from './sendOptions';
 import { getIntermediaryNetwork } from './getNetwork';
+import type { EvmWithdrawFee } from '$lib/magiTransactions/eth/withdrawFee';
 
 // ─── Base (fields every flow shares) ─────────────────────────────────────────
 
@@ -53,9 +54,18 @@ export class SwapTxState extends TxStateBase {
 	swapClpFee: string | undefined = $state(undefined);
 	swapTotalFee: string | undefined = $state(undefined);
 	swapHop1Fee: { asset: string; totalFee: string } | undefined = $state(undefined);
+	/** Both pools' protocol fee and slip fee in the output asset's smallest
+	 *  units (a two-pool route's first pool valued at the second's price), set
+	 *  by the swap card for Review's fee rows (swapFeeRows). */
+	swapFees: { protocol: string; slip: string } | undefined = $state(undefined);
 	/** Modelled effective fee in bps — drives the overcharge safety guard. */
 	swapFeeBps: number | undefined = $state(undefined);
 	swapCalcPending: boolean = $state(false);
+	/** An Ethereum payout's gas as the bridge prices it now (smallest units of
+	 *  the output asset), set by the card while the payout is priced;
+	 *  undefined otherwise. Review subtracts it with the proving fee, so it
+	 *  shows what arrives on Ethereum, not the swap's output. */
+	evmPayoutGas: number | undefined = $state(undefined);
 }
 
 // ─── Transfer (QuickSend dialog, /transfer page) ──────────────────────────────
@@ -68,6 +78,10 @@ export class TransferTxState extends TxStateBase {
 	deductFee: boolean = $state(false);
 	/** Cap on the network fee in the source coin's smallest units. */
 	maxFee: number | undefined = $state(undefined);
+	/** ETH or USDC sent from Magi to an Ethereum address: the same figures the
+	 *  Withdraw page shows (withdrawFee.ts), for Review and the receipt.
+	 *  undefined for every other transfer. */
+	evmWithdrawFee: EvmWithdrawFee | undefined = $state(undefined);
 }
 
 // ─── Deposit (L1 → Magi) ─────────────────────────────────────────────────────
@@ -88,6 +102,10 @@ export class WithdrawTxState extends TxStateBase {
 	deductFee: boolean = $state(false);
 	/** Cap on the network fee in the source coin's smallest units. */
 	maxFee: number | undefined = $state(undefined);
+	/** An ETH or USDC withdrawal to Ethereum: what the bridge takes, sends and
+	 *  gives back (withdrawFee.ts), set by EthereumWithdraw so Review and the
+	 *  receipt show the same figures. undefined for every other withdrawal. */
+	evmWithdrawFee: EvmWithdrawFee | undefined = $state(undefined);
 }
 
 // ─── sHBD stake / unstake (dashboard staking widget) ─────────────────────────

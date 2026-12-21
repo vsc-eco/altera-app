@@ -13,6 +13,8 @@ import { describe, expect, it } from 'vitest';
 import {
 	classifyContractOp,
 	isAwaitingSettledAmount,
+	isBridgeMapOp,
+	bridgeCreditFor,
 	swapEventHashCandidates
 } from './swapDisplay';
 
@@ -92,7 +94,14 @@ describe('classifyContractOp — swap normalisation', () => {
 
 	it('router deposit with BTC (one intent) is add-liquidity', () => {
 		const { opKind } = classifyContractOp(
-			{ type: 'deposit', version: '1.0.0', asset0: 'btc', amount0: '1000', asset1: 'hbd', amount1: '650' },
+			{
+				type: 'deposit',
+				version: '1.0.0',
+				asset0: 'btc',
+				amount0: '1000',
+				asset1: 'hbd',
+				amount1: '650'
+			},
 			'execute',
 			1
 		);
@@ -171,5 +180,63 @@ describe('isAwaitingSettledAmount — when the floor must be hidden', () => {
 
 	it('non-swap contract call → not awaiting', () => {
 		expect(isAwaitingSettledAmount({ ...base, isSwap: false })).toBe(false);
+	});
+});
+
+describe('isBridgeMapOp', () => {
+	const BRIDGE = 'vsc1BqoXD32CWWx9UBfh18TnN7Es85RBut2Uhr';
+
+	it('matches the EVM bridge map', () => {
+		expect(isBridgeMapOp('map', BRIDGE, BRIDGE)).toBe(true);
+	});
+
+	it('ignores map on another contract, and other actions on the bridge', () => {
+		expect(isBridgeMapOp('map', 'vsc1Bother', BRIDGE)).toBe(false);
+		expect(isBridgeMapOp('execute', BRIDGE, BRIDGE)).toBe(false);
+		expect(isBridgeMapOp(undefined, BRIDGE, BRIDGE)).toBe(false);
+	});
+
+	it('is off when the bridge is not configured for this network', () => {
+		// EVM_BRIDGE_CONTRACT_ID is '' where the bridge is not deployed; an op
+		// with no contract_id must not match it.
+		expect(isBridgeMapOp('map', undefined, '')).toBe(false);
+		expect(isBridgeMapOp('map', '', '')).toBe(false);
+	});
+});
+
+describe('bridgeCreditFor', () => {
+	const DID = 'hive:tibfox';
+	// The real mainnet map tx: a pool fee leg, the pool debit, and the credit.
+	const LEDGER = [
+		{ amount: -18, asset: 'hbd', to: 'contract:vsc1BfKKwFx6uHWMyiaXyjcT8cvMRRfXTvXd6z' },
+		{ amount: 18, asset: 'hbd', to: 'pendulum:nodes' },
+		{ amount: -2073, asset: 'hbd', to: 'contract:vsc1BfKKwFx6uHWMyiaXyjcT8cvMRRfXTvXd6z' },
+		{ amount: 2073, asset: 'hbd', to: DID }
+	];
+
+	it('finds what the transaction credited this account', () => {
+		expect(bridgeCreditFor(LEDGER, DID)).toEqual({ amount: 2073, asset: 'hbd' });
+	});
+
+	it('ignores the pool fee and every leg addressed elsewhere', () => {
+		expect(bridgeCreditFor(LEDGER, 'hive:someone-else')).toBeNull();
+	});
+
+	it('ignores debits', () => {
+		expect(bridgeCreditFor([{ amount: -500, asset: 'hbd', to: DID }], DID)).toBeNull();
+	});
+
+	it('takes the largest credit rather than summing them', () => {
+		const two = [
+			{ amount: 100, asset: 'hbd', to: DID },
+			{ amount: 900, asset: 'hbd', to: DID }
+		];
+		expect(bridgeCreditFor(two, DID)).toEqual({ amount: 900, asset: 'hbd' });
+	});
+
+	it('is null without a ledger or without an account to match', () => {
+		expect(bridgeCreditFor(null, DID)).toBeNull();
+		expect(bridgeCreditFor(LEDGER, undefined)).toBeNull();
+		expect(bridgeCreditFor([null, undefined], DID)).toBeNull();
 	});
 });

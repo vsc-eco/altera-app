@@ -1,25 +1,28 @@
-import { postingMetadataFromString, type Account } from '$lib/auth/hive/accountTypes'
-import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge'
-import { wagmiConfig } from '$lib/auth/reown'
-import { authStore, getAuth, type Auth } from '$lib/auth/store'
-import { CoinAmount } from '$lib/currency/CoinAmount'
-import { getDidFromUsername, getUsernameFromAuth, getUsernameFromDid } from '$lib/getAccountName'
-import { btcSigner } from '$lib/magiTransactions/bitcoin/signer'
-import { getEVMOpType } from '$lib/magiTransactions/eth'
+import { postingMetadataFromString, type Account } from '$lib/auth/hive/accountTypes';
+import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
+import { wagmiConfig } from '$lib/auth/reown';
+import { authStore, getAuth, type Auth } from '$lib/auth/store';
+import { CoinAmount } from '$lib/currency/CoinAmount';
+import { getDidFromUsername, getUsernameFromAuth, getUsernameFromDid } from '$lib/getAccountName';
+import { btcSigner } from '$lib/magiTransactions/bitcoin/signer';
+import { getEVMOpType } from '$lib/magiTransactions/eth';
 import {
 	createClient,
 	signAndBrodcastTransaction,
 	type Transaction
-} from '$lib/magiTransactions/eth/client'
+} from '$lib/magiTransactions/eth/client';
 import {
 	prepareWalletRouterSwap,
 	walletSwapFromMagi
-} from '$lib/magiTransactions/eth/walletRouterSwap'
-import { wagmiSigner } from '$lib/magiTransactions/eth/wagmi'
-import { executeTx, getSendOpGenerator, getSendOpType } from '$lib/magiTransactions/hive'
-import { ethPayoutGasLimit } from '$lib/magiTransactions/eth/payoutFee'
-import { getHiveDepositOp } from '$lib/magiTransactions/hive/vscOperations/deposit'
-import { getKeepsatsDestinationDid, getKeepsatsTransferOp } from '$lib/magiTransactions/hive/vscOperations/keepsatsTransfer'
+} from '$lib/magiTransactions/eth/walletRouterSwap';
+import { wagmiSigner } from '$lib/magiTransactions/eth/wagmi';
+import { executeTx, getSendOpGenerator, getSendOpType } from '$lib/magiTransactions/hive';
+import { ethPayoutGasLimit } from '$lib/magiTransactions/eth/payoutFee';
+import { getHiveDepositOp } from '$lib/magiTransactions/hive/vscOperations/deposit';
+import {
+	getKeepsatsDestinationDid,
+	getKeepsatsTransferOp
+} from '$lib/magiTransactions/hive/vscOperations/keepsatsTransfer';
 import {
 	getBtcApproveOp,
 	getEvmAssetApproveOp,
@@ -27,8 +30,9 @@ import {
 	getHiveSwapOp,
 	hasQuoteMinimum,
 	hivePaidSwapRcShortfall,
+	hiveSwapRcLimit,
 	SWAP_NEEDS_QUOTE_MESSAGE
-} from '$lib/magiTransactions/hive/vscOperations/swap'
+} from '$lib/magiTransactions/hive/vscOperations/swap';
 import {
 	btcPayoutShortfallMessage,
 	estimateCallRc,
@@ -37,32 +41,44 @@ import {
 	MAX_RC_LIMIT,
 	rcShortfallMessage,
 	sizeBtcPayoutSwap,
-	sizeEvmPayoutSwap
-} from '$lib/magiTransactions/hive/vscOperations/rcSizing'
-import { BTC_MAPPING_CONTRACT_ID, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants'
-import { fetchCustomTokens, customTokenCoin, type CustomToken } from '$lib/tokens/customTokens'
-import { assertBtcRecipientAllowed } from './btcAddressGuard'
-import { magiRecipient, magiSettlementMismatch, sameMagiAccount } from './magiRecipient'
-import { isVscTestnet } from '../../../client'
+	sizeEvmPayoutSwap,
+	sizeHbdSwap,
+	swapHbdCapMessage,
+	maxHbdForSwap,
+	SWAP_HBD_MIN_RC,
+	SWAP_HBD_CUSTOM_MIN_RC
+} from '$lib/magiTransactions/hive/vscOperations/rcSizing';
+import { BTC_MAPPING_CONTRACT_ID, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants';
+import { isNativeAsset } from '$lib/pools/assets';
+import {
+	fetchCustomTokens,
+	fetchTransferableTokens,
+	customTokenCoin,
+	type CustomToken
+} from '$lib/tokens/customTokens';
+import { assertBtcRecipientAllowed } from './btcAddressGuard';
+import { getCustomTokenTransferOp } from '$lib/magiTransactions/hive/vscOperations/customTokenTransfer';
+import { magiRecipient, magiSettlementMismatch, sameMagiAccount } from './magiRecipient';
+import { getHbdAssetName, getHiveAssetName, isVscTestnet } from '../../../client';
 import {
 	accountBalance,
 	type AccountBalance,
-	type HiveMainnetBalance
-} from '$lib/stores/currentBalance'
+	getBalanceSmallestUnits
+} from '$lib/stores/currentBalance';
 import {
 	fetchTxs,
 	getTimestamp,
 	magiTxsStore,
 	waitForExtend,
 	type TransactionInter
-} from '$lib/stores/txStores'
-import { getAccounts } from '@aioha/aioha/build/rpc'
-import type { Operation, TransferOperation } from '@hiveio/dhive'
-import { Network as BtcNetwork, validate } from 'bitcoin-address-validation'
-import moment, { type Moment } from 'moment'
-import { get } from 'svelte/store'
-import { addLocalTransaction } from '../../stores/localStorageTxs'
-import { getIntermediaryNetwork } from './getNetwork'
+} from '$lib/stores/txStores';
+import { getAccounts } from '@aioha/aioha/build/rpc';
+import type { Operation, TransferOperation } from '@hiveio/dhive';
+import { Network as BtcNetwork, validate } from 'bitcoin-address-validation';
+import moment, { type Moment } from 'moment';
+import { get } from 'svelte/store';
+import { addLocalTransaction } from '../../stores/localStorageTxs';
+import { getIntermediaryNetwork } from './getNetwork';
 import swapOptions, {
 	Coin,
 	Network,
@@ -73,25 +89,21 @@ import swapOptions, {
 	type CoinOnNetwork,
 	type AssetOption,
 	type IntermediaryNetwork
-} from './sendOptions'
-import type { TxStateBase } from './txState.svelte'
-import { SwapTxState, TransferTxState, WithdrawTxState, type TxState } from './txState.svelte'
-import { swapFeeExceedsGuard, swapFeeGuardMessage } from '$lib/pools/swapCalc'
+} from './sendOptions';
+import type { TxStateBase } from './txState.svelte';
+import { SwapTxState, TransferTxState, WithdrawTxState, type TxState } from './txState.svelte';
+import { swapFeeExceedsGuard, swapFeeGuardMessage } from '$lib/pools/swapCalc';
 
+/**
+ * The first option that has something in it. Resolved through
+ * `getBalanceSmallestUnits` rather than reading the two columns here: this
+ * used to understand only Magi and Hive mainnet, so an option on any other
+ * mainnet counted as empty no matter what the wallet held.
+ */
 export function scanForBalance(opts: CoinOnNetwork[]): CoinOnNetwork | undefined {
 	const accBal = get(accountBalance);
 	for (const opt of opts) {
-		if (opt.network.value === Network.magi.value) {
-			const bal = accBal.bal[opt.coin.value as keyof AccountBalance];
-			if (bal > 0) {
-				return opt;
-			}
-		} else if (opt.network.value === Network.hiveMainnet.value && accBal.connectedBal) {
-			const bal = accBal.connectedBal[opt.coin.value as keyof HiveMainnetBalance];
-			if ((bal ?? 0) > 0) {
-				return opt;
-			}
-		}
+		if (getBalanceSmallestUnits(accBal, opt.coin, opt.network) > 0) return opt;
 	}
 }
 
@@ -181,8 +193,11 @@ export function getRecipientNetworks(did: string): NetworkOptionParam[] {
 		return [Network.hiveMainnet, Network.magi];
 	}
 	if (did.startsWith('did:pkh:eip155:1:')) {
+		// Ethereum for ETH and USDC only: `solveToNetworks` intersects this with
+		// the asset's own networks, so HIVE, HBD and BTC to an 0x stay on Magi.
 		return [
 			Network.magi,
+			Network.ethMainnet,
 			{
 				...Network.hiveMainnet,
 				disabled: true,
@@ -392,11 +407,7 @@ export async function getLastPaidNetwork(netVal?: string): Promise<moment.Moment
 }
 
 export async function getFee(toAmount: string, state: TxStateBase) {
-	if (
-		state.from &&
-		state.to &&
-		state.to.coin.value !== Coin.usd.value
-	) {
+	if (state.from && state.to && state.to.coin.value !== Coin.usd.value) {
 		const fee = await getIntermediaryNetwork(state.from, state.to).feeCalculation(
 			new CoinAmount(Number(toAmount), state.to.coin),
 			state.from.coin
@@ -587,8 +598,20 @@ export function solveToNetworks(state: TxStateBase): Network[] {
 	const recipientNetworks: Network[] | undefined = state.toUsername
 		? getRecipientNetworks(getDidFromUsername(state.toUsername)).filter((net) => !net.disabled)
 		: undefined;
+	// An asset outside the static catalog is a custom token, and a custom token
+	// exists on Magi only (`resolveSendAssets` says the same). Without this the
+	// networks fell through to the RECIPIENT's list, so the route dropdown
+	// offered "Hive Mainnet" for a token that cannot leave Magi.
+	// ETH and USDC leave Magi for Ethereum through the EVM bridge (unmapETH /
+	// unmapERC20, the Withdraw page's call, which `send()` also builds for a
+	// transfer). The swap catalog lists them on Magi only, as it lists what the
+	// swap card trades, so a transfer adds Ethereum here.
 	const coinNetworks = state.from
-		? getFromOption(state.from.coin.value)?.networks
+		? state.from.coin.value === Coin.unk.value
+			? undefined
+			: isEvmBridgeCoin(state.from.coin)
+				? [Network.magi, Network.ethMainnet]
+				: (getFromOption(state.from.coin.value)?.networks ?? [Network.magi])
 		: undefined;
 	const intersection =
 		recipientNetworks && coinNetworks
@@ -641,7 +664,14 @@ export async function send(
 	// Custom tokens are discovered, not listed in the static catalog, so fetch
 	// them at most once per send and only when something actually needs them.
 	let customTokensCache: CustomToken[] | null = null;
-	const getCustomTokens = async () => (customTokensCache ??= await fetchCustomTokens());
+	/** Routable tokens — the set a SWAP may use. A swap goes through the DEX
+	 *  router, which aborts on an asset or pool it has no registration for. */
+	const getSwapTokens = async () => (customTokensCache ??= await fetchCustomTokens());
+	let transferTokensCache: CustomToken[] | null = null;
+	/** Every token a TRANSFER may move. Wider: a send is a call on the token's
+	 *  own contract, so it needs no pool and no router registration. */
+	const getTransferTokens = async () =>
+		(transferTokensCache ??= await fetchTransferableTokens());
 
 	// `fromCoin`/`toCoin` are AssetOption (catalog entries with networks list)
 	// — needed downstream for `.networks` lookups. The coin and network
@@ -656,15 +686,19 @@ export async function send(
 	let toCoin = getToOption(details.to!.coin.value);
 	if (!fromCoin || !toCoin) {
 		// Only pay for token discovery when the static catalog actually misses.
+		// The transferable list, not the routable one: a send of a pool-less
+		// token must still resolve its asset, or it is rejected here as "isn't
+		// a swappable asset on this network" before it ever reaches the
+		// transfer branch below.
 		({ from: fromCoin, to: toCoin } = resolveSendAssets(
 			details.from!.coin.value,
 			details.to!.coin.value,
-			await getCustomTokens()
+			await getTransferTokens()
 		));
 	}
 	if (!fromCoin || !toCoin) {
 		const missing = !fromCoin ? details.from!.coin : details.to!.coin;
-		const msg = `${missing.label} can't be used here — it isn't a swappable asset on this network.`;
+		const msg = `${missing.label} can't be used here - it isn't a swappable asset on this network.`;
 		setStatus(msg, true);
 		return new Error(msg);
 	}
@@ -675,7 +709,11 @@ export async function send(
 	// fall back to fromAmount which is always set by the stage components.
 	const raw = details.toAmount;
 	const amount =
-		raw && raw !== '0' ? raw : details.fromAmount && details.fromAmount !== '0' ? details.fromAmount : raw;
+		raw && raw !== '0'
+			? raw
+			: details.fromAmount && details.fromAmount !== '0'
+				? details.fromAmount
+				: raw;
 	// Refuse any BTC-mainnet settlement/withdrawal whose recipient is an address
 	// the app generated for this user (their own deposit address). Such a
 	// destination is bridge-controlled, so the funds would return to the vault
@@ -699,8 +737,9 @@ export async function send(
 			// getEVMOpType below with a Hive source and sign an op that moves nothing
 			// from Hive; the swap page does not offer that source to wallet logins.
 			if (details instanceof SwapTxState && fromNetwork.value === Network.hiveMainnet.value) {
-				const msg =
-					'HIVE and HBD on Hive need a Hive wallet: sign in with Keychain or HiveAuth, or swap them from your Magi balance.';
+				const asset =
+					details.from?.coin.value === Coin.hbd.value ? getHbdAssetName() : getHiveAssetName();
+				const msg = `Connect a Hive wallet to swap ${asset}.`;
 				setStatus(msg, true);
 				return new Error(msg);
 			}
@@ -716,7 +755,7 @@ export async function send(
 			let txOps: Transaction[];
 			let walletSwap: ReturnType<typeof walletSwapFromMagi> = null;
 			if (fromNetwork.value === Network.magi.value && fromCoin.coin.value !== toCoin.coin.value) {
-				const customTokens = await getCustomTokens();
+				const customTokens = await getSwapTokens();
 				walletSwap = walletSwapFromMagi({
 					caller: auth.value.did,
 					fromCoin: fromCoin.coin,
@@ -802,7 +841,7 @@ export async function send(
 			);
 
 			if (!isBtcWallet && !wagmiConfig) {
-				throw new Error('EVM wallet not initialised — click Connect Wallet first');
+				throw new Error('EVM wallet not initialised - click Connect Wallet first');
 			}
 			const id = await (
 				isBtcWallet
@@ -855,9 +894,17 @@ export async function send(
 		// Custom tokens are swappable wherever they have a pool, so the set is
 		// resolved at broadcast time rather than hardcoded. Discovery is cached
 		// and falls back to [] on failure, which just leaves the native three.
-		const customTokens = await getCustomTokens();
-		const customToken = customTokens.find((t) => t.symbol === fromCoin.coin.value);
-		const swapCoins = [...nativeSwapCoins(), ...customTokens.map((t) => t.symbol)];
+		const swapTokens = await getSwapTokens();
+		// `swapToken` gates the DEX path; `customToken` gates the plain send.
+		// They are deliberately different sets — a token with no pool can be
+		// sent but not swapped — and conflating them meant either that an
+		// unswappable token was routed into a swap the router aborts, or that a
+		// sendable one was refused outright.
+		const swapToken = swapTokens.find((t) => t.symbol === fromCoin.coin.value);
+		const customToken = (await getTransferTokens()).find(
+			(t) => t.symbol === fromCoin.coin.value
+		);
+		const swapCoins = [...nativeSwapCoins(), ...swapTokens.map((t) => t.symbol)];
 		const fromIsNativeHive =
 			fromCoin.coin.value === Coin.hive.value || fromCoin.coin.value === Coin.hbd.value;
 		const fromOnMagi = fromNetwork.value === Network.magi.value;
@@ -912,8 +959,12 @@ export async function send(
 			}
 			setStatus('Waiting for Hive wallet approval…');
 			// For swap, amount_in must be the from-asset amount (asset_in), e.g. 5 TBD => 5000
-			const fromAmountStr = details.fromAmount && details.fromAmount !== '0' ? details.fromAmount : amount;
-			const minOut = details instanceof SwapTxState && details.minAmountOut ? Number(details.minAmountOut) : undefined;
+			const fromAmountStr =
+				details.fromAmount && details.fromAmount !== '0' ? details.fromAmount : amount;
+			const minOut =
+				details instanceof SwapTxState && details.minAmountOut
+					? Number(details.minAmountOut)
+					: undefined;
 			if (!hasQuoteMinimum(minOut)) {
 				setStatus(SWAP_NEEDS_QUOTE_MESSAGE, true);
 				return new Error(SWAP_NEEDS_QUOTE_MESSAGE);
@@ -926,12 +977,12 @@ export async function send(
 			} else if (isEvmBridgeCoin(fromCoin.coin)) {
 				// ETH/USDC: same as BTC, but on the EVM bridge, naming the asset.
 				extraOps.push(getEvmAssetApproveOp(auth.value.username!, fromCa));
-			} else if (customToken) {
+			} else if (swapToken) {
 				// Same shape as BTC: the router pulls the funds with
 				// `transferFrom`, so it needs an allowance on the token's own
 				// contract. Without this the swap aborts on the pull.
 				extraOps.push(
-					getTokenApproveOp(auth.value.username!, customToken.contractId, fromCa.amount)
+					getTokenApproveOp(auth.value.username!, swapToken.contractId, fromCa.amount)
 				);
 			} else if (needsDeposit) {
 				// Prepend the L1→Magi deposit so the router's HiveDraw
@@ -978,7 +1029,7 @@ export async function send(
 					// The signed-in account itself ("Keep on Magi" sets it): the
 					// router pays the caller, exactly as before.
 					if (sameMagiAccount(r.did, auth.value.did)) {
-						destinationRecipient = undefined
+						destinationRecipient = undefined;
 					} else {
 						// Last gate before signing, for every card that reaches
 						// `send()`: an Ethereum or Bitcoin address with the output
@@ -992,19 +1043,21 @@ export async function send(
 							recipient: raw,
 							ownDid: auth.value.did,
 							btcTestnet: isVscTestnet()
-						})
+						});
 						if (mismatch) {
-							setStatus(mismatch, true)
-							return new Error(mismatch)
+							setStatus(mismatch, true);
+							return new Error(mismatch);
 						}
-						destinationRecipient = r.did
-					};
+						destinationRecipient = r.did;
+					}
 				}
 			}
 			// A BTC payout costs ~12,000 RC since the 0.12 BTC contract, over the
 			// fixed 10,000 every such swap failed with ("cost limit exceeded"):
 			// give it the RC the account has, or say why it cannot pay.
 			let payoutRcLimit: number | undefined;
+			/** Set for an HBD input drawn from the Magi balance (see below). */
+			let hbdRcLimit: number | undefined;
 			let payoutGasLimit: number | null = null;
 			if (destinationChain === 'BTC') {
 				setStatus('Estimating network resources…');
@@ -1068,6 +1121,48 @@ export async function send(
 					setStatus(msg, true);
 					return new Error(msg);
 				}
+			} else if (fromCoin.coin.value === Coin.hbd.value) {
+				// HBD drawn from the Magi balance, settling on Magi or Hive: the
+				// last route whose `rc_limit` was a fixed constant. The input rides
+				// in on a `transfer.allow` intent, and before that pull the node
+				// reserves `rc_limit` minus the unfrozen free RC allowance out of
+				// the caller's HBD — so the route's cap made a swap near the top of
+				// the balance fail `insufficient balance` with the HBD plainly in
+				// the ledger, the same failure a pool deposit had (mainnet tx
+				// e8f8b33b). The BTC and Ethereum payouts above were already sized;
+				// this is their sibling.
+				setStatus('Estimating network resources…');
+				const cap = hiveSwapRcLimit(
+					fromCoin.coin,
+					toCoin.coin,
+					destinationChain,
+					undefined,
+					needsDeposit
+				);
+				// What the route costs at least: more into a custom token's pool.
+				const minRc = isNativeAsset(toCoin.coin.value) ? SWAP_HBD_MIN_RC : SWAP_HBD_CUSTOM_MIN_RC;
+				const sizing = await sizeHbdSwap(auth.value.did, fromCa.amount, cap, minRc);
+				// `undefined` is the node declining to answer, not a refusal: go
+				// with the route's own limit rather than block a swap that may be
+				// perfectly affordable.
+				if (sizing && !sizing.ok) {
+					const rc = get(accountBalance).bal;
+					const maxHbd = maxHbdForSwap(
+						Number(rc.resource_credits ?? 0),
+						Number(rc.hbd ?? 0),
+						minRc
+					);
+					// Quote the cap in HBD when there IS an amount that would go
+					// through; fall back to the RC wording when even the floor is
+					// unaffordable, since then no smaller swap helps either.
+					const msg =
+						maxHbd > 0 && maxHbd < fromCa.amount
+							? swapHbdCapMessage(maxHbd, minRc)
+							: rcShortfallMessage(sizing, 'swap');
+					setStatus(msg, true);
+					return new Error(msg);
+				}
+				if (sizing?.ok) hbdRcLimit = sizing.rcLimit;
 			}
 			sendOp = await getHiveSwapOp(
 				auth.value.username!,
@@ -1083,7 +1178,8 @@ export async function send(
 				// that fails goes back there. One paid from the Magi balance may
 				// come back to the Magi balance.
 				needsDeposit,
-				payoutGasLimit
+				payoutGasLimit,
+				hbdRcLimit
 			);
 			opType = 'swap';
 		} else if (
@@ -1154,7 +1250,11 @@ export async function send(
 				'$lib/magiTransactions/hive/vscOperations/evm'
 			);
 			const unmapAmount = new CoinAmount(amount, toCoin.coin);
-			const call = getEvmUnmapCall(toUsername, unmapAmount, deductFee || undefined);
+			// The bridge pays a bare 0x address. A transfer can name the receiver
+			// by its DID (a contact), so it is cut down here as the EVM wallet
+			// path does (getEVMOpType).
+			const ethTo = toUsername.startsWith('did:') ? toUsername.split(':').at(-1)! : toUsername;
+			const call = getEvmUnmapCall(ethTo, unmapAmount, deductFee || undefined);
 			setStatus('Estimating network resources…');
 			const estimate = await estimateCallRc({
 				callerDid: auth.value.did,
@@ -1184,10 +1284,33 @@ export async function send(
 			sendOp = getEvmUnmapOp(
 				auth.value.username!,
 				auth.value.did,
-				toUsername,
+				ethTo,
 				unmapAmount,
 				rcLimit,
 				deductFee || undefined
+			);
+		} else if (customToken && fromOnMagi && toOnMagi && !differentCoins) {
+			// Sending a custom token to someone, not swapping it.
+			//
+			// A custom token is not a ledger asset: its balances live in its own
+			// `magi_token` contract, so moving it is a contract call, not the
+			// ledger `transfer` op `getSendOpGenerator` builds. On that generic
+			// path the op named an asset the ledger does not have, so nothing
+			// moved and the RC was spent anyway.
+			//
+			// `customToken` comes from the transferable list — every
+			// `magi_token` contract, pool or no pool — and its own `decimals`
+			// set the smallest unit the contract counts in. Where a symbol is
+			// claimed by two contracts (mainnet has two LASSECASH), that list
+			// has already picked one; see `fetchTransferableTokens`.
+			const raw = new CoinAmount(amount, customTokenCoin(customToken)).amount;
+			opType = 'transfer';
+			setStatus('Waiting for Hive wallet approval…');
+			sendOp = getCustomTokenTransferOp(
+				auth.value.username!,
+				customToken.contractId,
+				getDidFromUsername(toUsername),
+				raw
 			);
 		} else {
 			const getSendOp = getSendOpGenerator(fromNetwork, toNetwork, toCoin.coin);
@@ -1197,7 +1320,9 @@ export async function send(
 				auth.value.username!,
 				getDidFromUsername(toUsername),
 				new CoinAmount(amount, toCoin.coin),
-				details instanceof TransferTxState && details.memo ? new URLSearchParams({ msg: details.memo }) : undefined
+				details instanceof TransferTxState && details.memo
+					? new URLSearchParams({ msg: details.memo })
+					: undefined
 			);
 		}
 
@@ -1284,7 +1409,7 @@ export async function send(
 		if (auth.value?.provider === 'reown') {
 			setStatus('Preparing transaction for signing…');
 			if (!wagmiConfig) {
-				throw new Error('EVM wallet not initialised — click Connect Wallet first');
+				throw new Error('EVM wallet not initialised - click Connect Wallet first');
 			}
 			const client = createClient(auth.value.did);
 			const evmOp = getEVMOpType(
@@ -1295,15 +1420,11 @@ export async function send(
 				new CoinAmount(amount, toCoin!.coin)
 			);
 
-			const id = await signAndBrodcastTransaction(
-				[evmOp],
-				wagmiSigner,
-				client,
-				signal,
-				wagmiConfig
-			)
+			const id = await signAndBrodcastTransaction([evmOp], wagmiSigner, client, signal, wagmiConfig)
 				.then((result) => {
-					setStatus('Transaction submitted. You will be notified when your transaction is finished.');
+					setStatus(
+						'Transaction submitted. You will be notified when your transaction is finished.'
+					);
 					addLocalTransaction({
 						ops: [
 							{

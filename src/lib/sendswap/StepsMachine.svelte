@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { getAuth } from '$lib/auth/store';
+	import { openConnect } from '$lib/auth/connectModal';
 	import { CoinAmount } from '$lib/currency/CoinAmount';
 	import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 	import { getTxSessionId, send } from '$lib/sendswap/utils/sendUtils';
@@ -122,7 +123,12 @@
 			txId = '';
 		}
 		if (step === 0) {
-			goto('/');
+			// Leaving a task used to land on `/dashboard`, the OLD shell — so
+			// Back out of Deposit and you were in a different app (L7). The
+			// wallet's Assets tab is where these flows belong; a swap backs out
+			// to the swap screen, which is now the front door.
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- static route; resolve() not exported in this kit version
+			goto(txType === 'swap' ? '/' : '/portfolio');
 		} else if (step === lastStep) {
 			step = 0;
 			sessionId = getTxSessionId();
@@ -142,21 +148,38 @@
 	);
 	let customButtons: ComponentProps<typeof NavButtons>['buttons'] | undefined = $state();
 
+	/**
+	 * Logged out, the only move is to connect.
+	 *
+	 * The swap screen is the app's front door now and renders for anonymous
+	 * visitors, so the card is reachable with no account behind it. The CTA
+	 * ladder in the handoff starts at "Connect wallet" for exactly this, and
+	 * it takes precedence over everything below: without an account there is
+	 * no balance to validate and nothing to sign, so offering "Review swap"
+	 * would be an invitation to a dead end.
+	 *
+	 * This gates the button only. None of the swap-safety logic below is
+	 * touched — it simply never runs until there is an account.
+	 */
+	const connected = $derived(!!auth.value);
+
 	const buttons = $derived(
-		customButtons ?? {
-			fwd: {
-				label: nextLabel,
-				action: next,
-				disabled: !stepComplete
-			},
-			back:
-				step !== 0
-					? {
-							label: 'Back',
-							action: previous
-						}
-					: undefined
-		}
+		!connected
+			? { fwd: { label: 'Connect wallet', action: openConnect } }
+			: (customButtons ?? {
+					fwd: {
+						label: nextLabel,
+						action: next,
+						disabled: !stepComplete
+					},
+					back:
+						step !== 0
+							? {
+									label: 'Back',
+									action: previous
+								}
+							: undefined
+				})
 	);
 	$effect(() => {
 		if (status.message.includes('cancel') || status.message.includes('reject')) {
@@ -254,6 +277,7 @@
 					abort={cancelTransaction}
 					{txId}
 					popup={!!stage.popup}
+					onSent={(id: string) => (txId = id)}
 					next={step === index ? next : undefined}
 					previous={step === index ? previous : undefined}
 					goHome={() => {
@@ -334,6 +358,16 @@
 		}
 		/* NB: a [data-part='list'] block used to live here, styling the old
 		   visible stepper indicators — removed; no element renders that part. */
+	}
+	/* In the new shell the page scrolls as a whole and these two boxes never
+	   scroll by themselves; `overflow-y: auto` (which also clips sideways)
+	   only cut off what sits past the swap card - the window glow, the wasp
+	   trail, the Review button's own shadow - and drew scrollbars for it. */
+	:global(.alt-page) [data-part='root'][data-variant='page'] {
+		overflow: visible;
+		[data-part='content'] {
+			overflow: visible;
+		}
 	}
 	[data-part='root'][data-variant='dialog'] {
 		display: flex;

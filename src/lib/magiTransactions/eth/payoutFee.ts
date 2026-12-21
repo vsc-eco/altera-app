@@ -141,8 +141,12 @@ export async function ethPayoutGasLimit(
 	try {
 		// The wagmi config (and its public Ethereum RPC) is created on demand: a
 		// Hive login has none until this (as connectedWalletBalances does).
-		const { initModal, wagmiConfig } = await import('$lib/auth/reown');
-		initModal();
+		// Read off the namespace AFTER the call: destructuring copies the null
+		// that `initModal()` exists to replace, so the first estimate of a visit
+		// silently returned none.
+		const reown = await import('$lib/auth/reown');
+		reown.initModal();
+		const wagmiConfig = reown.wagmiConfig;
 		if (!wagmiConfig) return null;
 		const { estimateGas } = await import('@wagmi/core');
 		const gas = await estimateGas(wagmiConfig, {

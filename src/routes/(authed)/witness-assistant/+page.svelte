@@ -1,57 +1,108 @@
-<script>
-	import ConsensusStakeModal from './ConsensusStakeModal.svelte';
-	import ConsensusUnstakeModal from './ConsensusUnstakeModal.svelte';
+<script lang="ts">
 	import { getAuth } from '$lib/auth/store';
 	import StakeUnstakeTabsModal from './StakeUnstakeTabsModal.svelte';
+	import WitnessControl from './WitnessControl.svelte';
 	import ContractUpdatesSection from '$lib/witness/contractUpdates/ContractUpdatesSection.svelte';
 	import GovernanceProposals from './GovernanceProposals.svelte';
 	import CurrentValidators from './CurrentValidators.svelte';
+	import { Notice, PageHeader } from '$lib/ui';
+	import HiveLogin from '$lib/auth/HiveLogin.svelte';
+
 	let auth = $derived(getAuth()());
 	// True for Hive logins (and the not-yet-signed-in state); false only for EVM
 	// wallets, which can't stake consensus or sign governance votes.
 	let canStake = $derived(auth.value == undefined || auth.value.username != undefined);
 </script>
 
-<document:head>
-	<title>Witness Assistant</title>
-</document:head>
+<svelte:head>
+	<title>Witness</title>
+</svelte:head>
 
-<h1>Witness Assistant</h1>
+<PageHeader
+	title="Witness"
+	spacing="page"
+	subtitle="Review pending contract updates, manage your consensus stake, and vote."
+	hint="A witness runs a VSC node and takes part in consensus. Staking HIVE puts you in
+	      the running for a committee seat; the committee produces blocks and approves
+	      changes to the contracts the network runs on."
+/>
 
-<div>
-	<!-- 0. Current validators — a small live-ish box of the committee securing the
-	     network this epoch. Read-only, visible to everyone, so it leads the page. -->
-	<CurrentValidators />
-
-	<!-- 1. Stake / Unstake — the primary witness action (and the prerequisite to
-	     voting), so it leads. EVM wallets can't stake → show the redirect notice. -->
-	{#if canStake}
-		<StakeUnstakeTabsModal />
-	{:else}
-		<p class="error">
-			Consensus staking with an EVM wallet is unsupported. Please <a href="/logout">logout</a> and login
-			with a hive account instead.
-		</p>
-	{/if}
-
-	<!-- 2. Contract updates — auditing pending changes; visible regardless of auth
-	     provider, so it sits outside the Hive gate. -->
+<div class="page">
+	<!-- 1. Contract updates lead. They are the only item on this page with a
+	     deadline on it (a 48h timelock runs out whether or not anyone looked),
+	     and auditing one is the job a witness is actually here to do. Visible
+	     regardless of auth provider, so it sits outside the Hive gate. -->
 	<ContractUpdatesSection />
 
-	<!-- 3. Governance proposals — open reserve/slash votes (Hive witnesses only).
-	     Last because it's dormant until safety slashing activates (usually empty). -->
+	<!-- 2. Governance full width, directly under the updates: both are votes
+	     with a clock on them, so the two things a witness owes the network
+	     sit together at the top. The card carries wide content — a proposal
+	     row is a type, a vote count, an account, a block and an id on one
+	     line, and an admission also takes a beneficial-owner reference — so
+	     half a row forced it to wrap. Opening a new proposal lives in the
+	     dialog on its header, since on chain the first vote IS the proposal.
+	     Hive-only for the same reason as the stake column. -->
 	{#if canStake}
 		<GovernanceProposals />
 	{/if}
+
+	<!-- 3. Your own consensus position, side by side: the stake form on the
+	     left and the witness on/off switch beside it. They belong together —
+	     the chain refuses to unstake a consensus bond while the witness is
+	     still electable, so disabling the witness is step one of the job the
+	     stake form is for, and keeping the two in one eyeline makes that
+	     order visible. Below ~820px they stack. -->
+	<div class="cols">
+		<div class="col">
+			{#if canStake}
+				<StakeUnstakeTabsModal />
+			{:else}
+				<Notice tone="warn" title="Connect a Hive wallet to stake.">
+					{#snippet actions()}<HiveLogin label="Connect Hive wallet" />{/snippet}
+				</Notice>
+			{/if}
+		</div>
+		<!-- Hive-only like staking, so the whole column goes rather than its
+		     contents: an empty grid track would leave half the row blank
+		     beside the notice on the left. -->
+		{#if canStake}
+			<div class="col">
+				<WitnessControl />
+			</div>
+		{/if}
+	</div>
+
+	<!-- 4. Block production last: the one view here nobody has to act on —
+	     read-only, works on any wallet, and the full width suits its two
+	     rows of validators better than half of one. -->
+	<CurrentValidators />
 </div>
 
-<style>
-	div {
+<style lang="scss">
+	.page {
 		display: grid;
 		gap: 1rem;
+		min-width: 0;
 	}
-	:global(h1) {
-		color: var(--dash-text-primary);
-		font-family: 'Nunito Sans', sans-serif;
+	/* `auto-fit` + a `min()` floor rather than a media query: the floor is what
+	   stops a 390px phone getting two 190px columns, and `min(…, 100%)` is what
+	   stops the 380px floor itself overflowing a narrower viewport. */
+	.cols {
+		display: grid;
+		gap: 1rem;
+		grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
+		align-items: start;
+		min-width: 0;
+	}
+	/* Grid items default to `min-width: auto`, so one long unbreakable string
+	   (a block number, an @account) would otherwise widen the whole column. */
+	/* One card per column today, but the gap stays: it is what keeps a column
+	   consistent with the page grid's own row rhythm if a second card lands in
+	   one of them again. */
+	.col {
+		display: grid;
+		gap: 1rem;
+		align-content: start;
+		min-width: 0;
 	}
 </style>

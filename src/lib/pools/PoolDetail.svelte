@@ -8,11 +8,14 @@
 	import { registrationHint } from './routerRegistry';
 	import moment from 'moment';
 	import AddLiquidityPopup from './AddLiquidityPopup.svelte';
+	import PoolRevenuePanel from './PoolRevenuePanel.svelte';
 	import RemoveLiquidityPopup from './RemoveLiquidityPopup.svelte';
 	import { untrack } from 'svelte';
 	import SidePopup from '$lib/components/SidePopup.svelte';
 	import { ExternalLink } from '@lucide/svelte';
 	import { getVscExplorerTxUrl } from '$lib/constants';
+	import { getAuth } from '$lib/auth/store';
+	import { openConnect } from '$lib/auth/connectModal';
 
 	let {
 		pool,
@@ -26,6 +29,7 @@
 		myPools?: MyPoolRow[];
 	} = $props();
 
+	const auth = $derived(getAuth()());
 	let addLiquidityOpen = $state(false);
 	let removeLiquidityOpen = $state(false);
 	const hasUserPosition = $derived(myPools.some((p) => p.contractId === pool.contractId));
@@ -36,7 +40,7 @@
 	const addBlocked = $derived(deprecated || unregistered);
 	const addHint = $derived(
 		deprecated
-			? 'Deprecated pool — adding liquidity is disabled'
+			? 'Deprecated pool - adding liquidity is disabled'
 			: unregistered
 				? registrationHint(
 						{ registered: false, missing: pool.registrationMissing },
@@ -287,7 +291,9 @@
 				disabled={addBlocked}
 				title={addHint}
 				onclick={() => {
-					if (!addBlocked) addLiquidityOpen = true;
+					if (addBlocked) return;
+					if (!auth.value?.did) return openConnect();
+					addLiquidityOpen = true;
 				}}
 			>
 				<Plus size={14} />
@@ -354,6 +360,11 @@
 				value: 'removes',
 				label: 'Liquidity Removed',
 				content: removesContent
+			},
+			{
+				value: 'revenue',
+				label: 'My Revenue',
+				content: revenueContent
 			}
 		]}
 	/>
@@ -607,6 +618,12 @@
 >
 	{#snippet title()}{@render poolEventTitle()}{/snippet}
 </SidePopup>
+
+{#snippet revenueContent()}
+	<div class="tab-content">
+		<PoolRevenuePanel {pool} />
+	</div>
+{/snippet}
 
 <style lang="scss">
 	.pool-detail {

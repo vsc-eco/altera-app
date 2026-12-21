@@ -11,6 +11,8 @@
 		theme?: string;
 		hide?: boolean;
 		styleType?: StyleFlag | (string & {});
+		/** osaswap accents: the light band across the one primary button. Hidden while disabled. */
+		shine?: boolean;
 	};
 	export type AnchorProps = { href: string; onclick?: undefined } & HTMLAnchorAttributes;
 	export type ButtonAttributes = {
@@ -23,6 +25,7 @@
 		theme = 'neutral',
 		hide = false,
 		styleType: styleType,
+		shine = false,
 		class: additionalClasses = '',
 		...rest
 	}: Props = $props();
@@ -41,14 +44,20 @@
 			icon: iconStyle,
 			subtle: subtleStyle,
 			submit: submitStyle,
-			hide: hide
+			hide: hide,
+			'osa-shine-btn': shine
 		},
 		additionalClasses
 	]);
 </script>
 
 {#snippet inner()}
-	{#if children}
+	{#if shine}
+		<span class="osa-shine-label"
+			>{#if children}{@render children()}{:else}Click me!{/if}</span
+		>
+		<span class="osa-shine" aria-hidden="true"></span>
+	{:else if children}
 		{@render children()}
 	{:else}
 		Click me!
@@ -57,9 +66,13 @@
 {#if rest.href}
 	<a class={className} {...rest}>{@render inner()}</a>
 {:else if rest.onclick}
-	<button class={className} {...rest}>{@render inner()}</button>
+	<!-- `type` before the spread so a caller can still pass `submit`. Without a
+	     default, every PillButton is an implicit submit button: harmless while
+	     no screen has a <form>, and a latent whole-page reload the moment one
+	     does. Fixed here rather than at ~40 call sites. -->
+	<button type="button" class={className} {...rest}>{@render inner()}</button>
 {:else}
-	<button class={className}>actionless</button>
+	<button type="button" class={className}>actionless</button>
 {/if}
 
 <style lang="scss">
@@ -187,11 +200,11 @@
 			}
 			&:hover {
 				text-decoration: underline;
-				background-color: rgba(255, 255, 255, 0.06);
+				background-color: var(--dash-chip-hover);
 				color: var(--dash-text-primary);
 			}
 			&:active {
-				background-color: rgba(255, 255, 255, 0.06);
+				background-color: var(--dash-chip-hover);
 				color: var(--dash-text-primary);
 			}
 		}
@@ -222,13 +235,13 @@
 			cursor: default;
 			color: var(--dash-text-muted);
 			transform: scale(0.98);
-			background: rgba(255, 255, 255, 0.05);
+			background: var(--dash-chip);
 			box-shadow: none;
 			&:active,
 			&:hover,
 			&:focus {
 				color: var(--dash-text-muted);
-				background: rgba(255, 255, 255, 0.05);
+				background: var(--dash-chip);
 				box-shadow: none;
 				transform: scale(0.98);
 			}

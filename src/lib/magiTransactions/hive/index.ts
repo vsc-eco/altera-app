@@ -16,6 +16,16 @@ import { getBtcApproveOp, getEvmAssetApproveOp, getTokenApproveOp } from './vscO
 import { isEvmBridgeCoin } from '../evmBridge';
 import { fetchPoolTokens } from '$lib/tokens/customTokens';
 import {
+	ADD_LIQUIDITY_MIN_RC,
+	ADD_LIQUIDITY_TOKEN_MIN_RC,
+	APPROVE_RC_LIMIT,
+	addLiquidityRcLimit,
+	fetchRcAndHbd,
+	maxHbdForPoolDeposit,
+	poolDepositHbdCapMessage,
+	rcShortfallMessage
+} from './vscOperations/rcSizing';
+import {
 	getAdmitSeatVoteOp,
 	getReserveVoteOp,
 	getSlashRestoreVoteOp
@@ -29,6 +39,7 @@ import {
 } from '$lib/witness/admitSeat';
 import { vscNetworkId } from '../../../client';
 import type { PoolRow } from '$lib/pools/poolsData';
+import { fetchPoolLpState } from '$lib/pools/lpQuote';
 
 export const consensusTx = async (
 	amount: string,
@@ -128,12 +139,22 @@ export const addLiquidityTx = async (
 	amount1: CoinAmount<Coin>,
 	username: string,
 	aioha: Aioha,
-	_selectedPool: PoolRow
+	selectedPool: PoolRow
 ): Promise<OperationResult> => {
 	if (amount0.amount === 0 || amount1.amount === 0)
 		return {
 			success: false,
 			error: 'Error: cannot add 0 liquidity.',
+			errorCode: 0
+		};
+
+	// LP-SLIP-1: the deposit signs a minimum LP, quoted from the pool's chain
+	// state now. Without a read there is no minimum to sign, so no deposit.
+	const poolState = await fetchPoolLpState(selectedPool.contractId);
+	if (!poolState)
+		return {
+			success: false,
+			error: 'Error: could not read the pool from the chain. Please try again.',
 			errorCode: 0
 		};
 
@@ -174,7 +195,7 @@ export const addLiquidityTx = async (
 			if (!token) {
 				return {
 					success: false,
-					error: `Error: no token contract found for ${amount.coin.label} — cannot approve the DEX router to spend it.`,
+					error: `Error: no token contract found for ${amount.coin.label} - cannot approve the DEX router to spend it.`,
 					errorCode: 0
 				};
 			}
@@ -182,7 +203,51 @@ export const addLiquidityTx = async (
 		}
 	}
 
-	const ops: Operation[] = [...approveOps, getAddLiquidityOp(username, amount0, amount1)];
+	// Size the deposit's `rc_limit` against the HBD it pulls. The node reserves
+	// `rc_limit` minus the unfrozen part of the free RC allowance out of the
+	// caller's HBD before honouring an HBD `transfer.allow` intent, so a fixed
+	// limit makes a deposit near the top of the balance fail "insufficient
+	// balance" — the error names neither RC nor the limit, and the HBD is
+	// plainly there in the ledger. Mainnet tx e8f8b33b, 2026-12-07.
+	const hbdLeg = [amount0, amount1].find((a) => a.coin.value === Coin.hbd.value);
+	const hbdPulled = hbdLeg?.amount ?? 0;
+	// Each approve rides ahead of the deposit and spends free allowance first,
+	// so that much less of it backs the deposit's limit.
+	const approveRc = approveOps.length * APPROVE_RC_LIMIT;
+	// A mapped or custom-token leg is pulled with `transferFrom` on its own
+	// contract, which costs more than a native pair.
+	const minRc = mapped.length > 0 ? ADD_LIQUIDITY_TOKEN_MIN_RC : ADD_LIQUIDITY_MIN_RC;
+
+	let rcLimit: number | undefined;
+	if (hbdPulled > 0) {
+		const rc = await fetchRcAndHbd(`hive:${username}`);
+		// No answer from the node: fall through to the op's default limit rather
+		// than block a deposit that may well be fine.
+		if (rc) {
+			const maxHbd = maxHbdForPoolDeposit(rc.available, rc.hbdMilli, minRc, approveRc);
+			if (hbdPulled > maxHbd) {
+				return {
+					success: false,
+					error: poolDepositHbdCapMessage(maxHbd, minRc),
+					errorCode: 0
+				};
+			}
+			const sizing = addLiquidityRcLimit(rc.available, rc.hbdMilli, hbdPulled, minRc, approveRc);
+			if (!sizing.ok) {
+				return {
+					success: false,
+					error: rcShortfallMessage(sizing, 'liquidity deposit'),
+					errorCode: 0
+				};
+			}
+			rcLimit = sizing.rcLimit;
+		}
+	}
+
+	const ops: Operation[] = [
+		...approveOps,
+		getAddLiquidityOp(username, amount0, amount1, poolState, rcLimit)
+	];
 
 	const res = await executeTx(aioha, ops);
 	return res;

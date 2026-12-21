@@ -4,6 +4,11 @@
 	// sends for you; otherwise it shows where and how to send.
 	import { getAuth } from '$lib/auth/store';
 	import { evmMinDeposit } from '$lib/stores/currentBalance';
+	import {
+		belowMinimumMessage,
+		bridgeMinimum,
+		minimumText
+	} from '$lib/sendswap/utils/bridgeMinimums';
 	import { Coin } from '$lib/sendswap/utils/sendOptions';
 	import { CoinAmount } from '$lib/currency/CoinAmount';
 	import PillButton from '$lib/PillButton.svelte';
@@ -57,7 +62,7 @@
 		fetchActiveVaultAddress(did).then((a) => {
 			if (auth.value?.did !== did) return;
 			vaultAddress = a;
-			if (!a) vaultError = 'The bridge has no active vault right now. Try again later.';
+			if (!a) vaultError = 'The bridge vault could not be confirmed just now. Try again later.';
 		});
 		fetchDepositContractAddress(did).then((a) => {
 			if (auth.value?.did !== did) return;
@@ -81,17 +86,16 @@
 	const minDeposit = $derived(
 		asset.value === Coin.usdc.value ? $evmMinDeposit.usdc : $evmMinDeposit.eth
 	);
-	const minDepositText = $derived(
-		minDeposit == null
-			? ''
-			: (minDeposit / 10 ** asset.decimalPlaces).toLocaleString(undefined, {
-					maximumFractionDigits: 6
-				}) + ` ${asset.label}`
+	// The floor and its wording come from `bridgeMinimums`, the one module that
+	// holds every bridge's: this screen used to format the figure itself, which
+	// is how the same rule ended up written out in four places with three of
+	// them disagreeing about which units it was in.
+	const minimum = $derived(
+		bridgeMinimum(asset.value, Network.ethMainnet.value, 'deposit', $evmMinDeposit)
 	);
+	const minDepositText = $derived(minimumText(minimum, asset) ?? '');
 	const depositHint = $derived(
-		(minDeposit != null
-			? `Send at least ${minDepositText}: less is not credited and stays in the bridge vault. `
-			: '') +
+		(minDeposit != null ? `${belowMinimumMessage(minimum, asset, 'deposit')} ` : '') +
 			// Deposits are free: the bridge credits the whole amount (account-mapping
 			// DEPOSIT-FREE-1); its proving fee is charged on withdrawals only.
 			'Credited in full about 30 minutes after it is sent (Ethereum finality, then the bridge proves the block).'
@@ -217,8 +221,8 @@
 				Your Ethereum wallet signs the deposit, and it is credited to <b>{auth.value?.did}</b> on
 				Magi. Ethereum charges its own gas in ETH, so the wallet needs a little ETH.
 				{#if asset.value === Coin.usdc.value}
-					The first time, the wallet asks twice: allow the deposit contract to take this USDC, then
-					the deposit.
+					USDC takes two signatures: first allow the deposit contract to take this USDC, then the
+					deposit.
 				{/if}
 			</p>
 			<label for={inputId}>Amount</label>

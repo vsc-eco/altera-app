@@ -53,7 +53,12 @@
 		<div class="row-info">
 			<div class="name-row">
 				<span class="coin-name">{hbdAssetName}</span>
-				<span class="row-amount">{formatWithUnit(new CoinAmount($accountBalance.bal.hbd, Coin.hbd, true), hbdAssetName)}</span>
+				<span class="row-amount"
+					>{formatWithUnit(
+						new CoinAmount($accountBalance.bal.hbd, Coin.hbd, true),
+						hbdAssetName
+					)}</span
+				>
 			</div>
 			<span class="coin-sub">Hive Backed Dollar</span>
 		</div>
@@ -65,9 +70,21 @@
 			<div class="name-row">
 				<span class="coin-name">
 					s{hbdAssetName}
-					<span class="tooltip-inline"><InfoToolip>s{hbdAssetName} is {hbdAssetName} that remains transferable while earning {$sHbdAprStore !== null ? `${$sHbdAprStore}%` : '~12%'} APR</InfoToolip></span>
+					<span class="tooltip-inline"
+						><InfoToolip
+							>s{hbdAssetName} is {hbdAssetName} that remains transferable while earning {$sHbdAprStore !==
+							null
+								? `${$sHbdAprStore}%`
+								: '~12%'} APR</InfoToolip
+						></span
+					>
 				</span>
-				<span class="row-amount">{formatWithUnit(new CoinAmount($accountBalance.bal.hbd_savings, Coin.hbd, true), hbdAssetName)}</span>
+				<span class="row-amount"
+					>{formatWithUnit(
+						new CoinAmount($accountBalance.bal.hbd_savings, Coin.hbd, true),
+						hbdAssetName
+					)}</span
+				>
 			</div>
 			<span class="coin-sub">Liquid Hive Dollar Savings</span>
 		</div>
@@ -79,7 +96,12 @@
 			<div class="row-info">
 				<div class="name-row">
 					<span class="coin-name">{hbdAssetName} Unstaking</span>
-					<span class="row-amount">{formatWithUnit(new CoinAmount($accountBalance.bal.pending_hbd_unstaking, Coin.hbd, true), hbdAssetName)}</span>
+					<span class="row-amount"
+						>{formatWithUnit(
+							new CoinAmount($accountBalance.bal.pending_hbd_unstaking, Coin.hbd, true),
+							hbdAssetName
+						)}</span
+					>
 				</div>
 			</div>
 		</div>
@@ -90,7 +112,12 @@
 		<div class="row-info">
 			<div class="name-row">
 				<span class="coin-name">{hiveAssetName}</span>
-				<span class="row-amount">{formatWithUnit(new CoinAmount($accountBalance.bal.hive, Coin.hive, true), hiveAssetName)}</span>
+				<span class="row-amount"
+					>{formatWithUnit(
+						new CoinAmount($accountBalance.bal.hive, Coin.hive, true),
+						hiveAssetName
+					)}</span
+				>
 			</div>
 			<span class="coin-sub">Native Hive Token</span>
 		</div>
@@ -101,9 +128,14 @@
 		<div class="row-info">
 			<div class="name-row">
 				<span class="coin-name">{hiveAssetName} Consensus</span>
-				<span class="row-amount">{formatWithUnit(new CoinAmount($accountBalance.bal.hive_consensus, Coin.hive, true), hiveAssetName)}</span>
+				<span class="row-amount"
+					>{formatWithUnit(
+						new CoinAmount($accountBalance.bal.hive_consensus, Coin.hive, true),
+						hiveAssetName
+					)}</span
+				>
 			</div>
-			<span class="coin-sub">Hive Consensus</span>
+			<span class="coin-sub">Staked to secure the network</span>
 		</div>
 	</div>
 
@@ -113,7 +145,12 @@
 			<div class="row-info">
 				<div class="name-row">
 					<span class="coin-name">{hiveAssetName} Unstaking</span>
-					<span class="row-amount">{formatWithUnit(new CoinAmount($accountBalance.bal.consensus_unstaking, Coin.hive, true), hiveAssetName)}</span>
+					<span class="row-amount"
+						>{formatWithUnit(
+							new CoinAmount($accountBalance.bal.consensus_unstaking, Coin.hive, true),
+							hiveAssetName
+						)}</span
+					>
 				</div>
 			</div>
 		</div>
@@ -124,9 +161,11 @@
 		<div class="row-info">
 			<div class="name-row">
 				<span class="coin-name">Bitcoin</span>
-				<span class="row-amount">{new CoinAmount($accountBalance.bal.btc, Coin.btc, true).toPrettyString()}</span>
+				<span class="row-amount"
+					>{new CoinAmount($accountBalance.bal.btc, Coin.btc, true).toPrettyString()}</span
+				>
 			</div>
-			<span class="coin-sub">Bitcoin Native Asset Mapping</span>
+			<span class="coin-sub">Bitcoin, mapped 1:1 from the vault</span>
 		</div>
 	</div>
 

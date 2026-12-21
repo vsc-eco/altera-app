@@ -49,7 +49,7 @@
 
 	function leave() {
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- static root navigation; resolve() not exported in this kit version
-		goto('/');
+		goto('/portfolio');
 	}
 
 	/** Map a thrown reown/wagmi error to user-readable copy (ported from StakeHBDModal). */
@@ -97,8 +97,8 @@
 			// has it by the time this page renders, but guard rather than pass a
 			// null through (the old modal passed it unchecked — a latent TS error).
 			if (!isBtcWallet && !wagmiConfig) {
-				setStatus('Wallet connection not ready — please try again.', true);
-				return new Error('Wallet connection not ready — please try again.');
+				setStatus('Wallet connection not ready - please try again.', true);
+				return new Error('Wallet connection not ready - please try again.');
 			}
 			try {
 				const result = isBtcWallet
@@ -201,6 +201,10 @@
 	.stake-flow-col {
 		min-width: 0;
 		width: 100%;
+		/* No global border-box in this project, so the padding below would be
+		   added to the 100% width and overflow the column on a phone — the
+		   same bug as the deposit and withdraw layouts had. */
+		box-sizing: border-box;
 		/* Match the deposit page's flow-column width so the timeline cards
 		   read identically across /deposit, /withdraw and /stake. */
 		max-width: 44rem;

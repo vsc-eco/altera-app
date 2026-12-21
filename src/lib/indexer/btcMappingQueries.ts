@@ -1,4 +1,5 @@
-import { hasuraQuery, hasuraQueryRaw } from './query';
+import { BTC_MAPPING_CONTRACT_ID } from '$lib/constants';
+import { fetchAllEventRows, hasuraQuery, hasuraQueryRaw } from './query';
 
 // Common indexer fields present on every BTC mapping event row.
 interface BtcMappingEventBase {
@@ -13,6 +14,9 @@ export interface BtcDepositEvent extends BtcMappingEventBase {
 	amount: string; // satoshis
 	recipient: string; // recipient VSC DID
 	sender: string; // sender BTC address
+	/** Set by markSwapRoutedDeposits: the deposit was a swap, so this BTC never
+	 *  stayed on the recipient's Magi balance. */
+	swapRouted?: boolean;
 }
 
 // btc_mapping_unmap_events — emitted on `unmap` (VSC → BTC withdrawal)
@@ -33,6 +37,53 @@ export interface BtcTransferEvent extends BtcMappingEventBase {
 	amount: string; // satoshis
 	from_addr: string; // sender VSC DID
 	to_addr: string; // recipient VSC DID
+}
+
+/**
+ * Mark the deposits that were swaps.
+ *
+ * A Bitcoin deposit with a swap instruction is indexed as a deposit to the swap's
+ * recipient: the mapping contract writes the same map log for both kinds
+ * (btc-mapping-contract mapping.go, `createMapLog(from, metadata.Recipient, ...)`).
+ * The recipient's BTC balance never rises, though. The contract credits ITSELF and
+ * the router pulls exactly that amount out of the contract's own balance in the
+ * same transaction, so a transfer from the contract's address with the deposit's
+ * amount and transaction hash is the tell. Each such transfer marks one deposit.
+ *
+ * Checked 2026-12-19 on mainnet: with the marked deposits left out, the replayed
+ * balance of all 108 accounts that ever held mapped BTC equals the contract's
+ * `a-<did>` state key (4 accounts were off before, by the swapped amounts).
+ * Every map transaction so far has carried one deposit (61 of 61). If one ever
+ * carries two deposits of the same amount for different accounts, one of them a
+ * swap, this per-account read cannot tell which one was the swap.
+ */
+export async function markSwapRoutedDeposits<
+	T extends { indexer_tx_hash: string; amount: number | string }
+>(deposits: T[]): Promise<(T & { swapRouted: boolean })[]> {
+	const hashes = [...new Set(deposits.map((d) => d.indexer_tx_hash).filter(Boolean))];
+	const pulled = new Map<string, number[]>();
+	for (let i = 0; i < hashes.length; i += 50) {
+		const rows = await fetchAllEventRows<{ indexer_tx_hash: string; amount: number | string }>(
+			'btc_mapping_transfer_events',
+			'indexer_tx_hash amount',
+			{
+				indexer_contract_id: { _eq: BTC_MAPPING_CONTRACT_ID },
+				from_addr: { _eq: `contract:${BTC_MAPPING_CONTRACT_ID}` },
+				indexer_tx_hash: { _in: hashes.slice(i, i + 50) }
+			}
+		);
+		for (const r of rows) {
+			const list = pulled.get(r.indexer_tx_hash) ?? [];
+			list.push(Number(r.amount));
+			pulled.set(r.indexer_tx_hash, list);
+		}
+	}
+	return deposits.map((d) => {
+		const list = pulled.get(d.indexer_tx_hash);
+		const at = list ? list.indexOf(Number(d.amount)) : -1;
+		if (at >= 0) list!.splice(at, 1);
+		return { ...d, swapRouted: at >= 0 };
+	});
 }
 
 /**
@@ -172,7 +223,14 @@ export async function fetchBtcDepositsByRecipient(
 		}
 	`;
 	const data = await hasuraQuery(query, { recipient, limit, beforeHeight: heightCursor });
-	return (data?.btc_mapping_deposit_events as BtcDepositEvent[] | undefined) ?? [];
+	const events = (data?.btc_mapping_deposit_events as BtcDepositEvent[] | undefined) ?? [];
+	try {
+		return await markSwapRoutedDeposits(events);
+	} catch (err) {
+		// Labelling only: the rows still list, just without the swap label.
+		console.error('Failed to check which BTC deposits were swaps', err);
+		return events;
+	}
 }
 
 /**

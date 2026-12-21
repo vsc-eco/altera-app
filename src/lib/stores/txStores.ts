@@ -1,5 +1,10 @@
 import { writable, derived, get } from 'svelte/store';
-import { type GetTransactions$result, GetTransactionsStore } from '$houdini';
+import {
+	type GetTransactions$result,
+	GetTransactionsStore,
+	GetLedgerTxsStore,
+	GetTransactionsByIdsStore
+} from '$houdini';
 import { getLocalTransactions, removeLocalTransaction } from '$lib/stores/localStorageTxs';
 import { blockSync } from '../../routes/(authed)/transactions/getDateFromBlockHeight';
 import moment from 'moment';
@@ -8,6 +13,7 @@ import { clearLastPaidCache } from '$lib/sendswap/utils/sendUtils';
 import { type BtcDepositEvent, fetchBtcDepositsByRecipient } from '$lib/indexer/btcMappingQueries';
 import { type EvmDepositEvent, fetchEvmDepositsByRecipient } from '$lib/indexer/evmMappingQueries';
 import { queryOnce } from '$lib/queryOnce';
+import { ledgerRecordTxIds } from '$lib/ledgerRecords';
 
 type MagiTransaction = NonNullable<GetTransactions$result['findTransaction']>[number];
 
@@ -52,6 +58,16 @@ export function depositRowKey(event: {
 }
 
 export const magiTxsStore = writable<TransactionInter[]>([]);
+/**
+ * Transactions this account did not sign but was credited (or debited) by, found
+ * through their ledger entry: an EVM/BTC bridge swap settled by the bridge
+ * operator, or any contract that pays the user. `magiTxsStore` cannot hold them
+ * — it is the `byAccount` (signer) page, and its length is the server offset for
+ * "load more", so mixing other rows into it would make paging skip signer txs.
+ * Kept separate for the same reason btcDepositStore is, and merged in
+ * `allTransactionsStore`, which deduplicates by transaction id.
+ */
+export const ledgerTxsStore = writable<TransactionInter[]>([]);
 export const localTxsStore = writable<TransactionInter[]>([]);
 export const btcDepositStore = writable<BtcDepositEvent[]>([]);
 /** ETH/USDC deposits the EVM bridge credited to this account (indexer). */
@@ -165,9 +181,16 @@ function deduplicate(txs: TransactionInter[]) {
 
 // Create a derived store that combines and sorts transactions
 export const allTransactionsStore = derived(
-	[magiTxsStore, localTxsStore, btcDepositStore, evmDepositStore],
-	([$magiTxsStore, $localTxsStore, $btcDepositStore, $evmDepositStore]) => {
-		const vscItems: TxListItem[] = deduplicate([...$magiTxsStore, ...$localTxsStore]).map((tx) => ({
+	[magiTxsStore, ledgerTxsStore, localTxsStore, btcDepositStore, evmDepositStore],
+	([$magiTxsStore, $ledgerTxsStore, $localTxsStore, $btcDepositStore, $evmDepositStore]) => {
+		// Signer rows first, so a transaction this account BOTH signed and was
+		// credited by keeps the copy the paginated query returned (deduplicate
+		// keeps the first of each id) and the ledger copy is dropped.
+		const vscItems: TxListItem[] = deduplicate([
+			...$magiTxsStore,
+			...$ledgerTxsStore,
+			...$localTxsStore
+		]).map((tx) => ({
 			kind: 'vsc',
 			tx
 		}));
@@ -269,6 +292,71 @@ export async function fetchEvmDeposits(
 	}
 }
 
+/**
+ * Fetch the transactions that credited or debited this account's ledger without
+ * it signing them, and merge them into `ledgerTxsStore`.
+ *
+ * Two steps, because no single mainnet-served filter does it (GetLedgerTxs.gql
+ * has the why): find the ledger records, then hydrate the transactions they
+ * belong to. Transactions already in the signer page are skipped, so the second
+ * query only asks for rows the list does not have.
+ *
+ * `limit` is the number of TRANSACTIONS wanted; the ledger query asks for more
+ * records than that, since one transaction can own several of this account's
+ * legs (a Hive-funded swap debits HIVE and credits HBD in one).
+ */
+export async function fetchLedgerTxs(
+	did: string,
+	type: 'set' | 'update' | 'extend',
+	limit = 12
+): Promise<void> {
+	if (!did) return;
+	useStoresFor(did);
+	try {
+		let toBlock: number | undefined;
+		if (type === 'extend') {
+			const current = get(ledgerTxsStore);
+			if (current.length === 0) return;
+			toBlock = Math.min(...current.map((tx) => tx.anchr_height)) - 1;
+			if (toBlock < 0) return;
+		}
+		const records = await queryOnce(new GetLedgerTxsStore(), {
+			variables: { did, limit: limit * 4, toBlock },
+			policy: 'NetworkOnly'
+		});
+		if (storesDid !== did) return; // the stores moved to another account meanwhile
+		const ids = ledgerRecordTxIds(
+			records.data?.findLedgerTXs ?? [],
+			limit,
+			new Set(get(magiTxsStore).map((tx) => tx.id))
+		);
+		if (ids.length === 0) {
+			if (type === 'set') ledgerTxsStore.set([]);
+			return;
+		}
+		const hydrated = await queryOnce(new GetTransactionsByIdsStore(), {
+			variables: { ids },
+			policy: 'NetworkOnly'
+		});
+		if (storesDid !== did) return;
+		const txs = toTransactionInter(hydrated.data?.findTransaction ?? []);
+		if (type === 'set') {
+			ledgerTxsStore.set(txs);
+			return;
+		}
+		if (txs.length === 0) return;
+		ledgerTxsStore.update((current) => {
+			const byId = new Map(current.map((tx) => [tx.id, tx]));
+			for (const tx of txs) byId.set(tx.id, tx);
+			return Array.from(byId.values());
+		});
+	} catch (e) {
+		if ((e as Error)?.name !== 'AbortError') {
+			console.error('Failed to fetch ledger-credited transactions', e);
+		}
+	}
+}
+
 export function updateTxsFromLocalStorage(did: string) {
 	const txs = getLocalTransactions();
 	let hasThisAcc = [];
@@ -299,6 +387,7 @@ export function updateTxsFromLocalStorage(did: string) {
 
 export function clearAllStores() {
 	magiTxsStore.set([]);
+	ledgerTxsStore.set([]);
 	localTxsStore.set([]);
 	btcDepositStore.set([]);
 	evmDepositStore.set([]);

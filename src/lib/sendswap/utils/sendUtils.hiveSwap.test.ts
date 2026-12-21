@@ -179,7 +179,11 @@ describe('send(): a Hive wallet swapping its Magi balance', () => {
 		const [approve, router] = calls();
 		expect(JSON.parse(approve.payload).asset).toBe('usdc');
 		// Exact to the wei: a Number would have rounded it (2^53 < 1.9e16).
-		expect(JSON.parse(router.payload).min_amount_out).toBe('19000000000000077');
+		// The OsaSwap fee is on: the minimum is checked after its 25 bps, and
+		// scaled in BigInt (18 decimals do not fit a Number).
+		// 19000000000000077 - floor(47500000000000.19) (the contract floors the fee).
+		expect(JSON.parse(router.payload).min_amount_out).toBe('18952500000000077');
+		expect(JSON.parse(router.payload)).toMatchObject({ beneficiary: 'hive:altera.app', ref_bps: 25 });
 		expect(JSON.parse(router.payload)).toMatchObject({ asset_in: 'USDC', asset_out: 'ETH', destination_chain: 'ETH', recipient: ETH_TO });
 	});
 

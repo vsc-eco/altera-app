@@ -53,7 +53,7 @@ describe('isLightningWithdrawFlow', () => {
 });
 
 describe('computeNetToAmountSmallest', () => {
-	it('subtracts both gateway and Altera fees for lightning withdraw', () => {
+	it('subtracts both gateway and OsaSwap fees for lightning withdraw', () => {
 		const net = computeNetToAmountSmallest({
 			rawToAmount: 8000,
 			gatewayFeeAmount: 202,

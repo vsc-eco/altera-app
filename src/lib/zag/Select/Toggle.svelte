@@ -89,8 +89,8 @@
 		}
 	}
 	[data-part='trigger'].dropdown {
-		border: 1px solid rgba(255, 255, 255, 0.08);
-		background-color: rgba(0, 0, 0, 0.25);
+		border: 1px solid var(--dash-card-border);
+		background-color: var(--dash-swap-field-bg);
 		border-radius: 12px;
 		color: var(--dash-text-primary);
 		&[data-state='open'][data-placement='bottom-start'] {

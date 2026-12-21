@@ -111,7 +111,11 @@ describe('send(): a wallet account swapping its Magi balance', () => {
 			asset_in: 'BTC',
 			asset_out: 'HBD',
 			amount_in: '50000',
-			min_amount_out: '42000',
+			// The OsaSwap fee is on: 25 bps comes off the output before the
+			// contract checks the minimum, so the minimum is scaled the same.
+			min_amount_out: '41895',
+			beneficiary: 'hive:altera.app',
+			ref_bps: 25,
 			// CHANGED by M1 (11-17 review, facelift 7d42ac8): kept on Magi pays
 			// the address it was given ("Send to address" + Magi). The swap card
 			// resets toUsername to the signed-in account unless an address is
@@ -158,7 +162,9 @@ describe('send(): a wallet account swapping its Magi balance', () => {
 			asset_out: 'HIVE',
 			recipient: 'hive:alice',
 			destination_chain: 'HIVE',
-			min_amount_out: '390000'
+			min_amount_out: '389025',
+			beneficiary: 'hive:altera.app',
+			ref_bps: 25
 		});
 	});
 

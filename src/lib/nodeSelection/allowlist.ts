@@ -45,7 +45,7 @@ export function isAllowedNodeUrl(raw: string): boolean {
  * ALTERA-GQL-LOCALHOST-SSRF-1: the server-side GraphQL proxy's upstream rule.
  * isAllowedNodeUrl lets a browser's manual node override point at localhost
  * (a developer running a node), but the proxy runs ON THE SERVER, where
- * "localhost" is the Altera host itself: any visitor could make it POST to
+ * "localhost" is the OsaSwap host itself: any visitor could make it POST to
  * whatever listens there (every port, http or https; URL parsing also folds
  * 2130706433 and 127.1 into 127.0.0.1). So the proxy forwards only to https
  * hosts under ALLOWED_ROOT_DOMAINS, never to a loopback name or an IP literal,

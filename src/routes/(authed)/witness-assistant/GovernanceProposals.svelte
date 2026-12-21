@@ -9,6 +9,7 @@
 	accounts and EVM logins see a notice.
 -->
 <script lang="ts">
+	import { Spinner } from '$lib/ui';
 	import {
 		FindGovernanceProposalsStore,
 		CurrentElectionStore,
@@ -17,16 +18,20 @@
 	import { getAuth } from '$lib/auth/store';
 	import { queryOnce } from '$lib/queryOnce';
 	import Card from '$lib/cards/Card.svelte';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import PillButton from '$lib/PillButton.svelte';
-	import InfoTooltip from '$lib/components/InfoTooltip.svelte';
+	// `Hint`, not `InfoTooltip`: the old tooltip portals its popover to <body>,
+	// which lands outside `.alt-root` and renders in the old dashboard palette.
+	import { Hint, Notice } from '$lib/ui';
 	import { admitSeatVoteTx, reserveVoteTx, slashRestoreVoteTx } from '$lib/magiTransactions/hive';
 	import { ADMIT_SEAT_TYPE, admitVoteExpiryBlock, requiredVotes } from '$lib/witness/admitSeat';
 	import { vscNetworkId } from '../../../client';
-	import { Landmark, Loader2, Check } from '@lucide/svelte';
+	import { Landmark, Check } from '@lucide/svelte';
 	import { CoinAmount } from '$lib/currency/CoinAmount';
 	import { Coin } from '$lib/sendswap/utils/sendOptions';
 	import { getHiveExplorerTxUrl } from '$lib/constants';
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
+	import NewProposalDialog from './NewProposalDialog.svelte';
 
 	type Proposal = FindGovernanceProposals$result['findGovernanceProposals'][number];
 
@@ -44,12 +49,12 @@
 			.replace(/^hive:/, '');
 	const isKnownType = (t: string) =>
 		t === 'reserve_payout' || t === 'slash_restore' || t === ADMIT_SEAT_TYPE;
-	const isAdmitSeat = (t: string) => t === ADMIT_SEAT_TYPE;
 
-	// A seat admission carries no amount and needs the ubo_id its round was
-	// opened with, which the API does not return — so the row takes it as input
-	// and admitSeatVoteTx proves it hashes to this proposal id before signing.
+	// A seat admission carries no amount and needs the ubo_id the round was
+	// opened with, which the API does not return — so each such row takes it as
+	// input and admitSeatVoteTx proves it hashes to this proposal id.
 	let uboInput = $state<Record<string, string>>({});
+	const isAdmitSeat = (t: string) => t === ADMIT_SEAT_TYPE;
 
 	// Elected witness set for the current consensus election. Only its members
 	// may cast a governance vote — the on-chain reserve_vote op rejects everyone
@@ -71,10 +76,10 @@
 	}
 
 	let isWitness = $derived(!!username && witnessAccounts?.has(normalizeAccount(username)) === true);
-	// ceil(2/3) of the POA SEATS. No seat-registry query exists, so this is
-	// sized from the current committee: identical today (16 of 16), an
-	// under-count for a seat temporarily out of the election. Shown as an
-	// approximation only — it never blocks a vote; the node is the real gate.
+	// Approval bar: ceil(2/3) of the POA SEATS. The API exposes no seat-registry
+	// query, so we size it from the current committee — identical today (16 of
+	// 16) but an under-count if a seat is temporarily out of the election, so it
+	// is shown as an approximation, never used to block a vote.
 	let approxRequired = $derived(witnessAccounts ? requiredVotes(witnessAccounts.size) : 0);
 	// A reserve_vote is a Hive Active-key custom_json — needs a Hive account
 	// (Aioha provider, not EVM) AND membership in the elected witness set.
@@ -233,209 +238,225 @@
 	}
 </script>
 
-<Card>
-	<header class="head">
-		<div>
-			<h3>
-				<Landmark size={18} />
-				Governance proposals
-				<InfoTooltip>
-					Open witness-vote proposals — reserve disbursements and wrongful-slash restorations.
-					Voting signs a custom_json with your witness account's Active key. Only elected witnesses
-					can vote. <a href="https://docs.magiprotocol.com" target="_blank" rel="noopener"
-						>Learn more →</a
-					>
-				</InfoTooltip>
-			</h3>
-			<p class="lead">
-				Review each open proposal and cast your approval vote. A vote is final once broadcast.
+<OsaGlow>
+	<Card>
+		<header class="head">
+			<div>
+				<h3>
+					<Landmark size={18} />
+					Governance proposals
+					<Hint size={16}>
+						Open witness-vote proposals - reserve disbursements and wrongful-slash restorations.
+						Voting signs a custom_json with your witness account's Active key. Only elected
+						witnesses can vote.
+						<a href="https://docs.magiprotocol.com" target="_blank" rel="noopener">Learn more →</a>
+					</Hint>
+				</h3>
+				<p class="lead">
+					Review each open proposal and cast your approval vote. A vote is final once broadcast.
+				</p>
+			</div>
+			<!-- Opening a round is the same op as voting on one (the first
+			     `vsc.admit_vote` IS the proposal), so it belongs on this card
+			     rather than in a panel of its own. Gated by the card's own
+			     election query so there is a single source of truth. -->
+			<NewProposalDialog canOpen={canVote} onOpened={fetchProposals} />
+		</header>
+
+		{#if !canVote}
+			<!-- `Notice` carries no outer margin of its own (it takes the gap of
+			     whatever lays it out); this card stacks its children with plain
+			     margins, so the spacing lives here. -->
+			<div class="notice-slot">
+				<Notice tone="info">
+					{#if !username || !auth.value?.aioha}
+						Connect a Hive wallet to vote.
+					{:else if witnessLoadError}
+						Couldn't verify your witness status - retrying. Voting stays disabled until the current
+						election loads.
+					{:else if witnessAccounts === null}
+						Verifying witness status…
+					{:else}
+						Only elected witnesses can vote on governance proposals. Your account (<code
+							>@{username}</code
+						>) isn't in the current consensus committee.
+					{/if}
+				</Notice>
+			</div>
+		{/if}
+
+		{#if load === 'loading'}
+			<p class="empty loading">
+				<WaveLoading />Loading open proposals…
 			</p>
-		</div>
-	</header>
-
-	{#if !canVote}
-		<p class="notice">
-			{#if !username}
-				Governance voting requires a Hive witness account. Please <a href="/logout">logout</a> and sign
-				in with a Hive account to vote.
-			{:else if !auth.value?.aioha}
-				Governance voting needs your Hive Active key — connect with a Hive wallet (Keychain,
-				PeakVault, …) to vote.
-			{:else if witnessLoadError}
-				Couldn't verify your witness status — retrying. Voting stays disabled until the current
-				election loads.
-			{:else if witnessAccounts === null}
-				Verifying witness status…
-			{:else}
-				Only elected witnesses can vote on governance proposals. Your account (<code
-					>@{username}</code
-				>) isn't in the current consensus committee.
-			{/if}
-		</p>
-	{/if}
-
-	{#if load === 'loading'}
-		<p class="empty loading">
-			<WaveLoading />Loading open proposals…
-		</p>
-	{:else if load === 'error'}
-		<p class="empty error">Couldn't load governance proposals: {loadError}</p>
-	{:else if proposals.length === 0}
-		<p class="empty">No open governance proposals right now.</p>
-	{:else}
-		<ul class="list">
-			{#each proposals as p (p.proposalId)}
-				{@const ui = uiFor(p.proposalId)}
-				{@const voted = hasVoted(p)}
-				<li class="row">
-					<div class="row-main">
-						<div class="row-head">
-							<span class="kind kind-{p.type}">{typeLabel(p.type)}</span>
-							{#if !isAdmitSeat(p.type)}
-								<strong class="amount"
-									>{new CoinAmount(p.amount, Coin.hive, true).toPrettyString()}</strong
-								>
-							{/if}
-							<span class="votes"
-								>{p.votes.length} vote{p.votes.length === 1
-									? ''
-									: 's'}{#if isAdmitSeat(p.type) && approxRequired}
-									<span class="of">of ~{approxRequired} needed</span>
-								{/if}</span
-							>
-						</div>
-						<div class="row-meta">
-							{#if p.type === 'reserve_payout'}
-								<span>to <code>@{p.recipient}</code></span>
-								{#if p.reason}<span class="dot">·</span><span class="reason">{p.reason}</span>{/if}
-							{:else if p.type === 'slash_restore'}
-								<span>restore <code>@{p.slashedAccount}</code></span>
-								{#if p.evidenceKind}<span class="dot">·</span><span>{p.evidenceKind}</span>{/if}
-							{:else if isAdmitSeat(p.type)}
-								<span>admit <code>@{p.beneficiary}</code> to the seat registry</span>
-								<span class="dot">·</span>
-								<span title="A round that expires is not fatal — a later vote starts a fresh one."
-									>round closes at block {admitVoteExpiryBlock(
-										Number(p.creationBlock),
-										vscNetworkId
-									).toLocaleString()}</span
-								>
-							{/if}
-							<span class="dot">·</span>
-							<span title={p.proposalId}>id <code>{shortId(p.proposalId)}</code></span>
-						</div>
-						{#if isAdmitSeat(p.type) && canVote && !voted}
-							<label class="ubo">
-								<span class="ubo-label">UBO id</span>
-								<input
-									type="text"
-									spellcheck="false"
-									autocomplete="off"
-									placeholder="e.g. ubo-2026-0007"
-									value={uboInput[p.proposalId] ?? ''}
-									oninput={(e) => (uboInput[p.proposalId] = e.currentTarget.value)}
-								/>
-								<small class="ubo-help"
-									>The vetting reference this round was opened with. It is part of the proposal id,
-									so it must match exactly — we check that before signing. Ask whoever opened the
-									round.</small
-								>
-							</label>
-						{/if}
-						{#if ui.error}<p class="row-error">{ui.error}</p>{/if}
-						{#if ui.status}<p class="row-status">{ui.status}</p>{/if}
-					</div>
-					<div class="row-action">
-						{#if voted}
-							<span class="voted"><Check size={15} /> Voted</span>
-						{:else}
-							<PillButton
-								styleType="invert"
-								theme="primary"
-								disabled={!canVote ||
-									ui.busy ||
-									!isKnownType(p.type) ||
-									(isAdmitSeat(p.type) && !(uboInput[p.proposalId] ?? '').trim())}
-								onclick={() => vote(p)}
-							>
-								{#if ui.busy}
-									<Loader2 size={15} class="spin" /> Signing…
-								{:else}
-									Vote
-								{/if}
-							</PillButton>
-						{/if}
-					</div>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-
-	<!-- Past proposals — read-only history (settled / expired), visible to all,
-	     paginated on demand. No vote action. -->
-	<div class="history">
-		<h4 class="history-title">Past proposals</h4>
-		{#if historyLoad === 'loading' && pastProposals.length === 0}
-			<p class="empty loading"><WaveLoading />Loading history…</p>
-		{:else if historyLoad === 'error' && pastProposals.length === 0}
-			<p class="empty error">Couldn't load past proposals: {historyError}</p>
-		{:else if pastProposals.length === 0}
-			<p class="empty">No past proposals yet.</p>
+		{:else if load === 'error'}
+			<p class="empty error">Couldn't load governance proposals: {loadError}</p>
+		{:else if proposals.length === 0}
+			<p class="empty">No open governance proposals right now.</p>
 		{:else}
 			<ul class="list">
-				{#each pastProposals as p (p.proposalId)}
+				{#each proposals as p (p.proposalId)}
+					{@const ui = uiFor(p.proposalId)}
+					{@const voted = hasVoted(p)}
 					<li class="row">
 						<div class="row-main">
 							<div class="row-head">
 								<span class="kind kind-{p.type}">{typeLabel(p.type)}</span>
-								<strong class="amount"
-									>{new CoinAmount(p.amount, Coin.hive, true).toPrettyString()}</strong
-								>
-								<span class="outcome outcome-{p.status}"
-									>{p.status === 'applied' ? 'Approved' : 'Expired'}</span
+								{#if !isAdmitSeat(p.type)}
+									<strong class="amount"
+										>{new CoinAmount(p.amount, Coin.hive, true).toPrettyString()}</strong
+									>
+								{/if}
+								<span class="votes"
+									>{p.votes.length} vote{p.votes.length === 1
+										? ''
+										: 's'}{#if isAdmitSeat(p.type) && approxRequired}
+										<span class="of">of ~{approxRequired} needed</span>
+									{/if}</span
 								>
 							</div>
 							<div class="row-meta">
 								{#if p.type === 'reserve_payout'}
 									<span>to <code>@{p.recipient}</code></span>
+									{#if p.reason}<span class="dot">·</span><span class="reason">{p.reason}</span
+										>{/if}
 								{:else if p.type === 'slash_restore'}
 									<span>restore <code>@{p.slashedAccount}</code></span>
-								{/if}
-								<span class="dot">·</span>
-								<span>{p.votes.length} vote{p.votes.length === 1 ? '' : 's'}</span>
-								{#if p.appliedBlock}<span class="dot">·</span><span>block {p.appliedBlock}</span
-									>{/if}
-								{#if p.appliedTxId}
+									{#if p.evidenceKind}<span class="dot">·</span><span>{p.evidenceKind}</span>{/if}
+								{:else if isAdmitSeat(p.type)}
+									<span>admit <code>@{p.beneficiary}</code> to the seat registry</span>
 									<span class="dot">·</span>
-									<a
-										class="explorer-link"
-										href={getHiveExplorerTxUrl(p.appliedTxId)}
-										target="_blank"
-										rel="noopener">view tx ↗</a
+									<span title="A round that expires is not fatal - a later vote starts a fresh one."
+										>round closes at block {admitVoteExpiryBlock(
+											Number(p.creationBlock),
+											vscNetworkId
+										).toLocaleString()}</span
 									>
 								{/if}
+								<span class="dot">·</span>
+								<span title={p.proposalId}>id <code>{shortId(p.proposalId)}</code></span>
 							</div>
+							{#if isAdmitSeat(p.type) && canVote && !voted}
+								<label class="ubo">
+									<span class="ubo-label">
+										UBO id
+										<Hint size={14}>
+											The vetting reference for the candidate's ultimate beneficial owner. It is
+											part of the proposal id, so it must be exactly the value this round was opened
+											with - we check that it hashes to this proposal before signing. Ask whoever
+											opened the round.
+										</Hint>
+									</span>
+									<input
+										type="text"
+										spellcheck="false"
+										autocomplete="off"
+										placeholder="e.g. ubo-2026-0007"
+										value={uboInput[p.proposalId] ?? ''}
+										oninput={(e) => (uboInput[p.proposalId] = e.currentTarget.value)}
+									/>
+								</label>
+							{/if}
+							{#if ui.error}<p class="row-error">{ui.error}</p>{/if}
+							{#if ui.status}<p class="row-status">{ui.status}</p>{/if}
+						</div>
+						<div class="row-action">
+							{#if voted}
+								<span class="voted"><Check size={15} /> Voted</span>
+							{:else}
+								<PillButton
+									styleType="invert"
+									theme="primary"
+									disabled={!canVote ||
+										ui.busy ||
+										!isKnownType(p.type) ||
+										(isAdmitSeat(p.type) && !(uboInput[p.proposalId] ?? '').trim())}
+									onclick={() => vote(p)}
+								>
+									{#if ui.busy}
+										<Spinner size={15} inline label="Loading" /> Signing…
+									{:else}
+										Vote
+									{/if}
+								</PillButton>
+							{/if}
 						</div>
 					</li>
 				{/each}
 			</ul>
-			{#if historyHasMore}
-				<div class="more-button">
-					<PillButton
-						styleType="text-subtle"
-						disabled={historyLoading}
-						onclick={() => fetchHistory()}
-					>
-						<span class="sm-caption">{historyLoading ? 'Loading…' : 'Load more'}</span>
-					</PillButton>
-				</div>
-			{/if}
 		{/if}
-	</div>
-</Card>
+
+		<!-- Past proposals — read-only history (settled / expired), visible to all,
+		     paginated on demand. No vote action. -->
+		<div class="history">
+			<h4 class="history-title">Past proposals</h4>
+			{#if historyLoad === 'loading' && pastProposals.length === 0}
+				<p class="empty loading"><WaveLoading />Loading history…</p>
+			{:else if historyLoad === 'error' && pastProposals.length === 0}
+				<p class="empty error">Couldn't load past proposals: {historyError}</p>
+			{:else if pastProposals.length === 0}
+				<p class="empty">No past proposals yet.</p>
+			{:else}
+				<ul class="list">
+					{#each pastProposals as p (p.proposalId)}
+						<li class="row">
+							<div class="row-main">
+								<div class="row-head">
+									<span class="kind kind-{p.type}">{typeLabel(p.type)}</span>
+									<strong class="amount"
+										>{new CoinAmount(p.amount, Coin.hive, true).toPrettyString()}</strong
+									>
+									<span class="outcome outcome-{p.status}"
+										>{p.status === 'applied' ? 'Approved' : 'Expired'}</span
+									>
+								</div>
+								<div class="row-meta">
+									{#if p.type === 'reserve_payout'}
+										<span>to <code>@{p.recipient}</code></span>
+									{:else if p.type === 'slash_restore'}
+										<span>restore <code>@{p.slashedAccount}</code></span>
+									{/if}
+									<span class="dot">·</span>
+									<span>{p.votes.length} vote{p.votes.length === 1 ? '' : 's'}</span>
+									{#if p.appliedBlock}<span class="dot">·</span><span>block {p.appliedBlock}</span
+										>{/if}
+									{#if p.appliedTxId}
+										<span class="dot">·</span>
+										<a
+											class="explorer-link"
+											href={getHiveExplorerTxUrl(p.appliedTxId)}
+											target="_blank"
+											rel="noopener">view tx ↗</a
+										>
+									{/if}
+								</div>
+							</div>
+						</li>
+					{/each}
+				</ul>
+				{#if historyHasMore}
+					<div class="more-button">
+						<PillButton
+							styleType="text-subtle"
+							disabled={historyLoading}
+							onclick={() => fetchHistory()}
+						>
+							<span class="sm-caption">{historyLoading ? 'Loading…' : 'Load more'}</span>
+						</PillButton>
+					</div>
+				{/if}
+			{/if}
+		</div>
+	</Card>
+</OsaGlow>
 
 <style lang="scss">
 	.head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 1rem;
+		flex-wrap: wrap;
 		margin-bottom: 1.25rem;
 	}
 	h3 {
@@ -453,10 +474,8 @@
 		max-width: 38rem;
 		line-height: 1.45;
 	}
-	.notice {
-		margin: 0 0 1rem;
-		font-size: 0.85rem;
-		color: var(--dash-text-secondary);
+	.notice-slot {
+		margin-bottom: 1rem;
 	}
 
 	.list {
@@ -474,8 +493,8 @@
 		gap: 0.75rem;
 		padding: 0.85rem 1rem;
 		border-radius: 12px;
-		border: 1px solid rgba(255, 255, 255, 0.08);
-		background: rgba(255, 255, 255, 0.03);
+		border: 1px solid var(--dash-card-border);
+		background: var(--dash-chip);
 	}
 	.row-main {
 		display: flex;
@@ -504,12 +523,16 @@
 		letter-spacing: 0.06em;
 		padding: 0.18rem 0.5rem;
 		border-radius: 4px;
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-secondary);
 	}
 	.kind.kind-reserve_payout {
 		background: rgba(111, 106, 248, 0.22);
 		color: #b0acff;
+	}
+	.kind.kind-slash_restore {
+		background: rgba(230, 150, 60, 0.22);
+		color: #ffc48a;
 	}
 	.kind.kind-admit_seat {
 		background: rgba(80, 200, 160, 0.22);
@@ -519,14 +542,19 @@
 		margin-left: 0.3rem;
 		opacity: 0.8;
 	}
+	/* UBO id entry on an admission row: the one field a follow-on voter must
+	   supply, since the API does not return the ubo_id of an open round. */
 	.ubo {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.35rem 0.55rem;
+		gap: 0.4rem 0.55rem;
 		margin-top: 0.55rem;
 	}
 	.ubo-label {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
 		font-size: 0.78rem;
 		color: var(--dash-text-secondary);
 	}
@@ -545,20 +573,11 @@
 		outline: 2px solid var(--dash-accent, #6f6af8);
 		outline-offset: 1px;
 	}
-	.ubo-help {
-		flex: 1 1 100%;
-		font-size: 0.72rem;
-		color: var(--dash-text-secondary);
-	}
-	.kind.kind-slash_restore {
-		background: rgba(230, 150, 60, 0.22);
-		color: #ffc48a;
-	}
 	/* ── Past proposals (history) ── */
 	.history {
 		margin-top: 1.5rem;
 		padding-top: 1.25rem;
-		border-top: 1px solid rgba(255, 255, 255, 0.08);
+		border-top: 1px solid var(--dash-card-border);
 	}
 	.history-title {
 		margin: 0 0 0.75rem;
@@ -581,7 +600,7 @@
 		color: #8fdc9b;
 	}
 	.outcome-expired {
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-muted);
 	}
 	.explorer-link {
@@ -603,7 +622,7 @@
 	.row-meta code {
 		font-family: 'Noto Sans Mono', monospace;
 		font-size: 0.78em;
-		background: rgba(255, 255, 255, 0.06);
+		background: var(--dash-chip-hover);
 		padding: 0.05rem 0.3rem;
 		border-radius: 4px;
 		color: var(--dash-text-primary);
@@ -652,17 +671,6 @@
 	.empty.error {
 		color: var(--error-text, #ff8585);
 		font-style: normal;
-	}
-	:global(.spin) {
-		animation: spin 1s linear infinite;
-	}
-	@keyframes spin {
-		from {
-			transform: rotate(0deg);
-		}
-		to {
-			transform: rotate(360deg);
-		}
 	}
 
 	@media (max-width: 600px) {

@@ -3,7 +3,7 @@
 	import { CoinAmount, formatUsd } from '$lib/currency/CoinAmount';
 	import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 	import moment from 'moment';
-	import { requireTxState } from '$lib/sendswap/utils/txState.svelte';
+	import { requireTxState, SwapTxState } from '$lib/sendswap/utils/txState.svelte';
 	import { goto } from '$app/navigation';
 	import PieTimer from '$lib/components/PieTimer.svelte';
 	import PillButton from '$lib/PillButton.svelte';
@@ -16,8 +16,11 @@
 	import { numberFormatLanguage } from '$lib/constants';
 	import {
 		ALTERA_FEE_BPS,
-		ALTERA_FEE_USD_THRESHOLD
+		swapPaysAlteraFee
 	} from '$lib/magiTransactions/hive/vscOperations/swap';
+	import { describeEvmWithdraw } from '$lib/magiTransactions/eth/withdrawFee';
+	import { payoutArrival } from '$lib/magiTransactions/eth/payoutFee';
+	import { evmProofFee } from '$lib/stores/currentBalance';
 
 	const txState = requireTxState();
 
@@ -73,10 +76,15 @@
 	let toCoin = $derived(txState.to?.coin ?? Coin.unk);
 	function prettyWithDisplayUnit(amt: CoinAmount<Coin>): string {
 		const isNegative = amt.amount < 0;
-		const n = Math.abs(amt.amount) / 10 ** amt.coin.decimalPlaces;
+		// At most 8 places, rounded down, as the swap card: ETH printed all 18
+		// ("0.002237650225251909 ETH" for a minimum).
+		const shown = Math.min(amt.coin.decimalPlaces, 8);
+		const n =
+			Math.floor(Math.abs(amt.amount) / 10 ** (amt.coin.decimalPlaces - shown)) / 10 ** shown;
 		const formatter = new Intl.NumberFormat(numberFormatLanguage, {
 			useGrouping: true,
-			minimumFractionDigits: amt.coin.decimalPlaces
+			minimumFractionDigits: shown,
+			maximumFractionDigits: shown
 		});
 		const unit =
 			amt.coin.value === Coin.hive.value
@@ -94,20 +102,60 @@
 				inUsd = amount.toNumber();
 			});
 	});
+	// Same single rule as the transaction and the Review screen. This used to
+	// be a fourth copy of the old one (output must leave Magi, never HIVE/HBD,
+	// over a USD threshold), so a receipt could disagree with what was charged.
+	// Only a swap pays it (a withdrawal, deposit or transfer has no router call).
 	const alteraFeeApplies = $derived(
-		!!txState.to &&
-			txState.to.network.value !== Network.magi.value &&
-			toCoin.value !== Coin.hive.value &&
-			toCoin.value !== Coin.hbd.value &&
-			inUsd >= ALTERA_FEE_USD_THRESHOLD
+		txState.kind === 'swap' && swapPaysAlteraFee()
 	);
 	const alteraFeeAmount = $derived.by(() => {
 		if (!alteraFeeApplies) return undefined;
-		const out = new CoinAmount(txState.toAmount, toCoin);
-		const feeSmallest = Math.floor((out.amount * ALTERA_FEE_BPS) / 10000);
+		// 25 bps of the swap's output BEFORE the fee (dex main.go:385), as
+		// Review shows it: `toAmount` is already after it, and 0.25% of that
+		// read a unit low.
+		const raw = txState instanceof SwapTxState ? txState.expectedOutput : undefined;
+		const outSmallest =
+			raw && /^\d+$/.test(raw) ? Number(raw) : new CoinAmount(txState.toAmount, toCoin).amount;
+		const feeSmallest = Math.floor((outSmallest * ALTERA_FEE_BPS) / 10000);
 		if (feeSmallest <= 0) return undefined;
 		return new CoinAmount(feeSmallest, toCoin, true);
 	});
+	// An ETH or USDC withdrawal to Ethereum: what arrives (less the gas the
+	// bridge holds, unless ETH's gas went on top), as Review showed it.
+	const evmWithdraw = $derived(
+		txState.kind === 'withdraw' || txState.kind === 'transfer' ? txState.evmWithdrawFee : undefined
+	);
+	/**
+	 * A swap paid out on Ethereum (ETH or USDC): the bridge takes its proving
+	 * fee and the gas out of the swap's output, so what arrives is less, as the
+	 * card and Review say it (FX-1). The gas is the figure the card priced
+	 * (txState.evmPayoutGas); without it, "less Ethereum gas".
+	 */
+	const evmSwapArrives = $derived.by(() => {
+		if (!(txState instanceof SwapTxState) || txState.kind !== 'swap') return undefined;
+		const to = txState.to;
+		if (!to || to.network.value !== Network.ethMainnet.value) return undefined;
+		const isUsdc = to.coin.value === Coin.usdc.value;
+		if (!isUsdc && to.coin.value !== Coin.eth.value) return undefined;
+		const a = payoutArrival(
+			new CoinAmount(txState.toAmount, toCoin).amount,
+			isUsdc ? $evmProofFee.usdc : $evmProofFee.eth,
+			txState.evmPayoutGas != null
+				? { status: 'priced', fee: txState.evmPayoutGas }
+				: { status: 'unknown' }
+		);
+		return a.arrives != null
+			? `about ${prettyWithDisplayUnit(new CoinAmount(a.arrives, toCoin, true))}`
+			: `${prettyWithDisplayUnit(new CoinAmount(a.sent, toCoin, true))} less Ethereum gas`;
+	});
+	const evmArrives = $derived(
+		evmWithdraw
+			? describeEvmWithdraw(evmWithdraw, (u) =>
+					prettyWithDisplayUnit(new CoinAmount(u, toCoin, true))
+				).arrives
+			: evmSwapArrives
+	);
 	let today = moment().format('MMM D, YYYY');
 
 	function redirect() {
@@ -154,10 +202,19 @@
 		<div class="amount">
 			{#if isSend}
 				<span class="sm-caption">Payment to {txState.kind === 'transfer' ? txState.toDisplayName : txState.toUsername}</span>
-				<h4>
-					{prettyWithDisplayUnit(new CoinAmount(txState.fromAmount, fromCoin))}
-					{`(${formatUsd(inUsd)})`}
-				</h4>
+				{#if evmWithdraw && !evmWithdraw.arrivesExact}
+					<h4>{evmArrives}</h4>
+					<span class="sm-caption"
+						>arrives on Ethereum: {prettyWithDisplayUnit(
+							new CoinAmount(txState.fromAmount, fromCoin)
+						)} less the gas the bridge holds</span
+					>
+				{:else}
+					<h4>
+						{prettyWithDisplayUnit(new CoinAmount(txState.fromAmount, fromCoin))}
+						{`(${formatUsd(inUsd)})`}
+					</h4>
+				{/if}
 			{:else if txState.to && txState.from}
 				<div class="swap-header">
 					<span class="from-icon">
@@ -176,14 +233,18 @@
 						<CoinNetworkIcon coin={toCoin} network={txState.to.network} size={32} />
 					</span>
 					<span class="to-amt">
-						{prettyWithDisplayUnit(new CoinAmount(txState.toAmount, toCoin))}
+						{#if evmArrives}
+							{evmArrives}
+						{:else}
+							{prettyWithDisplayUnit(new CoinAmount(txState.toAmount, toCoin))}
+						{/if}
 					</span>
 				</div>
 			{/if}
 		</div>
 		{#if alteraFeeAmount}
 			<div class="altera-fee">
-				<span class="sm-caption">Altera Fee ({(ALTERA_FEE_BPS / 100).toFixed(2)}%)</span>
+				<span class="sm-caption">OsaSwap Fee ({(ALTERA_FEE_BPS / 100).toFixed(2)}%)</span>
 				<span class="content">{prettyWithDisplayUnit(alteraFeeAmount)}</span>
 			</div>
 		{/if}

@@ -11,7 +11,7 @@ export const paths: SidebarPath[] = [
 	{
 		name: 'Dashboard',
 		icon: LayoutDashboard,
-		href: '/'
+		href: '/dashboard'
 	},
 	{
 		name: 'Transactions',
@@ -26,14 +26,14 @@ export const paths: SidebarPath[] = [
 	{
 		name: 'Cross-chain Swaps',
 		icon: ArrowRightLeft,
-		href: '/swap'
+		href: '/'
 	},
 	{
 		name: 'Pools',
 		icon: Droplets,
-		href: '/swap?tab=pools'
+		href: '/pools'
 	},
-	{ name: 'Witness Assistant', icon: Eye, href: '/witness-assistant' },
+	{ name: 'Witness', icon: Eye, href: '/witness-assistant' },
 	{
 		name: 'Magi Tokens / NFTs',
 		icon: Coins,

@@ -80,6 +80,39 @@ function stubFetch(data: unknown) {
 	return mock;
 }
 
+/**
+ * Routes the feed's TWO requests: the poll, then the follow-up that hydrates
+ * the transactions found through the account's ledger records.
+ * Returns every body sent, so a test can assert what was asked for — including
+ * that the second request was not made at all.
+ */
+function stubFetchRouted(pollData: unknown, ledgerData: unknown) {
+	const bodies: string[] = [];
+	const mock = vi.fn().mockImplementation((_url: string, init: { body: string }) => {
+		bodies.push(init.body);
+		lastBody = init.body;
+		const isHydrate = init.body.includes('NotificationFeedLedgerTxs');
+		return Promise.resolve({
+			ok: true,
+			status: 200,
+			json: () => Promise.resolve({ data: isHydrate ? ledgerData : pollData })
+		});
+	});
+	vi.stubGlobal('fetch', mock);
+	return { mock, bodies };
+}
+
+/** A minimal transaction in the feed's wire shape. */
+const mkFeedTx = (id: string) => ({
+	id,
+	status: 'CONFIRMED',
+	type: 'hive',
+	anchr_ts: '2026-09-01T12:00:00',
+	first_seen: null,
+	ops: [{ type: 'transfer', index: 0, data: { from: 'hive:tibfox', to: 'hive:milo' } }],
+	ledger: []
+});
+
 const fullData = (overrides: Record<string, unknown> = {}) => ({
 	head: { last_processed_block: HEAD },
 	pending: [PENDING_UPDATE],
@@ -168,21 +201,71 @@ describe('transactions', () => {
 		expect(lastBody).not.toContain('byLedgerToFrom');
 	});
 
-	it('merges the two result sets and deduplicates by tx id', async () => {
-		const shared = {
-			id: 'tx-shared',
-			status: 'CONFIRMED',
-			type: 'hive',
-			anchr_ts: '2026-09-01T12:00:00',
-			first_seen: null,
-			ops: [{ type: 'transfer', index: 0, data: { from: 'hive:tibfox', to: 'hive:milo' } }],
-			ledger: []
-		};
-		stubFetch(
-			fullData({ txs: [shared], txsLedger: [shared, { ...shared, id: 'tx-ledger-only' }] })
+	it('merges the ledger-credited transactions and deduplicates by tx id', async () => {
+		// Two requests: the poll asks byAccount + the account's ledger record
+		// ids, then a follow-up hydrates the transactions byAccount missed.
+		const shared = mkFeedTx('tx-shared');
+		const { bodies } = stubFetchRouted(
+			fullData({
+				txs: [shared],
+				ledger: [
+					{ id: 'tx-shared:0#out', tx_id: '' },
+					{ id: 'tx-ledger-only:1#out', tx_id: '' }
+				]
+			}),
+			{ txsLedger: [mkFeedTx('tx-ledger-only')] }
 		);
 		const snap = await fetchFeed({ includeGovernance: false, did: 'hive:tibfox' });
 		expect(snap.transactions.map((t) => t.txId)).toEqual(['tx-shared', 'tx-ledger-only']);
+		// It only hydrated the one byAccount did not already return.
+		expect(bodies[1]).toContain('tx-ledger-only');
+		expect(bodies[1]).not.toContain('tx-shared');
+	});
+
+	it('finds a bridge swap the account never signed', async () => {
+		// The case this path exists for: the EVM bridge's `map` is signed by the
+		// bridge operator and credits the user, so byAccount never returns it.
+		const MAP = 'bafyreiclckgp4ftn5l2q3e5ektfgcgsebhb5nalh2fbkm3h43bpja6l75e';
+		stubFetchRouted(fullData({ txs: [], ledger: [{ id: `${MAP}:1#out`, tx_id: '' }] }), {
+			txsLedger: [mkFeedTx(MAP)]
+		});
+		const snap = await fetchFeed({ includeGovernance: false, did: 'hive:tibfox' });
+		expect(snap.transactions.map((t) => t.txId)).toEqual([MAP]);
+	});
+
+	it('makes no second request when byAccount already has everything', async () => {
+		const { bodies } = stubFetchRouted(
+			fullData({
+				txs: [mkFeedTx('tx-shared')],
+				ledger: [{ id: 'tx-shared:0#out', tx_id: '' }]
+			}),
+			{ txsLedger: [] }
+		);
+		await fetchFeed({ includeGovernance: false, did: 'hive:tibfox' });
+		expect(bodies).toHaveLength(1);
+	});
+
+	it('keeps the signer rows when the hydrate request fails', async () => {
+		const mock = vi.fn().mockImplementation((_url: string, init: { body: string }) => {
+			if (init.body.includes('NotificationFeedLedgerTxs')) {
+				return Promise.reject(new Error('upstream down'));
+			}
+			return Promise.resolve({
+				ok: true,
+				status: 200,
+				json: () =>
+					Promise.resolve({
+						data: fullData({
+							txs: [mkFeedTx('tx-shared')],
+							ledger: [{ id: 'tx-other:0#out', tx_id: '' }]
+						})
+					})
+			});
+		});
+		vi.stubGlobal('fetch', mock);
+		const snap = await fetchFeed({ includeGovernance: false, did: 'hive:tibfox' });
+		expect(snap.ok).toBe(true);
+		expect(snap.transactions.map((t) => t.txId)).toEqual(['tx-shared']);
 	});
 
 	it('names the counterparty from the ledger when the ops never mention us', () => {

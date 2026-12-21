@@ -16,108 +16,47 @@
 
 import { ActiveConsensusStore, GetAccountBalanceStore, SimulateContractCallsStore } from '$houdini';
 import { queryOnce } from '$lib/queryOnce';
+import { rcShortfallToHbd } from '$lib/calc';
 
-/** The node rejects `rc_limit` outside [1, 100000] (schema.resolvers.go). */
-export const MAX_RC_LIMIT = 100_000;
+// ⚠️ The RC arithmetic itself — the limits, the margin, the sizing and the
+// RC→HBD conversion — lives in `$lib/calc` (§7 Resource credits), with every
+// other calculation in the app. This module is the node round-trips around it.
+export {
+	MAX_RC_LIMIT,
+	RC_MARGIN,
+	BTC_PAYOUT_SWAP_MIN_RC,
+	BTC_PAYOUT_SWAP_MIN_RC_V0_15,
+	WRITE_PRICE_CUT_CONSENSUS,
+	btcPayoutSwapMinRc,
+	sizeRcLimit,
+	btcPayoutSwapRcLimit,
+	ADD_LIQUIDITY_MIN_RC,
+	ADD_LIQUIDITY_TOKEN_MIN_RC,
+	ADD_LIQUIDITY_MAX_RC,
+	APPROVE_RC_LIMIT,
+	freeRcRemaining,
+	hbdPullRcCeiling,
+	addLiquidityRcLimit,
+	maxHbdForPoolDeposit,
+	SWAP_HBD_MIN_RC,
+	SWAP_HBD_CUSTOM_MIN_RC,
+	hbdSwapRcLimit,
+	maxHbdForSwap
+} from '$lib/calc';
+export type { ActiveConsensus, InsufficientRc, RcSizing } from '$lib/calc';
 
-/**
- * Headroom over the simulated cost: chain state (e.g. which vault UTXOs an
- * unmap picks) can move between the dry run and block inclusion.
- *
- * The margin is not symmetric, which is why it is this wide. A limit set
- * higher than the call needs costs nothing: the node charges what the call
- * uses, not the cap. A limit set lower makes the call hit `gas_limit_hit`,
- * and a call that runs out of its limit is charged the WHOLE limit and still
- * fails — the user pays for the attempt and gets nothing. So the two
- * directions are not comparable, and we buy the headroom.
- *
- * 1.5x, the factor the swap path already sizes with (RC_COST_MARGIN in
- * swap.ts). It was 1.25 (the VSC explorer's factor) until review pointed out
- * the two paths disagreed for no reason.
- */
-export const RC_MARGIN = 1.5;
-
-/** `needed` is the exact cost when the dry run completed; absent when it ran
- *  out of RC first, in which case all we know is "more than `available`". */
-export type InsufficientRc = {
-	ok: false;
-	reason: 'insufficient-rc';
-	needed?: number;
-	available: number;
-};
-
-export type RcSizing = { ok: true; rcLimit: number } | InsufficientRc;
-
-/**
- * Pick the broadcast `rc_limit` for a call the dry run measured at `rcUsed`.
- *
- * `rcUsed` + margin when the account can afford it; otherwise everything the
- * account has, as long as that still covers the measured cost. Below the
- * measured cost the call is certain to fail, so report it instead.
- */
-export function sizeRcLimit(rcUsed: number, available: number): RcSizing {
-	const cap = Math.min(Math.floor(available), MAX_RC_LIMIT);
-	if (rcUsed > cap) {
-		return {
-			ok: false,
-			reason: 'insufficient-rc',
-			needed: rcUsed,
-			available: Math.floor(available)
-		};
-	}
-	const padded = Math.ceil(rcUsed * RC_MARGIN);
-	return { ok: true, rcLimit: Math.max(1, Math.min(padded, cap)) };
-}
-
-/**
- * The least a swap paid out to a BTC address costs, up to consensus 0.14.
- * Dry runs on the mainnet contracts (one vault input each):
- *   2026-11-05: 11,686 RC HBD -> BTC, 12,007 RC HIVE -> HBD -> BTC
- *   2026-11-17: 11,565 / 11,886
- *   2026-11-19: 11,685 / 12,006
- * The cost moves by about 150 RC with the BTC contract's state, and each extra
- * vault input adds about 300. Set above the dearer route with room for both:
- * a payout that passes this check and then fails on chain is charged
- * everything it sent as its limit (all the account's RC), while one the check
- * refuses keeps its RC. (It was 11,700 until 2026-11-19, under the HIVE route.)
- * Since the 0.12 BTC contract (live 2026-11-04) a withdrawal also writes its
- * settle record, so the payout costs more than the old fixed `rc_limit:
- * 10000`, and every such swap sent with it failed "cost limit exceeded".
- */
-export const BTC_PAYOUT_SWAP_MIN_RC = 12_400;
-
-/**
- * The minimum once the chain runs consensus 0.15.0. From that version the node
- * charges 1 RC for each new stored byte instead of 19 (go-vsc-node
- * params.WriteIoGasRcCost), and a payout stores about 400 new bytes (the
- * withdrawal and its settle record). Measured:
- *   mainnet 2026-11-19, repriced at 1 RC a byte: 4,485 HBD -> BTC, 4,806 HIVE
- *   testnet 2026-11-19, 0.15 live: 5,487 HBD -> BTC (387 new bytes, one input);
- *   its larger BTC contract state reads dearer, and a HIVE input adds one
- *   pool hop (about 320 on mainnet), about 5,800
- * Set above the dearest of these with room for one more vault input, for the
- * same reason as above. The free 10,000 RC pays for one payout at a time.
- */
-export const BTC_PAYOUT_SWAP_MIN_RC_V0_15 = 6_200;
-
-/** The consensus version from which a new stored byte costs 1 RC. */
-export const WRITE_PRICE_CUT_CONSENSUS = 15;
-
-/** The chain's active consensus version: the newest election's. */
-export type ActiveConsensus = { major: number; consensus: number };
-
-/**
- * The least a swap paid out to a BTC address costs under the chain's active
- * consensus version. `active` undefined means the node could not be asked: the
- * higher minimum is used then, which can only refuse a swap that would have
- * passed, never send one that fails on chain and is charged its whole limit.
- */
-export function btcPayoutSwapMinRc(active: ActiveConsensus | undefined): number {
-	if (active && active.consensus >= WRITE_PRICE_CUT_CONSENSUS) {
-		return BTC_PAYOUT_SWAP_MIN_RC_V0_15;
-	}
-	return BTC_PAYOUT_SWAP_MIN_RC;
-}
+import {
+	MAX_RC_LIMIT,
+	BTC_PAYOUT_SWAP_MIN_RC,
+	btcPayoutSwapMinRc,
+	sizeRcLimit,
+	btcPayoutSwapRcLimit,
+	SWAP_HBD_MIN_RC,
+	hbdSwapRcLimit,
+	type ActiveConsensus,
+	type InsufficientRc,
+	type RcSizing
+} from '$lib/calc';
 
 /** The chain's active consensus version (the node's newest election), or
  *  undefined when the node does not answer. Every node reports the on-chain
@@ -136,42 +75,6 @@ export async function fetchActiveConsensus(): Promise<ActiveConsensus | undefine
 /** btcPayoutSwapMinRc for the chain as it is now. */
 export async function fetchBtcPayoutSwapMinRc(): Promise<number> {
 	return btcPayoutSwapMinRc(await fetchActiveConsensus());
-}
-
-/**
- * Pick the `rc_limit` for a swap paid out to a BTC address: everything the
- * account can spend, capped at the node maximum. The node runs a Hive-origin
- * call with min(available RC, rc_limit) gas and charges only what it uses, so
- * this costs nothing over what the swap uses (the BTC unmap fallback above does
- * the same).
- *
- * `hbdPulledFromMagi` is the swap input when it is HBD already on the Magi
- * ledger (no deposit in the same transaction), else 0. The node reserves
- * (rc_limit - free RC) of the caller's HBD against RC before an HBD intent
- * pull, so the limit must leave the input amount spendable or the swap fails
- * "insufficient balance". A deposit in the same transaction adds the input
- * itself, so the account's RC before it is the bound.
- *
- * Below `minRc` the swap cannot succeed; report it before the user signs
- * instead of failing on chain. `minRc` is btcPayoutSwapMinRc of the chain's
- * active consensus version; left out, it is the higher minimum.
- */
-export function btcPayoutSwapRcLimit(
-	available: number,
-	hbdPulledFromMagi: number,
-	minRc: number = BTC_PAYOUT_SWAP_MIN_RC
-): RcSizing {
-	const spendable = Math.floor(available - Math.max(0, hbdPulledFromMagi));
-	const cap = Math.min(spendable, MAX_RC_LIMIT);
-	if (cap < minRc) {
-		return {
-			ok: false,
-			reason: 'insufficient-rc',
-			needed: minRc,
-			available: Math.max(0, spendable)
-		};
-	}
-	return { ok: true, rcLimit: cap };
 }
 
 /** The fresh RC (the node's getAccountRC) when the node answers, else
@@ -264,7 +167,7 @@ export function evmPayoutShortfallMessage(shortfall: InsufficientRc): string {
 
 export function btcPayoutShortfallMessage(shortfall: InsufficientRc): string {
 	const needed = shortfall.needed ?? BTC_PAYOUT_SWAP_MIN_RC;
-	const missingHbd = Math.ceil(Math.max(0, needed - shortfall.available) / 10) / 100;
+	const missingHbd = rcShortfallToHbd(needed, shortfall.available);
 	return (
 		`Not enough RC to pay out to a Bitcoin address: it needs at least ` +
 		`${needed.toLocaleString('en-US')} RC and you have ` +
@@ -286,6 +189,85 @@ export async function fetchAccountRc(did: string): Promise<number | undefined> {
 	} catch {
 		return undefined;
 	}
+}
+
+/**
+ * The account's spendable RC and its Magi-ledger HBD, from the one query that
+ * already returns both. Sizing an HBD-intent call needs the pair: RC alone
+ * cannot say how much of the allowance is still free (`freeRcRemaining`).
+ */
+export async function fetchRcAndHbd(
+	did: string
+): Promise<{ available: number; hbdMilli: number } | undefined> {
+	try {
+		const res = await queryOnce(new GetAccountBalanceStore(), {
+			variables: { account: did },
+			policy: 'NetworkOnly'
+		});
+		const amount = res.data?.getAccountRC?.amount;
+		const hbd = res.data?.getAccountBalance?.hbd;
+		if (amount == null) return undefined;
+		return { available: Number(amount), hbdMilli: Number(hbd ?? 0) };
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * What to tell a user whose pool deposit asks for more HBD than the node will
+ * leave spendable. Not a funding problem and not a pool problem: the node
+ * reserves the call's `rc_limit` out of HBD, less whatever of the free RC
+ * allowance is unfrozen, so the top of the balance is unreachable while the
+ * allowance is spent. Quote the cap in HBD, since that is what the user typed.
+ */
+export function poolDepositHbdCapMessage(maxHbdMilli: number, minRc: number): string {
+	const max = (maxHbdMilli / 1000).toFixed(3);
+	const held = (minRc / 1000).toFixed(3);
+	return (
+		`Not enough HBD left to pay for this deposit: you can add at most ${max} HBD ` +
+		`right now. Magi holds back ${held} HBD of your balance to pay the deposit's ` +
+		`RC, because your free RC allowance is currently used up - it frees up again ` +
+		`as recent activity ages out, or right away if you deposit more HBD to Magi.`
+	);
+}
+
+/**
+ * `hbdSwapRcLimit` on the account's fresh RC and HBD, for a swap whose input
+ * is HBD already on the Magi ledger.
+ *
+ * `cap` is the limit the route would have declared on its own
+ * (`hiveSwapRcLimit` with no sizing), kept as the ceiling. A node that cannot
+ * answer returns `undefined` rather than a refusal: the swap then goes with
+ * the route's own limit, exactly as it did before this sizing existed, instead
+ * of being blocked by a reading we could not take.
+ */
+export async function sizeHbdSwap(
+	did: string,
+	hbdPulledFromMagi: number,
+	cap: number,
+	/** SWAP_HBD_CUSTOM_MIN_RC for HBD into a custom token's pool. */
+	minRc: number = SWAP_HBD_MIN_RC
+): Promise<RcSizing | undefined> {
+	const rc = await fetchRcAndHbd(did);
+	if (!rc) return undefined;
+	return hbdSwapRcLimit(rc.available, rc.hbdMilli, hbdPulledFromMagi, cap, minRc);
+}
+
+/**
+ * What to tell a user whose swap asks for more HBD than the node will leave
+ * spendable. The pool deposit's message, for the swap: not a funding problem
+ * and not a pool problem, so quote the cap in HBD — what the user typed — and
+ * say why the top of the balance is out of reach.
+ */
+export function swapHbdCapMessage(maxHbdMilli: number, minRc: number = SWAP_HBD_MIN_RC): string {
+	const max = (maxHbdMilli / 1000).toFixed(3);
+	const held = (minRc / 1000).toFixed(3);
+	return (
+		`Not enough HBD left to pay for this swap: you can swap at most ${max} HBD ` +
+		`right now. Magi holds back ${held} HBD of your balance to pay the swap's ` +
+		`RC, because your free RC allowance is currently used up - it frees up again ` +
+		`as recent activity ages out, or right away if you deposit more HBD to Magi.`
+	);
 }
 
 /** The node's error code when a call runs out of its `rc_limit`. */
@@ -337,7 +319,7 @@ export function rcShortfallMessage(shortfall: InsufficientRc, what: string): str
 			`Deposit HBD to Magi to raise your RC, or try a smaller amount.`
 		);
 	}
-	const missingHbd = Math.ceil(Math.max(0, shortfall.needed - shortfall.available) / 10) / 100;
+	const missingHbd = rcShortfallToHbd(shortfall.needed, shortfall.available);
 	return (
 		`Not enough RC for this ${what}: it needs ${fmt(shortfall.needed)} RC and you have ` +
 		`${have}. Deposit at least ${missingHbd.toFixed(2)} HBD to Magi to cover it, ` +

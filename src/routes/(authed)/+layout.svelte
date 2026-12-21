@@ -3,6 +3,7 @@
 	import Sidebar from '$lib/Sidebar.svelte';
 	import Topbar from '$lib/Topbar/Topbar.svelte';
 	import { openModal } from '$lib/auth/reown';
+	import { openConnect } from '$lib/auth/connectModal';
 	import { ensureWalletConnection } from '$lib/auth/reown/reconnect';
 	import { getAuth } from '$lib/auth/store';
 	import { startAccountPolling, stopAccountPolling } from '$lib/stores/currentBalance';
@@ -14,9 +15,23 @@
 	import { getAccountNameFromAuth } from '$lib/getAccountName';
 	import UpdateToast from '$lib/components/UpdateToast.svelte';
 	import SwitchUserPanel from '$lib/auth/SwitchUserPanel.svelte';
+	import AltShell from '$lib/redesign/AltShell.svelte';
+	import { isRedesigned, pageWidth } from '$lib/redesign/redesignedRoutes';
+	import { isPublicRoute } from '$lib/redesign/publicRoutes';
+	import WalletChrome from '$lib/redesign/WalletChrome.svelte';
+	import { isWalletRoute } from '$lib/redesign/walletTabs';
 
 	let { children } = $props();
 	let showSidebar = $state(false);
+
+	/** Redesigned pages render in the top-bar shell; everything else keeps the
+	 *  sidebar until its own redesign lands. The auth bootstrap below (account
+	 *  polling, wallet reconnect, the login retry) is shared by both, which is
+	 *  why the switch lives here rather than in a separate route group. */
+	const redesigned = $derived(isRedesigned(page.url.pathname));
+	/** Swap and Pools read public chain data and must survive a logged-out
+	 *  visit — including the reown reconnect failing below. */
+	const isPublic = $derived(isPublicRoute(page.url.pathname));
 
 	let auth = $derived(getAuth()());
 	let username = $derived(getAccountNameFromAuth(auth));
@@ -32,6 +47,10 @@
 		startAccountPolling(auth);
 		localStorage.setItem('last_connection', auth.value.provider);
 	});
+	/** One silent reconnect attempt per page load. Without this the public
+	 *  branch below would loop: fail → cooldown → stay → try again. */
+	let reconnectTried = false;
+
 	$effect(() => {
 		if ($loginRetry === 'logout') return;
 		if ($loginRetry === 'cooldown') {
@@ -39,18 +58,31 @@
 				loginRetry.set('retry');
 				return;
 			}
+			// 🚨 This redirect was kicking logged-out visitors off the PUBLIC
+			// pages. `last_connection` survives a disconnect, so anyone who
+			// had ever connected a reown (BTC/EVM) wallet hit `/` or `/pools`,
+			// failed the silent reconnect, and got bounced — which looked
+			// exactly like the route guard still being wrong. The guard was
+			// fine; this was the redirect. A public page stays put, and the
+			// visitor connects from the Connect pill when they want to.
+			if (isPublic) return;
 			clearAllStores();
-			goto('/login');
+			// Same landing as the guard: the front door with the dialog open.
+			openConnect();
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- static route; resolve() not exported in this kit version
+			goto('/');
 			return;
 		}
-		if (!browser || auth.value || localStorage.getItem('last_connection') !== 'reown') {
-			return;
-		}
+		if (!browser || auth.value || reconnectTried) return;
+		if (localStorage.getItem('last_connection') !== 'reown') return;
+		reconnectTried = true;
 		(async () => {
 			const success = await ensureWalletConnection();
 			if (!success) {
 				loginRetry.set('cooldown');
-				openModal();
+				// Don't throw a wallet modal at someone who only opened the
+				// swap page; the Connect pill is right there.
+				if (!isPublic) openModal();
 			}
 		})();
 	});
@@ -61,25 +93,40 @@
 	});
 </script>
 
-<div class="bg-mesh"></div>
-<div class={['app-shell', { showSidebar }]}>
-	<Sidebar bind:visible={showSidebar} />
-	<div class="main-area">
-		<Topbar
-			onMenuToggle={() => {
-				showSidebar = !showSidebar;
-			}}
-		/>
-		{#if page.url.pathname === '/'}
-			<div class="welcome">
-				Welcome, <span class="welcome-address">{displayAddress}</span>
-			</div>
-		{/if}
-		<main>
+{#if redesigned}
+	<AltShell width={pageWidth(page.url.pathname)} floatingCoins={page.url.pathname === '/'}>
+		<!-- The five wallet routes are one tabbed page. Wrapping here rather
+		     than in each of them keeps the chrome in the same place as the
+		     shell switch, and leaves the routes themselves untouched. -->
+		{#if isWalletRoute(page.url.pathname)}
+			<WalletChrome>
+				{@render children()}
+			</WalletChrome>
+		{:else}
 			{@render children()}
-		</main>
+		{/if}
+	</AltShell>
+{:else}
+	<div class="bg-mesh"></div>
+	<div class={['app-shell', { showSidebar }]}>
+		<Sidebar bind:visible={showSidebar} />
+		<div class="main-area">
+			<Topbar
+				onMenuToggle={() => {
+					showSidebar = !showSidebar;
+				}}
+			/>
+			{#if page.url.pathname === '/dashboard'}
+				<div class="welcome">
+					Welcome, <span class="welcome-address">{displayAddress}</span>
+				</div>
+			{/if}
+			<main>
+				{@render children()}
+			</main>
+		</div>
 	</div>
-</div>
+{/if}
 
 <UpdateToast />
 <SwitchUserPanel />

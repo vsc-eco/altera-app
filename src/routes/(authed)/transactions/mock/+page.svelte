@@ -93,13 +93,13 @@
 	});
 </script>
 
-<document:head>
+<svelte:head>
 	<title>Mock Transactions Preview</title>
-</document:head>
+</svelte:head>
 
 <div class="page">
 	<div class="banner">
-		⚠️ Dev preview — mock data only, no real account loaded
+		⚠️ Dev preview - mock data only, no real account loaded
 	</div>
 	<div class="legend">
 		<h2>Transaction Type Coverage</h2>

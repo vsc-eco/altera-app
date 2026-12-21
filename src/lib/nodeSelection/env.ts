@@ -32,12 +32,22 @@ export const FALLBACK_INDEXER_NODES_TESTNET = [
 // entry it was the cold-start default — a browser with no auto-select cache
 // bound the whole session to a dead node before the probe could run.
 // api.okinoko.io is first-party and serves the same VSC API at /api/v1/graphql.
-export const FALLBACK_VSC_API_NODES = ['https://api.okinoko.io', 'https://vsc.techcoderx.com'];
-export const FALLBACK_VSC_API_NODES_TESTNET = ['https://magi-test.techcoderx.com'];
+// The ETH deposit's vault must be named alike by nodes of two operators
+// (bridgeDeposit.ts fetchActiveVaultAddress), which also asks these lists: so
+// each network lists three operators.
+export const FALLBACK_VSC_API_NODES = [
+	'https://api.okinoko.io',
+	'https://vsc.techcoderx.com',
+	'https://magi.milohpr.com'
+];
+export const FALLBACK_VSC_API_NODES_TESTNET = [
+	'https://magi-test.techcoderx.com',
+	'https://api-testnet.okinoko.io',
+	'https://testnet.magi.milohpr.com'
+];
 
-// Hive has one mainnet, so this list is not network-switched (the VSC testnet
-// still anchors to Hive L1). Probes run server-side, where CORS does not
-// apply, so nodes that refuse browser preflight are still usable here.
+// Probes run server-side, where CORS does not apply, so nodes that refuse a
+// browser preflight are still usable here.
 export const FALLBACK_HIVE_RPC_NODES = [
 	'https://api.hive.blog',
 	'https://api.openhive.network',
@@ -45,6 +55,16 @@ export const FALLBACK_HIVE_RPC_NODES = [
 	'https://hapi.ecency.com',
 	'https://api.syncad.com'
 ];
+/**
+ * The Magi testnet anchors to the HIVE TESTNET, not to Hive L1 — a different
+ * chain ID (`18dcf0a2…`), different assets (TESTS/TBD) and its own RPC. This
+ * list used not to be network-switched, so a testnet session read balances
+ * from api.hive.blog and broadcast there too: the node cannot verify a
+ * testnet-chain-id signature, so every transaction came back "missing active
+ * authority". `auth/hive` already pinned aioha to this host for exactly that
+ * reason; dhive and the node probe now follow.
+ */
+export const FALLBACK_HIVE_RPC_NODES_TESTNET = ['https://testnet.techcoderx.com'];
 
 /** Parse a comma-separated node list; bare hosts get https://; trailing
  *  slashes stripped; falls back to `fallback` when the result is empty. */
@@ -69,11 +89,40 @@ export const vscApiNodesTestnet = parseNodeList(
 	FALLBACK_VSC_API_NODES_TESTNET
 );
 export const hiveRpcNodes = parseNodeList(env.PUBLIC_HIVE_RPC_NODES, FALLBACK_HIVE_RPC_NODES);
+export const hiveRpcNodesTestnet = parseNodeList(
+	env.PUBLIC_HIVE_RPC_NODES_TESTNET,
+	FALLBACK_HIVE_RPC_NODES_TESTNET
+);
 
 // Contract deployer service, per network. Lives here with the node lists so
 // the widget pages hold no URLs of their own.
 export const FALLBACK_DEPLOYER_URL = 'https://deploy.okinoko.io';
 export const FALLBACK_DEPLOYER_URL_TESTNET = 'https://deploy-testnet.okinoko.io';
+
+/**
+ * The Ethereum JSON-RPC endpoints to read through, per network: one URL, or
+ * several comma separated in the order to try them.
+ *
+ * UNSET is the normal case, and then nothing here changes: AppKit reads
+ * Ethereum through Reown's Blockchain API (rpc.walletconnect.org), keyed by
+ * the Reown project id. That API is METERED — the free tier allows 2.5M calls
+ * a month and cuts off at the limit — and Ethereum reads are not rare: a
+ * phone-signed swap alone makes a dozen (balance, code, gas price, nonce,
+ * receipts), and every connected-wallet balance refresh makes more.
+ *
+ * Point this at a node you control and those reads stop counting against the
+ * project. Reown stays configured behind it as a FALLBACK (AppKit wraps the
+ * two in viem's `fallback()`, custom first), so a flaky endpoint degrades
+ * instead of breaking the app.
+ */
+export function ethRpcUrlsFor(network: Network): string[] {
+	const raw = network === 'vsc-testnet' ? env.PUBLIC_ETH_RPC_URL_TESTNET : env.PUBLIC_ETH_RPC_URL;
+	// Normalised like every other node list here — trim, https:// for a bare
+	// host, no trailing slash — and an EMPTY list is "nothing configured",
+	// which is what the caller checks. More than one is allowed: AppKit tries
+	// them in order, Reown's endpoint last.
+	return parseNodeList(raw, []);
+}
 
 export function deployerUrlFor(network: Network): string {
 	return network === 'vsc-testnet'
@@ -88,5 +137,5 @@ export function nodesFor(cat: Category, network: Network): string[] {
 	const testnet = network === 'vsc-testnet';
 	if (cat === 'indexer') return testnet ? indexerNodesTestnet : indexerNodes;
 	if (cat === 'vsc') return testnet ? vscApiNodesTestnet : vscApiNodes;
-	return hiveRpcNodes;
+	return testnet ? hiveRpcNodesTestnet : hiveRpcNodes;
 }

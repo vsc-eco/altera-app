@@ -10,6 +10,7 @@
 	PR #210). Reads from `mockData.ts` until that field is live.
 -->
 <script lang="ts">
+	import { Spinner } from '$lib/ui';
 	import { page } from '$app/state';
 	import Card from '$lib/cards/Card.svelte';
 	import Countdown from '$lib/witness/contractUpdates/Countdown.svelte';
@@ -21,7 +22,7 @@
 		contractExplorerUrl,
 		proposerTxUrl
 	} from '$lib/witness/contractUpdates/auditLinks';
-	import { ArrowLeft, ExternalLink, FileCode2, GitCompare, Loader2, User } from '@lucide/svelte';
+	import { ArrowLeft, ExternalLink, FileCode2, GitCompare, User } from '@lucide/svelte';
 
 	let state = $state<
 		{ source: 'loading' } | { source: 'loaded'; update: ContractUpdateView | undefined }
@@ -66,7 +67,7 @@
 	{#if state.source === 'loading'}
 		<Card>
 			<p class="loading-row">
-				<Loader2 size={14} class="spin" />
+				<Spinner size={14} inline label="Loading" />
 				Loading update details…
 			</p>
 		</Card>
@@ -97,7 +98,7 @@
 						<p class="lead">{update.metadata.description}</p>
 					{:else}
 						<p class="lead">
-							No registry entry for this contract — only on-chain fields are shown.
+							No registry entry for this contract - only on-chain fields are shown.
 						</p>
 					{/if}
 				</div>
@@ -208,7 +209,7 @@
 								</a>
 							</div>
 							<p class="hint">
-								No public WASM diff tool integrated yet — link is a starting point.
+								No public WASM diff tool integrated yet - link is a starting point.
 							</p>
 						</div>
 					</li>
@@ -218,7 +219,7 @@
 						<div class="link-body">
 							<span class="link-label muted">Previous code</span>
 							<p class="hint">
-								Current on-chain code CID isn't joined yet — will be fetched via
+								Current on-chain code CID isn't joined yet - will be fetched via
 								<code>findContract(byId)</code> alongside the real query.
 							</p>
 						</div>
@@ -251,7 +252,7 @@
 		transition: background-color 150ms ease;
 	}
 	.back:hover {
-		background: rgba(255, 255, 255, 0.05);
+		background: var(--dash-chip);
 		color: var(--dash-text-primary);
 	}
 
@@ -295,7 +296,7 @@
 		letter-spacing: 0.06em;
 		padding: 0.22rem 0.55rem;
 		border-radius: 4px;
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-secondary);
 	}
 	.kind.kind-pool {
@@ -319,7 +320,7 @@
 		color: #ffc48a;
 	}
 	.kind.kind-other {
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-secondary);
 	}
 	.status-pending {
@@ -379,7 +380,7 @@
 	.meta code,
 	.cid {
 		font-family: 'Noto Sans Mono', monospace;
-		background: rgba(255, 255, 255, 0.06);
+		background: var(--dash-chip-hover);
 		padding: 0.15rem 0.4rem;
 		border-radius: 4px;
 		font-size: 0.82em;
@@ -415,8 +416,8 @@
 		gap: 0.75rem;
 		padding: 0.85rem 1rem;
 		border-radius: 10px;
-		background: rgba(255, 255, 255, 0.03);
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip);
+		border: 1px solid var(--dash-card-border);
 	}
 	.code-links .muted-row {
 		opacity: 0.7;
@@ -450,7 +451,7 @@
 		text-decoration: underline;
 	}
 	.cid {
-		background: rgba(0, 0, 0, 0.25);
+		background: var(--dash-swap-field-bg);
 		padding: 0.4rem 0.55rem;
 		font-size: 0.75rem;
 		color: var(--dash-text-secondary);
@@ -470,17 +471,6 @@
 		gap: 0.4rem;
 		color: var(--dash-text-secondary);
 		font-size: 0.9rem;
-	}
-	:global(.spin) {
-		animation: spin 1s linear infinite;
-	}
-	@keyframes spin {
-		from {
-			transform: rotate(0deg);
-		}
-		to {
-			transform: rotate(360deg);
-		}
 	}
 
 	@media (max-width: 600px) {

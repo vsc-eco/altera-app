@@ -19,6 +19,13 @@
 		type BtcBrowserWallet,
 		type BtcBrowserWalletId
 	} from '$lib/magiTransactions/bitcoin/btcBrowserWallet';
+	import { requestBtcSwapDepositAddress } from '$lib/magiTransactions/bitcoin/swapDeposit';
+	import { BTC_DEPOSIT_TIME_SENTENCE } from '$lib/sendswap/utils/getNetwork';
+	import {
+		belowMinimumMessage,
+		bridgeMinimum,
+		minimumHint
+	} from '$lib/sendswap/utils/bridgeMinimums';
 
 	// `onClose` closes the parent Deposit dialog (wired via
 	// StepsMachine.extraProps to the parent Dialog's `toggle`).
@@ -121,28 +128,14 @@
 		addressLoading = true;
 		addressError = null;
 		try {
-			// Route through our own /api/mapping-bot proxy — the bot
-			// has no CORS headers so a direct browser fetch can read
-			// the status but not the response body. The proxy also
-			// selects the testnet or mainnet upstream based on the
-			// `network` field so a testnet Leather wallet gets a
-			// `tb1q…` deposit address (matching the wallet network)
-			// instead of a mainnet `bc1q…` one that Leather would
-			// reject with "Address is for incorrect network".
-			const response = await fetch('/api/mapping-bot', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					instruction: `deposit_to=${did}`,
-					network: isVscTestnet() ? 'testnet' : 'mainnet'
-				})
-			});
-			if (!response.ok) {
-				const text = await response.text();
-				throw new Error(`Mapping bot error (${response.status}): ${text}`);
-			}
-			const { address } = (await response.json()) as { address: string };
-			if (!address) throw new Error('Mapping bot returned no address');
+			// Through our own /api/mapping-bot proxy (the bot has no CORS
+			// headers), for the network's upstream so a testnet wallet gets a
+			// tb1q address; only the BTC contract's own address for this account
+			// is shown (requestBtcSwapDepositAddress checks it).
+			const address = await requestBtcSwapDepositAddress(
+				`deposit_to=${did}`,
+				isVscTestnet() ? 'testnet' : 'mainnet'
+			);
 			// The account changed while this was in flight: not its address.
 			if (auth.value?.did !== did) return;
 			btcAddress = address;
@@ -163,9 +156,7 @@
 	// bip122 users, see fetchOnChainBtcBalance).
 	let coinAmount = $state(new CoinAmount(0, Coin.btc));
 	let inputId = $state('');
-	const maxAmount = $derived(
-		getBalanceAmount($accountBalance, Coin.btc, Network.btcMainnet)
-	);
+	const maxAmount = $derived(getBalanceAmount($accountBalance, Coin.btc, Network.btcMainnet));
 	// Reserve ~5000 sats from the Max button for miner fees.
 	// Leather computes coin selection against (amount + estimated
 	// fees) and rejects with `BitcoinError: InsufficientFunds` if
@@ -187,6 +178,14 @@
 		maxAmount.amount > 0 && coinAmount.amount > maxAmount.amount
 	);
 	// The bridge does not credit less than MinDepositSats.
+	/**
+	 * The deposit floor, from the one module that knows every bridge's. The
+	 * figure is shown whether or not it is broken — a minimum that only appears
+	 * once you have typed too little is a minimum you learn by failing.
+	 */
+	const minimum = bridgeMinimum(Coin.btc.value, Network.btcMainnet.value, 'deposit');
+	const minimumLine = minimumHint(minimum, Coin.btc);
+	const belowMinLine = belowMinimumMessage(minimum, Coin.btc, 'deposit');
 	const belowMin = $derived(hasAmount && coinAmount.amount < MIN_BTC_DEPOSIT_SATS);
 	const canSign = $derived(
 		hasAmount &&
@@ -207,9 +206,8 @@
 		signStatus = 'Waiting for Bitcoin wallet approval…';
 		signError = null;
 		try {
-			const { sendBtcFromConnectedWallet } = await import(
-				'$lib/magiTransactions/bitcoin/walletSend'
-			);
+			const { sendBtcFromConnectedWallet } =
+				await import('$lib/magiTransactions/bitcoin/walletSend');
 			const sentAmount = new CoinAmount(coinAmount.amount, Coin.btc, true);
 			const txHash = await sendBtcFromConnectedWallet({
 				amountSats: coinAmount.amount,
@@ -301,11 +299,23 @@
 			<Card>
 				<div class="blurb">
 					<span><Info /></span>
+					<!-- "unique to you" and "do not save this address" read as a
+					     contradiction when they sit on the same screen. Both are
+					     true, so say them as one thought. The settlement figure
+					     also has to agree with the timeline beside it: about 6
+					     Bitcoin blocks (getNetwork.ts BTC_DEPOSIT_TIME_SENTENCE). -->
 					<p>
-						Transfer {Coin.btc.value} to this bitcoin address with your favorite wallet or exchange. This
-						address is unique to you. Please keep in mind that transaction settlement time averages about
-						30 minutes.
+						Send {Coin.btc.label} to this Bitcoin address from your wallet or exchange. It is derived
+						for you alone, and it changes when the vault rotates - so take a fresh one from this screen
+						each time rather than saving it. {BTC_DEPOSIT_TIME_SENTENCE}
 					</p>
+					<!-- This path has no amount field to enforce the floor on — the
+					     coin is sent from somewhere we do not control — so the
+					     figure has to be in the instructions, where it is read
+					     before the money moves rather than after. -->
+					{#if belowMinLine}
+						<p>{belowMinLine}</p>
+					{/if}
 				</div>
 			</Card>
 		</div>
@@ -336,9 +346,7 @@
 		{#if isReownBtc && btcAddress}
 			{#if !useSignFlow}
 				<div class="section">
-					<PillButton styleType="outline" onclick={enableSignFlow}>
-						Sign with wallet
-					</PillButton>
+					<PillButton styleType="outline" onclick={enableSignFlow}>Sign with wallet</PillButton>
 					<span class="hint">
 						Let your connected Bitcoin wallet sign the deposit directly instead of copying the
 						address manually.
@@ -356,9 +364,7 @@
 						/>
 					</div>
 					<div class="balance-row">
-						<span class="balance-label"
-							>Balance: {maxAmount.toPrettyAmountString()} BTC</span
-						>
+						<span class="balance-label">Balance: {maxAmount.toPrettyAmountString()} BTC</span>
 						<button
 							type="button"
 							class="max-btn"
@@ -374,9 +380,9 @@
 						<p class="error">Amount exceeds your wallet balance.</p>
 					{/if}
 					{#if belowMin}
-						<p class="error">
-							Send at least {MIN_BTC_DEPOSIT_SATS / 1e8} BTC: the bridge does not credit less.
-						</p>
+						<p class="error">{belowMinLine}</p>
+					{:else if minimumLine}
+						<span class="hint">{minimumLine}</span>
 					{/if}
 					{#if signError}
 						<p class="error">{signError}</p>
@@ -428,9 +434,9 @@
 						login is not changed.
 					</span>
 					{#if walletBelowMin}
-						<p class="error">
-							Send at least {MIN_BTC_DEPOSIT_SATS / 1e8} BTC: the bridge does not credit less.
-						</p>
+						<p class="error">{belowMinLine}</p>
+					{:else if minimumLine}
+						<span class="hint">{minimumLine}</span>
 					{/if}
 					{#if walletError}
 						<p class="error">{walletError}</p>
@@ -449,7 +455,6 @@
 		{/if}
 	</div>
 {/if}
-
 
 <style lang="scss">
 	.wallet-picks {

@@ -47,7 +47,7 @@
 		<span class="token outgoing">{unitFor(fromAmount.coin)}</span>
 		<span class="swap-arrow">→</span>
 		{#if failed}
-			<span class="amount none" title="Swap failed — nothing received">—</span>
+			<span class="amount none" title="Swap failed - nothing received">-</span>
 		{:else if pendingAmount}
 			<span class="amount settling"><WaveLoading size={18} /></span>
 		{:else}

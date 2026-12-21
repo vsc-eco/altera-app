@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest';
+import { isPublicRoute } from './publicRoutes';
+
+describe('isPublicRoute', () => {
+	it('lets a logged-out visitor see swap and pools', () => {
+		expect(isPublicRoute('/')).toBe(true);
+		expect(isPublicRoute('/pools')).toBe(true);
+		// `/login` is gone — a 308 to `/` (routes/login/+server.ts), not a page.
+		expect(isPublicRoute('/login')).toBe(false);
+	});
+
+	it('keeps everything that shows an account behind the guard', () => {
+		for (const p of [
+			'/portfolio',
+			'/transactions',
+			'/transfer',
+			'/deposit',
+			'/withdraw',
+			'/stake',
+			'/dashboard',
+			'/preferences'
+		]) {
+			expect(isPublicRoute(p)).toBe(false);
+		}
+	});
+});

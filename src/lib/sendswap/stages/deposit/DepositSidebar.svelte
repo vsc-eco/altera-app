@@ -7,12 +7,10 @@
 	pulls `auth` via getAuth() itself.
 -->
 <script lang="ts">
-	import Card from '$lib/cards/Card.svelte';
+	import { EmptyState, Faq } from '$lib/ui';
 	import SidePopup from '$lib/components/SidePopup.svelte';
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
-	import { getAuth } from '$lib/auth/store';
-	import { GetTransactionsStore } from '$houdini';
-	import { queryOnce } from '$lib/queryOnce';
+	import { useRecentTxs } from '../recentTxs.svelte';
 	import moment from 'moment';
 	import { type Snippet } from 'svelte';
 	// Tr.svelte and SidePopup ARE the transactions table's modal pieces —
@@ -22,8 +20,8 @@
 	// page uses for its SidePopup. End result: identical modal, no
 	// navigation, no duplicated content.
 	import Tr from '../../../../routes/(authed)/transactions/Table/tr/Tr.svelte';
-	import { getTimestamp, type TransactionInter } from '$lib/stores/txStores';
-	import { Check, ChevronDown, Clock } from '@lucide/svelte';
+	import { getTimestamp } from '$lib/stores/txStores';
+	import { Check, Clock } from '@lucide/svelte';
 
 	// ─── Recent deposits ────────────────────────────────────────────────
 	type DisplayDeposit = {
@@ -76,14 +74,8 @@
 	//   - 'loading': initial state AND fetch in flight.
 	//   - 'unauth':  auth resolved with no did. Show mock fixtures.
 	//   - 'loaded':  fetch done. Show real deposits, or an empty state.
-	const authValue = $derived(getAuth()());
-	let depositsState = $state<'unauth' | 'loading' | 'loaded'>('loading');
-	let didFetch = $state(false);
-	let realDeposits = $state<DisplayDeposit[]>([]);
-	let realTxs = $state<TransactionInter[]>([]);
-	let hasMoreDeposits = $state(false);
+	const recent = useRecentTxs();
 	const RECENT_DEPOSIT_LIMIT = 10;
-	const RAW_TX_FETCH_LIMIT = 30;
 
 	// ─── Transaction-detail modal state ─────────────────────────────────
 	let openSnippet = $state<(() => ReturnType<Snippet>) | undefined>();
@@ -98,7 +90,7 @@
 
 	function formatDepositTime(ts: string): string {
 		const m = moment(ts);
-		if (!m.isValid()) return '—';
+		if (!m.isValid()) return '-';
 		const hoursAgo = moment().diff(m, 'hours');
 		if (hoursAgo < 24) return m.fromNow();
 		const daysAgo = moment().diff(m, 'days');
@@ -116,7 +108,7 @@
 			}
 			return raw;
 		}
-		return '—';
+		return '-';
 	}
 
 	/** Pull out every deposit-typed entry from a single TransactionRecord. */
@@ -141,7 +133,7 @@
 				asset: assetRaw.toUpperCase(),
 				amount: formatAmount(entry?.amount, assetRaw),
 				source,
-				timeAgo: ts ? formatDepositTime(ts) : '—',
+				timeAgo: ts ? formatDepositTime(ts) : '-',
 				status,
 				realRef: { tx: tx.id, index }
 			});
@@ -159,7 +151,7 @@
 				asset: assetRaw.toUpperCase(),
 				amount: formatAmount(op?.data?.amount, assetRaw),
 				source,
-				timeAgo: ts ? formatDepositTime(ts) : '—',
+				timeAgo: ts ? formatDepositTime(ts) : '-',
 				status,
 				realRef: { tx: tx.id, index }
 			});
@@ -168,41 +160,26 @@
 		return out;
 	}
 
-	$effect(() => {
-		if (didFetch) return; // one-shot: don't re-fire on auth churn
-
-		if (authValue.status === 'pending') return;
-
-		didFetch = true;
-		const did = authValue.value?.did;
-
-		if (!did) {
-			depositsState = 'unauth';
-			return;
-		}
-
-		queryOnce(new GetTransactionsStore(), {
-			variables: { did, limit: RAW_TX_FETCH_LIMIT, offset: 0 },
-			policy: 'NetworkOnly'
-		})
-			.then((result) => {
-				const rawTxs = (result.data?.findTransaction ?? []) as TransactionInter[];
-				const allDeposits = rawTxs.flatMap((tx) => extractDeposits(tx));
-
-				hasMoreDeposits =
-					allDeposits.length > RECENT_DEPOSIT_LIMIT || rawTxs.length >= RAW_TX_FETCH_LIMIT;
-				realTxs = rawTxs.map((tx) => ({ ...tx, isPending: false }));
-				realDeposits = allDeposits.slice(0, RECENT_DEPOSIT_LIMIT);
-				depositsState = 'loaded';
-			})
-			.catch(() => {
-				realDeposits = [];
-				depositsState = 'loaded';
-			});
-	});
+	/**
+	 * Recent deposits come from the SHARED transaction store, not from a
+	 * query of this component's own.
+	 *
+	 * A private `GetTransactionsStore` fetch here is a concurrent query for
+	 * the same Houdini document as the rest of the app, and the loser is
+	 * ABORTED (`AbortError: aborted`) — after which the catch emptied the
+	 * list and the rail said "No recent deposits yet" over an account that
+	 * had them. A silent failure: an empty rail looks like a true result.
+	 * This rail usually won the race; the transfer rail lost it every time,
+	 * which is how it was found. `useRecentTxs` also dedupes, so a repeated
+	 * transaction can no longer collide in the keyed `{#each}` below.
+	 */
+	const allDeposits = $derived(recent.txs.flatMap((tx) => extractDeposits(tx)));
+	const realDeposits = $derived(allDeposits.slice(0, RECENT_DEPOSIT_LIMIT));
+	const realTxs = $derived(recent.txs);
+	const hasMoreDeposits = $derived(allDeposits.length > RECENT_DEPOSIT_LIMIT);
 
 	const displayDeposits = $derived<DisplayDeposit[]>(
-		depositsState === 'unauth' ? MOCK_RECENT_DEPOSITS : realDeposits
+		recent.unauth ? MOCK_RECENT_DEPOSITS : realDeposits
 	);
 
 	let activeMockDeposit = $state<DisplayDeposit | null>(null);
@@ -221,10 +198,6 @@
 	}
 
 	// ─── FAQ accordion ──────────────────────────────────────────────────
-	let openFaqIdx = $state<number | null>(null);
-	function toggleFaq(idx: number) {
-		openFaqIdx = openFaqIdx === idx ? null : idx;
-	}
 </script>
 
 <aside class="rail">
@@ -237,15 +210,19 @@
 			  - has items: the list (real for authed users with data,
 			    or mock fixtures for unauthenticated previews)
 		-->
-		{#if depositsState === 'loading'}
+		{#if recent.loading}
 			<div class="recent-loading">
 				<WaveLoading size={18} />
 			</div>
 		{:else if displayDeposits.length === 0}
-			<p class="rail-empty">No recent deposits yet.</p>
+			<EmptyState
+				title="No deposits yet"
+				description="Your next one will show up here."
+				hint="A deposit appears once its source chain confirms - instantly for Hive, about 30 minutes for Ethereum, about an hour for Bitcoin (6 blocks)."
+			/>
 		{:else}
 			<ul class="recent-list">
-				{#each displayDeposits as d (d.id)}
+				{#each displayDeposits as d, i (`${d.id}#${i}`)}
 					<li>
 						<button class="recent-item" type="button" onclick={() => handleDepositClick(d)}>
 							<div class="recent-icon" data-status={d.status}>
@@ -278,120 +255,14 @@
 		{/if}
 	</section>
 
-	<section>
-		<h5>FAQ</h5>
-		<!--
-			Plain custom accordion. Each FAQ is a Card with a trigger
-			button and conditionally-rendered content.
-		-->
-		<Card>
-			<button
-				class="faq-trigger"
-				class:open={openFaqIdx === 0}
-				type="button"
-				onclick={() => toggleFaq(0)}
-				aria-expanded={openFaqIdx === 0}
-			>
-				<span>How long does a deposit take?</span>
-				<ChevronDown class="faq-chevron" size={16} />
-			</button>
-			{#if openFaqIdx === 0}
-				<div class="faq-divider"><hr /></div>
-				<div class="faq-body">
-					<p>Depends on the source you pick:</p>
-					<ul>
-						<li><strong>Hive Mainnet</strong> — instant once your block confirms</li>
-						<li><strong>Lightning</strong> — about a minute</li>
-						<li><strong>Bitcoin Mainnet</strong> — about 10 minutes (1 confirmation)</li>
-						<li><strong>Coinbase</strong> — around 15 minutes after the card charge</li>
-					</ul>
-					<p>Each option shows its ETA in step 2.</p>
-				</div>
-			{/if}
-		</Card>
-		<Card>
-			<button
-				class="faq-trigger"
-				class:open={openFaqIdx === 1}
-				type="button"
-				onclick={() => toggleFaq(1)}
-				aria-expanded={openFaqIdx === 1}
-			>
-				<span>Are there fees?</span>
-				<ChevronDown class="faq-chevron" size={16} />
-			</button>
-			{#if openFaqIdx === 1}
-				<div class="faq-divider"><hr /></div>
-				<div class="faq-body">
-					<ul>
-						<li><strong>Hive Mainnet</strong> — free</li>
-						<li><strong>Lightning</strong> — small gateway fee (~10 sats)</li>
-						<li><strong>Bitcoin Mainnet</strong> — pays the on-chain network fee</li>
-						<li><strong>Coinbase</strong> — Coinbase&rsquo;s card-processing fee applies</li>
-					</ul>
-					<p>
-						If your route says <em>via swap</em>, an extra AMM fee from the on-chain pool applies on
-						top.
-					</p>
-				</div>
-			{/if}
-		</Card>
-		<Card>
-			<button
-				class="faq-trigger"
-				class:open={openFaqIdx === 2}
-				type="button"
-				onclick={() => toggleFaq(2)}
-				aria-expanded={openFaqIdx === 2}
-			>
-				<span>Deposit hasn&rsquo;t arrived?</span>
-				<ChevronDown class="faq-chevron" size={16} />
-			</button>
-			{#if openFaqIdx === 2}
-				<div class="faq-divider"><hr /></div>
-				<div class="faq-body">
-					<p>
-						Most deposits show as <em>pending</em> in the
-						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- static internal link; resolve() not exported in this kit version -->
-						<a href="/transactions">Transactions</a> page before confirming. If you don&rsquo;t see one:
-					</p>
-					<ol>
-						<li>For Bitcoin Mainnet, allow at least 1 on-chain confirmation (~10 min).</li>
-						<li>For Lightning, check that the invoice was actually paid (not just generated).</li>
-						<li>Refresh the Transactions page — there&rsquo;s no live polling yet.</li>
-						<li>Still missing? Share the source tx id with support.</li>
-					</ol>
-				</div>
-			{/if}
-		</Card>
-		<Card>
-			<button
-				class="faq-trigger"
-				class:open={openFaqIdx === 3}
-				type="button"
-				onclick={() => toggleFaq(3)}
-				aria-expanded={openFaqIdx === 3}
-			>
-				<span>What does &ldquo;via swap&rdquo; mean?</span>
-				<ChevronDown class="faq-chevron" size={16} />
-			</button>
-			{#if openFaqIdx === 3}
-				<div class="faq-divider"><hr /></div>
-				<div class="faq-body">
-					<p>
-						The source you picked delivers a different asset than the one you want to receive. Magi
-						accepts what the source sends, then runs an on-chain swap into your chosen asset before
-						crediting your balance.
-					</p>
-					<p>
-						For example, &ldquo;Receive HIVE&rdquo; + &ldquo;From Coinbase&rdquo; charges your card
-						as USD, deposits BTC, then swaps BTC&nbsp;→&nbsp;HIVE on the Magi DEX. The whole thing
-						happens in one flow.
-					</p>
-				</div>
-			{/if}
-		</Card>
-	</section>
+	<Faq
+		items={[
+			{ q: 'How long does a deposit take?', a: faqTiming },
+			{ q: 'Are there fees?', a: faqFees },
+			{ q: "Deposit hasn\u2019t arrived?", a: faqMissing },
+			{ q: 'What does \u201cvia swap\u201d mean?', a: faqViaSwap }
+		]}
+	/>
 </aside>
 
 <!--
@@ -403,7 +274,7 @@
 	callback then plugs `thisRowContent` into the SidePopup below.
 -->
 <div class="hidden-tr-mount" aria-hidden="true">
-	{#each realDeposits ?? [] as d (d.id)}
+	{#each realDeposits ?? [] as d, i (`${d.id}#${i}`)}
 		{#if d.realRef}
 			{@const tx = realTxs.find((t) => t.id === d.realRef!.tx)}
 			{@const op = tx?.ops?.[d.realRef.index]}
@@ -451,11 +322,67 @@
 
 <SidePopup content={openSnippet} bind:open={popupOpen} toggle={togglePopup} />
 
+{#snippet faqTiming()}
+	<p>Depends on the source you pick:</p>
+	<ul>
+		<li><strong>Hive Mainnet</strong> - instant once your block confirms</li>
+		<li><strong>Lightning</strong> - about a minute</li>
+		<li>
+			<strong>Bitcoin Mainnet</strong> - about an hour (6 Bitcoin blocks), up to two when blocks are slow
+		</li>
+		<li><strong>Coinbase</strong> - around 15 minutes after the card charge</li>
+	</ul>
+	<p>Each option shows its ETA in step 2.</p>
+{/snippet}
+
+{#snippet faqFees()}
+	<ul>
+		<li><strong>Hive Mainnet</strong> - free</li>
+		<li><strong>Lightning</strong> - small gateway fee (~10 sats)</li>
+		<li><strong>Bitcoin Mainnet</strong> - pays the on-chain network fee</li>
+		<li><strong>Coinbase</strong> - Coinbase&rsquo;s card-processing fee applies</li>
+	</ul>
+	<p>
+		If your route says <em>via swap</em>, an extra AMM fee from the on-chain pool applies on
+		top.
+	</p>
+{/snippet}
+
+{#snippet faqMissing()}
+	<p>
+		Most deposits show as <em>pending</em> in the
+		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- static internal link; resolve() not exported in this kit version -->
+		<a href="/transactions">Transactions</a> page before confirming. If you don&rsquo;t see one:
+	</p>
+	<ol>
+		<li>
+			For Bitcoin Mainnet, allow about 6 Bitcoin blocks: about an hour, up to two when blocks are
+			slow.
+		</li>
+		<li>For Lightning, check that the invoice was actually paid (not just generated).</li>
+		<li>Refresh the Transactions page - there&rsquo;s no live polling yet.</li>
+		<li>Still missing? Share the source tx id with support.</li>
+	</ol>
+{/snippet}
+
+{#snippet faqViaSwap()}
+	<p>
+		The source you picked delivers a different asset than the one you want to receive. Magi
+		accepts what the source sends, then runs an on-chain swap into your chosen asset before
+		crediting your balance.
+	</p>
+	<p>
+		For example, &ldquo;Receive HIVE&rdquo; + &ldquo;From Coinbase&rdquo; charges your card as
+		USD, deposits BTC, then swaps BTC&nbsp;&rarr;&nbsp;HIVE on the Magi DEX. The whole thing
+		happens in one flow.
+	</p>
+{/snippet}
+
 <style lang="scss">
 	$accent: #6f6af8;
 	$accent-soft: rgba(111, 106, 248, 0.16);
-	$border: rgba(255, 255, 255, 0.09);
-	$border-strong: rgba(255, 255, 255, 0.16);
+	$border: var(--dash-card-border);
+	$border-strong: var(--dash-card-border-highlight);
 	$surface: rgba(255, 255, 255, 0.035);
 	$surface-strong: rgba(255, 255, 255, 0.06);
 
@@ -477,33 +404,8 @@
 		flex-direction: column;
 		gap: 0.6rem;
 	}
-	.rail-empty {
-		margin: 0;
-		color: var(--dash-text-muted);
-		font-size: 0.85rem;
-	}
 
 	/* ── Custom FAQ accordion. */
-	:global(.faq-trigger) {
-		width: 100%;
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.75rem;
-		margin: -1.25rem;
-		padding: 1.25rem;
-		background: transparent;
-		border: none;
-		color: var(--dash-text-primary);
-		font: inherit;
-		font-weight: 500;
-		text-align: left;
-		cursor: pointer;
-		border-radius: 27px; /* match Card so hover/focus ring stays rounded */
-	}
-	:global(.faq-trigger.open) {
-		margin-bottom: 0;
-	}
 	:global(.faq-trigger) :global(.faq-chevron) {
 		flex-shrink: 0;
 		transition: transform 200ms ease;
@@ -512,57 +414,7 @@
 	:global(.faq-trigger[aria-expanded='true']) :global(.faq-chevron) {
 		transform: rotate(180deg);
 	}
-	:global(.faq-divider) {
-		padding: 0.5rem 0;
-	}
-	:global(.faq-divider hr) {
-		margin: 0;
-		border: none;
-		border-top: 1px solid rgba(255, 255, 255, 0.08);
-	}
-
-	:global(.faq-body) {
-		font-size: 0.83rem;
-		line-height: 1.5;
-		color: var(--dash-text-secondary);
-		font-weight: 400;
-	}
-	:global(.faq-body p) {
-		margin: 0 0 0.5rem;
-		font-weight: 400;
-	}
-	:global(.faq-body p:last-child) {
-		margin-bottom: 0;
-	}
 	:global(.faq-body ul),
-	:global(.faq-body ol) {
-		margin: 0.25rem 0 0.5rem;
-		padding-left: 1.1rem;
-	}
-	:global(.faq-body li) {
-		margin: 0.25rem 0;
-		font-weight: 400;
-	}
-	:global(.faq-body li::marker) {
-		color: var(--dash-text-muted);
-	}
-	:global(.faq-body strong) {
-		color: var(--dash-text-primary);
-		font-weight: 600;
-	}
-	:global(.faq-body em) {
-		font-style: italic;
-		color: var(--dash-text-primary);
-	}
-	:global(.faq-body a) {
-		color: $accent;
-		text-decoration: none;
-		border-bottom: 1px solid rgba(111, 106, 248, 0.35);
-	}
-	:global(.faq-body a:hover) {
-		border-bottom-color: $accent;
-	}
-
 	/* ── Recent deposits ──────────────────────────────────────────────── */
 	.recent-list {
 		list-style: none;
@@ -748,7 +600,7 @@
 		font-style: italic;
 		margin: 0;
 		padding: 0.6rem 0.75rem;
-		background: rgba(255, 255, 255, 0.03);
+		background: var(--dash-chip);
 		border: 1px dashed rgba(255, 255, 255, 0.1);
 		border-radius: 8px;
 	}

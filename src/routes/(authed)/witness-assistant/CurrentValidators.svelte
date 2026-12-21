@@ -17,7 +17,8 @@
 	import { NodeHeadStore, WitnessScheduleStore, CurrentElectionStore } from '$houdini';
 	import { queryOnce } from '$lib/queryOnce';
 	import Card from '$lib/cards/Card.svelte';
-	import { getHiveAccountUrl, getHiveAvatarUrl, getVscExplorerUrl } from '$lib/constants';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
+	import { getHiveAccountUrl, getHiveAvatarUrl, getVscBlocksUrl } from '$lib/constants';
 	import { Boxes, ChevronRight } from '@lucide/svelte';
 
 	type Slot = { account: string; bn: number };
@@ -113,98 +114,100 @@
 	});
 </script>
 
-<Card>
-	<div class="head">
-		<h3><Boxes size={18} /> Block production</h3>
-		<a class="live-link" href={getVscExplorerUrl()} target="_blank" rel="noopener">Live blocks ↗</a>
-	</div>
-
-	{#if prodLoad === 'error'}
-		<p class="empty error">Couldn't load the schedule: {prodError}</p>
-	{:else if currentProducer}
-		<div class="now-panel">
-			<div class="now-head">
-				<span class="now-dot" title="live"></span>
-				<span class="now-label">Now producing</span>
-			</div>
-			<a
-				class="now-account"
-				href={getHiveAccountUrl(currentProducer.account)}
-				target="_blank"
-				rel="noopener"
-			>
-				<img
-					class="avatar avatar-hero"
-					src={getHiveAvatarUrl(currentProducer.account)}
-					alt=""
-					loading="lazy"
-				/>
-				<span class="now-id">
-					<span class="now-name">@{currentProducer.account}</span>
-					<span class="now-bn">block {currentProducer.bn.toLocaleString()}</span>
-				</span>
-			</a>
+<OsaGlow>
+	<Card>
+		<div class="head">
+			<h3><Boxes size={18} /> Block production</h3>
+			<a class="live-link" href={getVscBlocksUrl()} target="_blank" rel="noopener">Live blocks ↗</a>
 		</div>
-		{#if upcoming.length}
-			<div class="upnext">
-				<span class="upnext-label">Up next</span>
-				<span class="upnext-chain">
-					{#each upcoming as s, i (s.bn)}
-						{#if i > 0}<span class="arrow">→</span>{/if}
-						<a
-							href={getHiveAccountUrl(s.account)}
-							target="_blank"
-							rel="noopener"
-							title="block {s.bn.toLocaleString()}"
-						>
-							<img
-								class="avatar"
-								src={getHiveAvatarUrl(s.account)}
-								alt=""
-								loading="lazy"
-							/>@{s.account}</a
+
+		{#if prodLoad === 'error'}
+			<p class="empty error">Couldn't load the schedule: {prodError}</p>
+		{:else if currentProducer}
+			<div class="now-panel">
+				<div class="now-head">
+					<span class="now-dot" title="live"></span>
+					<span class="now-label">Now producing</span>
+				</div>
+				<a
+					class="now-account"
+					href={getHiveAccountUrl(currentProducer.account)}
+					target="_blank"
+					rel="noopener"
+				>
+					<img
+						class="avatar avatar-hero"
+						src={getHiveAvatarUrl(currentProducer.account)}
+						alt=""
+						loading="lazy"
+					/>
+					<span class="now-id">
+						<span class="now-name">@{currentProducer.account}</span>
+						<span class="now-bn">block {currentProducer.bn.toLocaleString()}</span>
+					</span>
+				</a>
+			</div>
+			{#if upcoming.length}
+				<div class="upnext">
+					<span class="upnext-label">Up next</span>
+					<span class="upnext-chain">
+						{#each upcoming as s, i (s.bn)}
+							{#if i > 0}<span class="arrow">→</span>{/if}
+							<a
+								href={getHiveAccountUrl(s.account)}
+								target="_blank"
+								rel="noopener"
+								title="block {s.bn.toLocaleString()}"
+							>
+								<img
+									class="avatar"
+									src={getHiveAvatarUrl(s.account)}
+									alt=""
+									loading="lazy"
+								/>@{s.account}</a
+							>
+						{/each}
+					</span>
+				</div>
+			{/if}
+		{:else}
+			<div class="now-panel skeleton-panel" aria-hidden="true">
+				<div class="now-head">
+					<span class="now-dot"></span>
+					<span class="skeleton skeleton-label"></span>
+				</div>
+				<div class="now-account">
+					<span class="skeleton skeleton-avatar"></span>
+					<span class="skeleton skeleton-name"></span>
+				</div>
+			</div>
+		{/if}
+
+		<button
+			class="committee-toggle"
+			class:open={committeeOpen}
+			onclick={() => (committeeOpen = !committeeOpen)}
+		>
+			<ChevronRight size={14} />
+			Validators this epoch{#if committee.length}&nbsp;({committee.length}){/if}{#if epoch !== null}&nbsp;·
+				epoch
+				{epoch}{/if}
+		</button>
+		{#if committeeOpen}
+			{#if committee.length}
+				<div class="validators">
+					{#each committee as v (v)}
+						<a class="validator" href={getHiveAccountUrl(v)} target="_blank" rel="noopener">
+							<img class="avatar" src={getHiveAvatarUrl(v)} alt="" loading="lazy" />@{v}</a
 						>
 					{/each}
-				</span>
-			</div>
+				</div>
+			{:else}
+				<p class="empty">Loading committee…</p>
+			{/if}
 		{/if}
-	{:else}
-		<div class="now-panel skeleton-panel" aria-hidden="true">
-			<div class="now-head">
-				<span class="now-dot"></span>
-				<span class="skeleton skeleton-label"></span>
-			</div>
-			<div class="now-account">
-				<span class="skeleton skeleton-avatar"></span>
-				<span class="skeleton skeleton-name"></span>
-			</div>
-		</div>
-	{/if}
-
-	<button
-		class="committee-toggle"
-		class:open={committeeOpen}
-		onclick={() => (committeeOpen = !committeeOpen)}
-	>
-		<ChevronRight size={14} />
-		Validators this epoch{#if committee.length}&nbsp;({committee.length}){/if}{#if epoch !== null}&nbsp;·
-			epoch
-			{epoch}{/if}
-	</button>
-	{#if committeeOpen}
-		{#if committee.length}
-			<div class="validators">
-				{#each committee as v (v)}
-					<a class="validator" href={getHiveAccountUrl(v)} target="_blank" rel="noopener">
-						<img class="avatar" src={getHiveAvatarUrl(v)} alt="" loading="lazy" />@{v}</a
-					>
-				{/each}
-			</div>
-		{:else}
-			<p class="empty">Loading committee…</p>
-		{/if}
-	{/if}
-</Card>
+	</Card>
+</OsaGlow>
 
 <style lang="scss">
 	.head {
@@ -309,7 +312,7 @@
 		border-radius: 50%;
 		object-fit: cover;
 		flex-shrink: 0;
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 	}
 	.avatar-hero {
 		width: 38px;
@@ -317,9 +320,9 @@
 	}
 	/* Loading skeleton (mirrors the hero so the layout doesn't jump) */
 	.skeleton-panel {
-		background: rgba(255, 255, 255, 0.02);
-		border-color: rgba(255, 255, 255, 0.06);
-		border-left-color: rgba(255, 255, 255, 0.12);
+		background: var(--dash-chip);
+		border-color: var(--dash-card-border);
+		border-left-color: var(--dash-card-border-highlight);
 	}
 	.skeleton {
 		display: inline-block;
@@ -432,8 +435,8 @@
 		font-family: 'Noto Sans Mono', monospace;
 		color: var(--dash-text-primary);
 		text-decoration: none;
-		background: rgba(255, 255, 255, 0.05);
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip);
+		border: 1px solid var(--dash-card-border);
 		padding: 0.18rem 0.5rem;
 		border-radius: 8px;
 	}

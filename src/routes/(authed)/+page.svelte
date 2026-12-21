@@ -1,326 +1,192 @@
 <script lang="ts">
+	import SendSwap from '$lib/sendswap/SendSwap.svelte';
+	import LandingSections from '$lib/landing/LandingSections.svelte';
+	import { SITE_URL, STRUCTURED_DATA } from '$lib/seo';
 	import { getAuth } from '$lib/auth/store';
-	import Balance from '$lib/cards/Balance/Balance.svelte';
-	import PortfolioValue from '$lib/cards/Balance/PortfolioValue.svelte';
-	import StakingEarnings from '$lib/cards/StakingEarnings.svelte';
-	import Table from './transactions/Table/Table.svelte';
-	import QuickSwap from '$lib/cards/QuickSwap.svelte';
-	import HeldReturns from '$lib/cards/HeldReturns.svelte';
-	import MarketPrices from '$lib/cards/MarketPrices.svelte';
-	import ResourceCredits from '$lib/cards/ResourceCredits/ResourceCredits.svelte';
-	import { getAccountNameFromAuth } from '$lib/getAccountName';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 
-	let auth = $derived(getAuth()());
-	let username: string | undefined = $derived(getAccountNameFromAuth(auth));
-	let portfolioHeight = $state(0);
+	/**
+	 * The redesign gives Pools its own page, so the swap screen is one task and
+	 * one card. The old tabbed links (`/swap?tab=pools`, `?tab=custom-pools`)
+	 * are still in the sidebar and in the wild, so they are forwarded rather
+	 * than broken.
+	 */
+	/** The pitch below the card is for people who have not connected yet.
+	 *  Once you have an account it is just a long scroll past your own app. */
+	const connected = $derived(!!getAuth()().value);
+
+	/**
+	 * JSON-LD for search engines. It used to sit on `/login`, which rendered a
+	 * second copy of the landing page purely so a crawler had something to
+	 * read; that page is gone, and this is the URL its canonical tag named
+	 * anyway. `<` is escaped so the payload can never close the script tag
+	 * early, and the closing tag is split so it does not end this block.
+	 */
+	const structuredData =
+		'<script type="application/ld+json">' +
+		JSON.stringify(STRUCTURED_DATA).replace(/</g, '\\u003c') +
+		'</' +
+		'script>';
+
+	$effect(() => {
+		const tab = page.url.searchParams.get('tab');
+		if (tab === 'pools') {
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- static route; resolve() not exported in this kit version
+			goto('/pools', { replaceState: true });
+		} else if (tab === 'custom-pools') {
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- static route; resolve() not exported in this kit version
+			goto('/pools?kind=custom', { replaceState: true });
+		}
+	});
 </script>
 
-<document:head>
-	<title>Dashboard</title>
-</document:head>
+<svelte:head>
+	<title>Swap</title>
+	<!-- The same build answers on several hostnames; this consolidates them
+	     onto one, and `/login` onto this page with them. -->
+	<link rel="canonical" href="{SITE_URL}/" />
+	<!-- eslint-disable-next-line svelte/no-at-html-tags -- a constant built above, with `<` escaped -->
+	{@html structuredData}
+</svelte:head>
 
-<div class="dashboard-wrapper" style:--portfolio-h="{portfolioHeight}px">
-	<div class="area-balance">
-		<Balance />
-	</div>
+<div class="swap-screen">
+	<a class="eyebrow" href="https://magiprotocol.com" target="_blank" rel="noopener noreferrer">
+		<span class="dot" aria-hidden="true"></span>
+		POWERED BY MAGI NETWORK
+	</a>
 
-	<div class="area-quickswap">
-		<HeldReturns />
-		<QuickSwap />
-	</div>
+	<h1>Swap native assets</h1>
 
-	<div class="area-portfolio" bind:clientHeight={portfolioHeight}>
-		<PortfolioValue />
-		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- static route; resolve() not exported in this kit version -->
-		<StakingEarnings onStake={() => goto('/stake')} />
-	</div>
+	<SendSwap txType="swap" />
 
-	<div class="area-rc-market">
-		<div class="area-rc-inner">
-			{#if auth.value}
-				<ResourceCredits {username} />
-			{/if}
-		</div>
-		<div class="area-market-inner">
-			<MarketPrices />
-		</div>
-	</div>
-
-	<div class="area-transactions">
-		<div class="card transactions-card">
-			<div class="card-header">
-				<h4>Transaction</h4>
-				<button class="filter-btn" onclick={() => goto('/transactions')}>
-					All <span class="dropdown-arrow">&#9662;</span>
-				</button>
-			</div>
-			<div class="table-body">
-				{#if auth.value}
-					<Table did={auth.value.did} allowPopup={false} limit={12} size="small" />
-				{/if}
-			</div>
-		</div>
+	<div class="tags">
+		<span>No Fee Transfers</span>
+		<span>Non-Custodial</span>
+		<span>Any Wallet</span>
 	</div>
 </div>
 
+{#if !connected}
+	<!-- Full-bleed: the shell caps a task page's children at 760px, and these
+	     sections were drawn for the whole width. The negative inline margin
+	     walks back out of that column. -->
+	<div class="landing-below" data-fullbleed>
+		<LandingSections />
+	</div>
+{/if}
+
 <style lang="scss">
-	/* ── Shared card chrome (scoped to dashboard wrapper only) ──────────── */
-
-	.dashboard-wrapper {
-		:global(.dashboard-card),
-		:global(.card) {
-			border-color: rgba(255, 255, 255, 0.12) !important;
-			transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-			&:hover {
-				transform: translateY(-1px);
-			}
-		}
+	.landing-below {
+		/* Width comes from the shell: `data-fullbleed` on the element above
+		   opts it out of the task column and cancels `main`'s padding. */
+		margin-top: 40px;
+		/* The marquee inside is wider than the viewport by design; clip it here
+		   so it cannot add a horizontal scrollbar to the whole page. */
+		overflow-x: clip;
 	}
 
-	.card {
-		background: var(--dash-card-bg);
-		border: 1px solid var(--dash-card-border);
-		border-radius: 27px;
-		padding: 1.25rem;
-		box-shadow: var(--dash-card-shadow);
-	}
-
-	.transactions-card {
-		overflow: hidden;
-		height: 100%;
-		box-sizing: border-box;
-	}
-
-	.card-header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		margin-bottom: 1rem;
-	}
-
-	.card-header h4 {
-		color: var(--dash-text-primary);
-		font-size: 0.85rem;
-		font-weight: 600;
-		margin: 0;
-	}
-
-	.filter-btn {
-		display: flex;
-		align-items: center;
-		gap: 0.375rem;
-		background: none;
-		border: 1px solid var(--dash-card-border);
-		border-radius: 0.375rem;
-		color: var(--dash-text-secondary);
-		font-size: 0.8rem;
-		font-weight: 500;
-		padding: 0.25rem 0.625rem;
-		cursor: pointer;
-		font-family: inherit;
-		transition: border-color 0.15s;
-	}
-	.filter-btn:hover {
-		border-color: var(--dash-accent-purple);
-		color: var(--dash-text-primary);
-	}
-	.dropdown-arrow {
-		font-size: 0.65rem;
-		opacity: 0.6;
-	}
-
-	/* ── Areas that stack children vertically ────────────────────────────── */
-
-	.area-portfolio,
-	.area-rc-market {
+	.swap-screen {
 		display: flex;
 		flex-direction: column;
-		gap: 16px;
+		align-items: center;
+		gap: 0;
 	}
 
-	/* ── Default: 1 column (< 1024px) ───────────────────────────────────── */
-	/*  DOM order already matches desired visual order:
-	    balance → portfolio/staking → rc+market → quickswap → transactions  */
-
-	.dashboard-wrapper {
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
+	/* The card is the task surface and stays at the spec's 470px, while the
+	   heading above it uses the full column. */
+	.swap-screen :global(.send-internal-wrapper) {
 		width: 100%;
-		padding-bottom: 2rem;
+		max-width: 470px;
 	}
 
-	/* In single-column, cap the balance card so tokens scroll */
-	@media (max-width: 1023px) {
-		.area-balance {
-			max-height: 600px;
-			display: flex;
-			flex-direction: column;
-		}
-		.area-balance > :global(*) {
-			flex: 1;
-			min-height: 0;
-		}
+	/* The Review button, as the owner's swap redesign (17.12) draws it: the
+	   card's full width, tall, the accent gradient with a top highlight;
+	   greyed while the card is incomplete. It stays the machine's own button
+	   (NavButtons), so Review and its checks are untouched. */
+	.swap-screen :global(#send-footer.bar-fixed) {
+		padding: 12px 0 0;
+	}
+	.swap-screen :global(#send-footer .button-wrapper) {
+		width: 100%;
+		max-width: 100%;
+	}
+	.swap-screen :global(#send-footer .button-wrapper button) {
+		height: 60px;
+		width: 100%;
+		border-radius: 24px;
+		font-size: 19px;
+		font-weight: 700;
+		box-shadow:
+			0 1px 0 rgba(255, 255, 255, 0.35) inset,
+			0 8px 24px -8px rgba(111, 106, 248, 0.5);
+	}
+	.swap-screen :global(#send-footer .button-wrapper button:disabled) {
+		/* PillButton shrinks a disabled button to 98%, which left the greyed
+		   Review 5px short of the card's and the tags' edges on each side. */
+		transform: none;
+		box-shadow: none;
+		background: var(--alt-dis-bg, rgba(255, 255, 255, 0.06));
+		color: var(--alt-dis-tx, #9a9ab8);
 	}
 
-	/* ── 2-column layout (1024px – 1919px) ──────────────────────────────── */
-	/*  Row 1: balance | portfolio+staking
-	    Row 2: rc+market | quickswap
-	    Row 3: transactions (full width)                                      */
-
-	@media (min-width: 1024px) and (max-width: 1919px) {
-		.dashboard-wrapper {
-			display: grid;
-			grid-template-columns: 1fr 1fr;
-			grid-template-areas:
-				'balance   portfolio'
-				'quickswap rc-mkt'
-				'txs       txs';
-			align-items: start;
-		}
-
-		.area-balance {
-			grid-area: balance;
-			height: var(--portfolio-h);
-			display: flex;
-			flex-direction: column;
-		}
-		.area-balance > :global(*) {
-			flex: 1;
-			min-height: 0;
-		}
-		.area-portfolio {
-			grid-area: portfolio;
-		}
-		.area-rc-market {
-			grid-area: rc-mkt;
-			align-self: stretch;
-			display: flex;
-			flex-direction: column;
-		}
-		/* Both inner wrappers grow equally */
-		.area-rc-market > :global(*) {
-			flex: 1;
-			display: flex;
-			flex-direction: column;
-		}
-		/* Child components fill their wrapper */
-		.area-rc-market > :global(*) > :global(*) {
-			flex: 1;
-		}
-		.area-quickswap {
-			grid-area: quickswap;
-			height: 755px;
-			overflow: hidden;
-		}
-		.area-transactions {
-			grid-area: txs;
-			max-height: 755px;
-			display: flex;
-			flex-direction: column;
-		}
-		.area-transactions .transactions-card {
-			flex: 1;
-			display: flex;
-			flex-direction: column;
-			overflow: hidden;
-		}
-		.area-transactions .table-body {
-			flex: 1;
-			overflow-y: auto;
-			min-height: 0;
-		}
+	.eyebrow {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		padding: 6px 14px;
+		border-radius: 999px;
+		border: 1px solid var(--alt-card-border);
+		background: var(--alt-chip);
+		color: var(--alt-tx-2);
+		font-size: 11px;
+		font-weight: 700;
+		letter-spacing: 0.1em;
+		text-decoration: none;
+		white-space: nowrap;
+	}
+	.eyebrow:hover {
+		color: var(--alt-tx);
+	}
+	.dot {
+		width: 6px;
+		height: 6px;
+		border-radius: 999px;
+		background: var(--alt-green);
+		box-shadow: 0 0 8px var(--alt-green);
 	}
 
-	/* ── 3-column layout (≥ 1920px) ─────────────────────────────────────── */
-	/*  3-column grid:
-	    Row 1: balance(1) | portfolio+staking(1) | quickswap(1, spans rows 1-2)
-	    Row 2: rc(1)      | market(1)            | quickswap (continued)
-	    Row 3: txs(3)                                                          */
-
-	@media (min-width: 1920px) {
-		.dashboard-wrapper {
-			display: grid;
-			grid-template-columns: repeat(3, 1fr);
-			grid-template-areas:
-				'balance   portfolio  quickswap'
-				'rc        market     quickswap'
-				'txs       txs        txs';
-			align-items: start;
-		}
-
-		.area-balance {
-			grid-area: balance;
-			height: var(--portfolio-h);
-			display: flex;
-			flex-direction: column;
-		}
-		.area-balance > :global(*) {
-			flex: 1;
-			min-height: 0;
-		}
-		.area-portfolio {
-			grid-area: portfolio;
-		}
-
-		/* Wrapper becomes transparent — children are placed individually */
-		.area-rc-market {
-			display: contents;
-		}
-		.area-rc-inner {
-			grid-area: rc;
-			align-self: stretch;
-			display: flex;
-			flex-direction: column;
-		}
-		.area-rc-inner > :global(*) {
-			flex: 1;
-		}
-		.area-market-inner {
-			grid-area: market;
-			align-self: stretch;
-			display: flex;
-			flex-direction: column;
-		}
-		.area-market-inner > :global(*) {
-			flex: 1;
-		}
-
-		.area-quickswap {
-			grid-area: quickswap;
-			align-self: stretch;
-			overflow: hidden;
-		}
-		.area-transactions {
-			grid-area: txs;
-			align-self: start;
-			max-height: 755px;
-			display: flex;
-			flex-direction: column;
-		}
-		.area-transactions .transactions-card {
-			flex: 1;
-			display: flex;
-			flex-direction: column;
-			overflow: hidden;
-		}
-		.area-transactions .table-body {
-			flex: 1;
-			overflow-y: auto;
-			min-height: 0;
-		}
+	h1 {
+		margin: 18px 0 28px;
+		text-align: center;
+		font-size: clamp(34px, 5.4vw, 56px);
+		font-weight: 700;
+		line-height: 1.06;
+		letter-spacing: -0.025em;
+		text-wrap: balance;
+		color: var(--alt-tx);
 	}
 
-	/* ── Mobile tweaks (≤ 600px) ─────────────────────────────────────────── */
-
-	@media (max-width: 600px) {
-		.dashboard-wrapper {
-			gap: 12px;
-		}
-		.card {
-			padding: 1rem;
-			border-radius: 20px;
-		}
+	/* The row runs the Review button's full width, so its outer edges line up
+	   with the button's (owner 18.12); each tag stretches to share the room. */
+	.tags {
+		display: flex;
+		gap: 8px;
+		flex-wrap: wrap;
+		justify-content: center;
+		margin-top: 18px;
+		width: 100%;
+		max-width: 470px;
+	}
+	.tags span {
+		flex: 1 1 auto;
+		text-align: center;
+		white-space: nowrap;
+		padding: 6px 14px;
+		border-radius: 999px;
+		border: 1px solid var(--alt-card-border);
+		color: var(--alt-tx-2);
+		font-size: 12px;
+		font-weight: 600;
 	}
 </style>

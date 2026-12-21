@@ -177,7 +177,7 @@
 		border-radius: 4px;
 		font-size: 0.65rem;
 		color: var(--dash-text-muted);
-		background: rgba(255, 255, 255, 0.05);
+		background: var(--dash-chip);
 		font-family: inherit;
 	}
 	.search-bar :global(svg) {

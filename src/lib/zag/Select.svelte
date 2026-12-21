@@ -123,9 +123,9 @@
 	// 	width: calc(var(--reference-width) - 2 * (0.5rem - var(--x))) !important;
 	// }
 	[data-part='positioner'] {
-		background: linear-gradient(135deg, #0000001a, #ffffff0d);
-		backdrop-filter: blur(25px);
-		-webkit-backdrop-filter: blur(25px);
+		background: var(--dash-pop);
+		backdrop-filter: var(--dash-pop-blur);
+		-webkit-backdrop-filter: var(--dash-pop-blur);
 		border-radius: 16px;
 	}
 	[data-part='positioner'].card {
@@ -133,7 +133,7 @@
 		border-radius: 0 0 16px 16px;
 	}
 	.dropdown {
-		background: rgba(0, 0, 0, 0.25);
+		background: var(--dash-swap-field-bg);
 	}
 	div {
 		position: relative;

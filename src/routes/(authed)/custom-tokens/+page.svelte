@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import { KeyTypes } from '@aioha/aioha';
 	import { getAuth } from '$lib/auth/store';
 	import { vscNetworkId } from '../../../client';
@@ -81,15 +82,12 @@
 <h1>Magi Tokens / NFTs</h1>
 
 {#if !username}
-	<p class="error">
-		Magi token + NFT management requires a Hive account. Please
-		<a href="/logout">logout</a> and sign in with Hive.
-	</p>
+	<p class="error">Connect a Hive wallet to manage Magi tokens and NFTs.</p>
 {:else if !ready}
 	<p class="muted">Loading widget…</p>
 {/if}
 
-<div bind:this={host} class="widget-host"></div>
+<OsaGlow><div bind:this={host} class="widget-host"></div></OsaGlow>
 
 <style>
 	:global(h1) {

@@ -19,6 +19,12 @@ export interface EvmDepositEvent {
 	asset: string; // 'eth' | 'usdc'
 	l1_block: number; // the Ethereum block of the deposit
 	l1_tx_index: number; // its transaction's index in that block
+	/** Set when the deposit was routed straight into a DEX swap (the bridge's
+	 *  `sw=1` marker). Then `amount`/`asset` are what was PAID IN on Ethereum
+	 *  and no balance moved in that asset — see the filter in
+	 *  fetchEvmDepositsByRecipient. Null on a plain deposit, and on any
+	 *  indexer predating the marker. */
+	swapped?: number | null;
 }
 
 /** The table, or one of its columns, is not there yet: the indexer has not
@@ -66,6 +72,7 @@ export async function fetchEvmDepositsByRecipient(
 				asset
 				l1_block
 				l1_tx_index
+				swapped
 			}
 		}
 	`;
@@ -79,6 +86,16 @@ export async function fetchEvmDepositsByRecipient(
 		console.error('Hasura query error:', errors);
 	}
 	const rows = (data?.evm_mapping_deposit_events as EvmDepositEvent[] | undefined) ?? [];
-	// Only the assets this app knows how to show.
-	return rows.filter((r) => r.asset === 'eth' || r.asset === 'usdc');
+	return rows.filter(
+		(r) =>
+			// Only the assets this app knows how to show.
+			(r.asset === 'eth' || r.asset === 'usdc') &&
+			// A deposit routed straight into a swap is already in the list as the
+			// bridge `map` transaction, which shows BOTH sides of the trade
+			// (ContractTr's bridge-swap row). Showing this row beside it would
+			// list the same deposit twice, the second time as a credit in an
+			// asset no balance ever moved in. Filtered here rather than in the
+			// query so an indexer without the column still answers.
+			!r.swapped
+	);
 }

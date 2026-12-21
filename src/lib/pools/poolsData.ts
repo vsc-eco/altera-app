@@ -3,7 +3,7 @@ import { queryOnce } from '$lib/queryOnce';
 import { getCryptoPrices } from '$lib/sendswap/v4v/api-types/cryptoprices';
 import { fetchTokenDecimals } from '$lib/tokens/customTokens';
 import { isNativeAsset } from './assets';
-import { fetchRouterRegistrations } from './routerRegistry';
+import { fetchRouterRegistrations, type RouterRegistration } from './routerRegistry';
 import { vscNetworkId } from '../../client';
 
 export { isNativeAsset } from './assets';
@@ -19,6 +19,16 @@ import {
 	type PoolRegistryEntry,
 	type PoolAssetFee
 } from '$lib/indexer/poolQueries';
+import {
+	toDisplay,
+	formatAmountWithUnit,
+	formatPriceRatio,
+	formatUsdPrice,
+	lpShare,
+	lpPositionAmounts,
+	lpPositionUsd,
+	impliedPoolUsdPrices
+} from '$lib/calc';
 
 export type { TimeRange, UserLpPosition, PoolRegistryEntry } from '$lib/indexer/poolQueries';
 export { fetchPoolRegistry, fetchPoolLiquiditySnapshot } from '$lib/indexer/poolQueries';
@@ -64,11 +74,14 @@ export interface PoolRow {
 	usdPrice1: number;
 	/** False when the DEX router has no registration for this pool. The pool
 	 *  contract still works when called directly — that's how an unregistered
-	 *  pool can hold funds — but everything Altera does goes through the
+	 *  pool can hold funds — but everything OsaSwap does goes through the
 	 *  router, so swaps and both liquidity directions would abort. */
 	routerRegistered: boolean;
-	/** Which registration step is missing, for the UI hint. */
-	registrationMissing?: 'register_token' | 'register_pool' | 'pool_mismatch';
+	/** Which registration step is missing, for the UI hint. Includes
+	 *  `'unreadable'`, which means the router could not be read at all — the
+	 *  action still has to fail closed, but the UI must not call it a chain
+	 *  fact. Taken from `RouterRegistration` so the two cannot drift. */
+	registrationMissing?: RouterRegistration['missing'];
 }
 
 /** Which pools tab a pair belongs to. */
@@ -118,33 +131,22 @@ function hexBytesToDecimalString(hex: string | null | undefined): string | null 
 	return BigInt('0x' + h).toString();
 }
 
+/** Base units → display, or null when the key was missing entirely — which
+ *  is not the same as zero: it means "fall back to the other source". */
 function parseScaled(raw: string | null | undefined, decimals = 3): number | null {
 	if (raw == null) return null;
 	const n = Number(raw);
 	if (!Number.isFinite(n)) return null;
-	return n / 10 ** decimals;
+	return toDisplay(n, decimals);
 }
 
-function formatNum(value: number, unit: string, decimals = 3): string {
-	// ETH is 18 dp on chain; show 6 like the wallet card (the math keeps all 18).
-	const shown = unit.toUpperCase() === 'ETH' ? Math.min(decimals, 6) : decimals;
-	const formatted = value.toLocaleString(undefined, {
-		useGrouping: true,
-		minimumFractionDigits: shown,
-		maximumFractionDigits: shown
-	});
-	return unit === '$' ? `$${formatted}` : `${formatted} ${unit.toUpperCase()}`;
-}
-
-/** A per-unit USD price. Cents are fine for HIVE/HBD/BTC, but a custom token
- *  can trade far below a cent (LASSECASH ≈ $0.0007) and would read "$0.00",
- *  so sub-cent prices keep 3 significant digits instead. */
-function formatUsdPrice(value: number): string {
-	if (value > 0 && value < 0.01) {
-		return `$${value.toLocaleString(undefined, { maximumSignificantDigits: 3 })}`;
-	}
-	return formatNum(value, '$', 2);
-}
+/** Pool rows show ETH with 6 dp like the wallet card — the math keeps all 18. */
+const formatNum = (value: number, unit: string, decimals = 3): string =>
+	formatAmountWithUnit(
+		value,
+		unit,
+		unit.toUpperCase() === 'ETH' ? Math.min(decimals, 6) : decimals
+	);
 
 export function mapStateToPoolRow(
 	poolContractId: string,
@@ -170,8 +172,10 @@ export function mapStateToPoolRow(
 	const asset1Json = state['asset1'];
 	const asset0 = asset0Json ? JSON.parse(asset0Json) : null;
 	const asset1 = asset1Json ? JSON.parse(asset1Json) : null;
-	const sym0 = (asset0?.asset as string | undefined)?.toUpperCase?.() ?? fallbackSymbols?.[0] ?? 'HBD';
-	const sym1 = (asset1?.asset as string | undefined)?.toUpperCase?.() ?? fallbackSymbols?.[1] ?? 'BTC';
+	const sym0 =
+		(asset0?.asset as string | undefined)?.toUpperCase?.() ?? fallbackSymbols?.[0] ?? 'HBD';
+	const sym1 =
+		(asset1?.asset as string | undefined)?.toUpperCase?.() ?? fallbackSymbols?.[1] ?? 'BTC';
 	const pairSym0 = `${sym0}`;
 	const pairSym1 = `${sym1}`;
 
@@ -194,11 +198,9 @@ export function mapStateToPoolRow(
 	// per-user share math working.
 	const snapshot = indexerData.liquidity.snapshot;
 	const reserve0 =
-		parseScaled(state['reserve0'], dec0) ??
-		(snapshot ? snapshot.reserve0 / 10 ** dec0 : null);
+		parseScaled(state['reserve0'], dec0) ?? (snapshot ? snapshot.reserve0 / 10 ** dec0 : null);
 	const reserve1 =
-		parseScaled(state['reserve1'], dec1) ??
-		(snapshot ? snapshot.reserve1 / 10 ** dec1 : null);
+		parseScaled(state['reserve1'], dec1) ?? (snapshot ? snapshot.reserve1 / 10 ** dec1 : null);
 
 	// USD prices per unit. The price feed only quotes HIVE/HBD/BTC.
 	function getFeedUsdPrice(sym: string): number {
@@ -216,8 +218,7 @@ export function mapStateToPoolRow(
 	let usd0 = getFeedUsdPrice(sym0);
 	let usd1 = getFeedUsdPrice(sym1);
 	if (reserve0 != null && reserve1 != null && reserve0 > 0 && reserve1 > 0) {
-		if (usd0 === 0 && usd1 > 0) usd0 = (usd1 * reserve1) / reserve0;
-		else if (usd1 === 0 && usd0 > 0) usd1 = (usd0 * reserve0) / reserve1;
+		[usd0, usd1] = impliedPoolUsdPrices(usd0, usd1, reserve0, reserve1);
 	}
 	function getUsdPrice(sym: string): number {
 		const s = sym.toUpperCase();
@@ -237,10 +238,9 @@ export function mapStateToPoolRow(
 		inverse = usd1 / usd0;
 	}
 
-	const priceRatio =
-		ratio != null ? `${ratio.toFixed(8)} ${pairSym1}/${pairSym0}` : '-';
+	const priceRatio = ratio != null ? `${formatPriceRatio(ratio)} ${pairSym1}/${pairSym0}` : '-';
 	const priceInverse =
-		inverse != null ? `${inverse.toFixed(8)} ${pairSym0}/${pairSym1}` : '-';
+		inverse != null ? `${formatPriceRatio(inverse)} ${pairSym0}/${pairSym1}` : '-';
 
 	// Liquidity: prefer authoritative on-chain reserves (parsed above) over
 	// the indexer's adds-removes sum, which can drift if events are missing
@@ -260,9 +260,10 @@ export function mapStateToPoolRow(
 	const reserve0Raw = (reserve0 ?? idxAmt0) * 10 ** dec0;
 	const reserve1Raw = (reserve1 ?? idxAmt1) * 10 ** dec1;
 	const totalLpRawParsed = Number(state['total_lp']);
-	const totalLpRaw = Number.isFinite(totalLpRawParsed) && totalLpRawParsed > 0
-		? totalLpRawParsed
-		: snapshot?.totalLp ?? 0;
+	const totalLpRaw =
+		Number.isFinite(totalLpRawParsed) && totalLpRawParsed > 0
+			? totalLpRawParsed
+			: (snapshot?.totalLp ?? 0);
 
 	// Fees are collected PER ASSET (a pool takes a fee in both assets, one per
 	// swap direction). Value each asset's fees at ITS OWN price/decimals — the
@@ -371,6 +372,10 @@ export interface MyPoolRow {
 	myAmounts: [string, string]; // formatted with units
 	myAmountsRaw: [number, number]; // unscaled display units
 	myLiquidityUsd: string;
+	/** The same figure as `myLiquidityUsd`, unformatted, so callers that add
+	 *  positions up (the wallet's Pools total) do not have to parse "$1,234.56"
+	 *  back into a number. */
+	myLiquidityUsdRaw: number;
 }
 
 /**
@@ -379,10 +384,7 @@ export interface MyPoolRow {
  * already-fetched `pools` array — same source of truth as the global Pools
  * table — and only queries the indexer for the user's lp_balance.
  */
-export async function fetchMyPoolPositions(
-	did: string,
-	pools: PoolRow[]
-): Promise<MyPoolRow[]> {
+export async function fetchMyPoolPositions(did: string, pools: PoolRow[]): Promise<MyPoolRow[]> {
 	if (!did || pools.length === 0) return [];
 	const positions = await fetchUserLpPositions(did);
 	if (positions.length === 0) return [];
@@ -393,10 +395,15 @@ export async function fetchMyPoolPositions(
 	for (const pos of positions) {
 		const pool = poolByContract.get(pos.contractId);
 		if (!pool) continue; // user holds LP for a pool not currently in the loaded list
-		const share = pool.totalLpRaw > 0 ? pos.lpBalance / pool.totalLpRaw : 0;
-		const myAmt0 = (pool.reserve0Raw * share) / 10 ** pool.decimals0;
-		const myAmt1 = (pool.reserve1Raw * share) / 10 ** pool.decimals1;
-		const myUsd = myAmt0 * pool.usdPrice0 + myAmt1 * pool.usdPrice1;
+		const share = lpShare(pos.lpBalance, pool.totalLpRaw);
+		const [myAmt0, myAmt1] = lpPositionAmounts(
+			share,
+			pool.reserve0Raw,
+			pool.reserve1Raw,
+			pool.decimals0,
+			pool.decimals1
+		);
+		const myUsd = lpPositionUsd([myAmt0, myAmt1], pool.usdPrice0, pool.usdPrice1);
 		out.push({
 			id: pos.contractId,
 			contractId: pos.contractId,
@@ -411,7 +418,8 @@ export async function fetchMyPoolPositions(
 				formatNum(myAmt1, pool.pairSymbols[1], pool.decimals1)
 			],
 			myAmountsRaw: [myAmt0, myAmt1],
-			myLiquidityUsd: formatNum(myUsd, '$', 2)
+			myLiquidityUsd: formatNum(myUsd, '$', 2),
+			myLiquidityUsdRaw: myUsd
 		});
 	}
 	return out;
@@ -505,15 +513,45 @@ function storePools(range: TimeRange, rows: PoolRow[]): void {
 // Zag renders EVERY tab's content (inactive ones are just hidden), so the
 // Pools and Custom pools tabs each mount their own PoolsContent and both
 // fetch on mount. Without coalescing that doubles the whole pool load — five
-// queries per pool, twice. Calls for the same range share one round-trip and
-// the entry is dropped as soon as it settles, so nothing is ever served from
-// a stale cache; this only de-duplicates work that is genuinely in flight.
+// queries per pool, twice. Calls for the same range share one round-trip.
 const inFlightPools = new Map<TimeRange, Promise<PoolRow[]>>();
 
+/**
+ * Settled results, briefly (L11).
+ *
+ * Only in-flight work was shared, so every range switch re-ran the whole
+ * load — prices, the registry and five queries per pool — and flicking
+ * 30d → 7d → 30d paid for the 30d load twice within a second.
+ *
+ * Deliberately short, and deliberately only here: `fetchPools` feeds the
+ * pools TABLE and nothing else. The swap card quotes through `swapCalc`
+ * against its own reads, so no quote, minimum or fee is ever computed from
+ * one of these rows. `getCryptoPrices`, which this same load depends on,
+ * already accepts 30s of staleness for the same screen.
+ */
+const POOLS_TTL_MS = 30_000;
+const settledPools = new Map<TimeRange, { at: number; rows: PoolRow[] }>();
+
+/** Drops the memo, for an explicit "refresh" or after a transaction. */
+export function invalidatePools(): void {
+	settledPools.clear();
+}
+
 export function fetchPools(range: TimeRange = '30d'): Promise<PoolRow[]> {
+	const fresh = settledPools.get(range);
+	if (fresh && Date.now() - fresh.at < POOLS_TTL_MS) return Promise.resolve(fresh.rows);
+
 	const pending = inFlightPools.get(range);
 	if (pending) return pending;
-	const request = fetchPoolsUncoalesced(range).finally(() => inFlightPools.delete(range));
+	const request = fetchPoolsUncoalesced(range)
+		.then((rows) => {
+			// Only a non-empty load is worth remembering: an empty result is
+			// what a failed registry read returns, and caching that would
+			// leave the table blank for the whole TTL.
+			if (rows.length > 0) settledPools.set(range, { at: Date.now(), rows });
+			return rows;
+		})
+		.finally(() => inFlightPools.delete(range));
 	inFlightPools.set(range, request);
 	return request;
 }

@@ -1,0 +1,558 @@
+/**
+ * OsaSwap redesign — design tokens.
+ *
+ * From the swap-redesign handoff. Every value is a CSS variable on a wrapper
+ * element (`.alt-root`), NOT on `:root`, so a redesigned page and a page still
+ * on the old `--dash-*` system can coexist while the rollout happens.
+ *
+ * The tokens are prefixed `--alt-*` rather than the handoff's bare names
+ * (`--bg`, `--card`, `--tx`). The bare names are already taken: LineChart
+ * reads `--bg`, `--bg-accent` and `--fg-mid` from whatever ancestor sets them,
+ * so a `--bg` on the page wrapper would silently repaint every chart.
+ *
+ * Two appearances (dark, light) x two panel styles (glass, flat). Glass is
+ * the default and is closest to the current site; Flat drops the
+ * translucency, the blur and the mesh. `.alt-light` carries the light
+ * palette and `.alt-flat` takes the glass away, so light + flat wears both
+ * classes and neither block repeats the other.
+ */
+
+/**
+ * Reserve the scrollbar's width whether or not it is showing, so the header
+ * and the centred card do not jump sideways when a page grows tall enough to
+ * need one. Set on the scroll container itself; `overflow: auto` ancestors do
+ * not inherit it.
+ */
+html {
+	scrollbar-gutter: stable;
+}
+
+.alt-root {
+	--alt-bg: #07070e;
+	--alt-card: linear-gradient(135deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.04));
+	--alt-card-border: rgba(255, 255, 255, 0.12);
+	--alt-card-shadow: 0 8px 32px rgba(0, 0, 0, 0.3), inset 0 1px 1px rgba(255, 255, 255, 0.18);
+	--alt-card-blur: blur(14px);
+	--alt-field: rgba(0, 0, 0, 0.3);
+	--alt-field-2: rgba(0, 0, 0, 0.18);
+	--alt-field-border: rgba(255, 255, 255, 0.06);
+	--alt-tx: #ffffff;
+	--alt-tx-2: #9ca3af;
+	--alt-mut: #6b7280;
+	--alt-chip: rgba(255, 255, 255, 0.07);
+	--alt-chip-hover: rgba(255, 255, 255, 0.12);
+	--alt-pri: linear-gradient(135deg, #7b74ff 0%, #6f6af8 40%, #5b54e0 100%);
+	--alt-pri-shadow: 0 4px 20px rgba(111, 106, 248, 0.3);
+	--alt-acc-soft: rgba(111, 106, 248, 0.15);
+	--alt-acc-soft-hover: rgba(111, 106, 248, 0.25);
+	--alt-acc-tx: #a9a5ff;
+	--alt-modal: #0f1225;
+	/* Floating panels — popovers, menus, the command palette, a dialog's own
+		 card. `--alt-modal` is the opaque surface for the ones that must not let
+		 text through; this pair is for the ones that may be frosted. Flat sets
+		 it to the opaque surface and drops the blur, which is the whole point of
+		 Flat, so NO component may inline either value. */
+	--alt-pop: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.05) 100%);
+	--alt-pop-blur: blur(10px);
+	--alt-overlay: rgba(0, 0, 0, 0.55);
+	--alt-overlay-blur: blur(8px);
+	--alt-green: #4ade80;
+	--alt-green-soft: rgba(74, 222, 128, 0.12);
+	--alt-red: #ff6b6b;
+	--alt-dis-bg: rgba(255, 255, 255, 0.06);
+	--alt-dis-tx: #6b7280;
+	/* The logo art is dark-on-transparent, so dark themes invert it. */
+	--alt-logo-filter: invert(1) brightness(2);
+	--alt-magi-filter: none;
+	--alt-mesh-opacity: 1;
+	/* Ring around the flip button, so it reads as cut out of both panels. */
+	--alt-flip-ring: #0d0d18;
+
+	--alt-accent: #6f6af8;
+	--alt-accent-hover: #7b74ff;
+	--alt-accent-deep: #5b54e0;
+
+	color: var(--alt-tx);
+	font-family: 'Nunito Sans', system-ui, sans-serif;
+	letter-spacing: 0.01em;
+}
+
+.alt-root.alt-flat {
+	--alt-bg: #0a0a12;
+	--alt-card: #13131c;
+	--alt-card-border: #22222f;
+	--alt-card-shadow: none;
+	--alt-card-blur: none;
+	--alt-field: #0c0c14;
+	--alt-field-2: #0c0c14;
+	--alt-field-border: #1b1b27;
+	--alt-chip: #1b1b27;
+	--alt-chip-hover: #252533;
+	--alt-pri: #6f6af8;
+	--alt-pri-shadow: none;
+	--alt-modal: #13131c;
+	--alt-pop: var(--alt-modal);
+	--alt-pop-blur: none;
+	--alt-overlay: rgba(0, 0, 0, 0.6);
+	/* Flat means no blur ANYWHERE, scrim included: a blurred backdrop is the
+		 most expensive thing on the page, and the reason to pick Flat is often
+		 that the machine cannot afford it. */
+	--alt-overlay-blur: none;
+	--alt-dis-bg: #1b1b27;
+	--alt-mesh-opacity: 0;
+	--alt-flip-ring: #0a0a12;
+}
+
+/**
+ * Light. The values here are the ones both panel styles share, PLUS the flat
+ * ones — opaque cards, no blur, no mesh — because that is what Light has
+ * always looked like and it is what `.alt-light.alt-flat` must keep. The
+ * block below re-frosts them for Light + Glass.
+ */
+.alt-root.alt-light {
+	--alt-bg: #f2f1f6;
+	--alt-card: #ffffff;
+	--alt-card-border: rgba(111, 106, 248, 0.14);
+	--alt-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 12px 40px rgba(111, 106, 248, 0.08);
+	--alt-card-blur: none;
+	--alt-field: #f5f4fa;
+	--alt-field-2: #f5f4fa;
+	--alt-field-border: rgba(111, 106, 248, 0.08);
+	--alt-tx: #0f0e1a;
+	--alt-tx-2: #4b5563;
+	--alt-mut: #6b7280;
+	--alt-chip: rgba(111, 106, 248, 0.07);
+	--alt-chip-hover: rgba(111, 106, 248, 0.13);
+	--alt-pri: #6f6af8;
+	--alt-pri-shadow: 0 4px 16px rgba(111, 106, 248, 0.25);
+	--alt-acc-soft: rgba(111, 106, 248, 0.1);
+	--alt-acc-soft-hover: rgba(111, 106, 248, 0.18);
+	--alt-acc-tx: #4f48d6;
+	--alt-modal: #ffffff;
+	--alt-pop: var(--alt-modal);
+	--alt-pop-blur: none;
+	--alt-overlay: rgba(15, 14, 26, 0.35);
+	--alt-overlay-blur: none;
+	--alt-green: #15803d;
+	--alt-green-soft: rgba(22, 163, 74, 0.1);
+	--alt-red: #dc2626;
+	--alt-dis-bg: #ecebf3;
+	--alt-dis-tx: #9ca3af;
+	--alt-logo-filter: none;
+	--alt-magi-filter: invert(1);
+	--alt-mesh-opacity: 0;
+	--alt-flip-ring: #ffffff;
+}
+
+/**
+ * Light + Glass.
+ *
+ * `:not(.alt-flat)` rather than a class of its own, so Light + Flat is just
+ * the block above with nothing added. Specificity (0,3,0) beats both
+ * `.alt-root.alt-light` and `.alt-root.alt-flat`, which is what lets the two
+ * modifiers be combined in either order.
+ *
+ * The card border stays the accent tint rather than becoming a white glass
+ * edge: `--dash-card-border` is also every divider inside a white popover,
+ * and white-on-white is nothing.
+ */
+.alt-root.alt-light:not(.alt-flat) {
+	--alt-bg: #edebf7;
+	--alt-card: linear-gradient(135deg, rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.62));
+	--alt-card-border: rgba(111, 106, 248, 0.16);
+	--alt-card-shadow:
+		0 1px 2px rgba(17, 16, 40, 0.04), 0 16px 40px rgba(111, 106, 248, 0.14),
+		inset 0 1px 1px rgba(255, 255, 255, 0.9);
+	--alt-card-blur: blur(14px);
+	--alt-field: rgba(255, 255, 255, 0.55);
+	--alt-field-2: rgba(255, 255, 255, 0.4);
+	--alt-field-border: rgba(111, 106, 248, 0.1);
+	--alt-chip: rgba(255, 255, 255, 0.6);
+	--alt-chip-hover: rgba(255, 255, 255, 0.85);
+	--alt-pop: rgba(255, 255, 255, 0.85);
+	--alt-pop-blur: blur(14px);
+	--alt-overlay-blur: blur(8px);
+	/* The mesh is the same four purple-blue clouds the dark themes use; over a
+		 pale canvas they read as a faint lavender wash, which is what gives the
+		 frosted panels something to frost. */
+	--alt-mesh-opacity: 0.45;
+	--alt-flip-ring: #f3f1fb;
+}
+
+/**
+ * Bridge: re-point the old `--dash-*` tokens at the new ones inside the
+ * redesigned shell.
+ *
+ * The rollout moves pages one at a time, and the components they render
+ * (the swap card, the pools table, the dialogs) are the existing ones —
+ * they are styled against `--dash-*`. Rather than rewrite every rule in
+ * every component before its page can move, the variables themselves are
+ * remapped here: anything inside `.alt-root` picks up the redesign palette,
+ * and the same component keeps rendering in the old palette on the pages
+ * still on the sidebar shell.
+ *
+ * This is scaffolding for the rollout. As each component is rewritten
+ * against `--alt-*` directly, its entries here stop mattering; when none
+ * are left, the block goes.
+ */
+.alt-root {
+	--dash-bg: var(--alt-bg);
+	--dash-surface: var(--alt-field);
+	--dash-surface-alt: var(--alt-field-2);
+	--dash-card-bg: var(--alt-card);
+	--dash-card-bg-hover: var(--alt-chip);
+	--dash-card-border: var(--alt-card-border);
+	--dash-card-border-highlight: var(--alt-chip-hover);
+	--dash-card-shadow: var(--alt-card-shadow);
+	--dash-text-primary: var(--alt-tx);
+	--dash-text-secondary: var(--alt-tx-2);
+	--dash-text-muted: var(--alt-mut);
+	--dash-text-accent: var(--alt-acc-tx);
+	--dash-accent-purple: var(--alt-accent);
+	--dash-accent-green: var(--alt-green);
+	--dash-accent-red: var(--alt-red);
+	--dash-swap-field-bg: var(--alt-field);
+	--dash-input-border: var(--alt-field-border);
+	/* Floating opaque surfaces (dropdowns, popovers, drawers, modal cards).
+	 * `--alt-modal` is already the opaque sibling of `--alt-card` in all three
+	 * variants, so the two stay in step. The same tokens are defined on
+	 * `:root` in colors.scss as well, because a portalled overlay renders
+	 * OUTSIDE `.alt-root` and would otherwise get nothing here. */
+	--dash-card-opaque: var(--alt-modal);
+	--dash-modal-bg: var(--alt-modal);
+	--dash-modal-row: var(--alt-chip);
+	--dash-overlay: var(--alt-overlay);
+	/* Floating panels and the scrim's blur. Also on `:root` in colors.scss,
+		 for the ones that portal out of the shell. */
+	--dash-pop: var(--alt-pop);
+	--dash-pop-blur: var(--alt-pop-blur);
+	--dash-overlay-blur: var(--alt-overlay-blur);
+	--dash-wash: var(--alt-field);
+	--dash-magi-filter: var(--alt-magi-filter);
+	--dash-chip: var(--alt-chip);
+	--dash-chip-hover: var(--alt-chip-hover);
+	/* base.scss maps the legacy `--primary-fg-*`/`--neutral-fg-*` family onto
+	 * `--dash-*` at `:root`, and substitution happens at the DECLARATION, so
+	 * those never saw this block's remapping. The global heading rule
+	 * (`h1..h6 { color: var(--primary-fg-mid) }`) therefore ignored the shell's
+	 * palette. Re-declared here so it follows. */
+	--primary-fg-mid: var(--alt-tx);
+	--neutral-fg: var(--alt-tx);
+	--neutral-fg-mid: var(--alt-tx-2);
+	--neutral-fg-accent: var(--alt-mut);
+}
+
+/* ── Primitives shared by every redesigned page ───────────────────────── */
+
+.alt-root :where(button, a, input):focus-visible {
+	outline: 2px solid var(--alt-accent);
+	outline-offset: 2px;
+}
+
+.alt-root :where(input) {
+	font-family: inherit;
+}
+.alt-root :where(input)::placeholder {
+	color: currentColor;
+	opacity: 0.35;
+}
+
+/** The page ground: mesh behind, content above. */
+.alt-page {
+	position: relative;
+	min-height: 100vh;
+	min-height: 100dvh;
+	background: var(--alt-bg);
+	display: flex;
+	flex-direction: column;
+	overflow-x: hidden;
+	/* clip, not hidden: `hidden` made the page frame a scroll box, so a window
+	   glow reaching past the last card drew a second scrollbar inside the
+	   page. `clip` cuts the same overflow without one. Browsers without
+	   `clip` keep the line above. */
+	overflow: clip;
+}
+
+/**
+ * The page glow. Its gradients are sized in percent of the box they paint,
+ * so painted straight onto the page they grew and shrank with the page's
+ * height: the logged-out landing (about 2,000px tall on desktop, 2,750px on
+ * a phone) got a wide, bright glow, and a one-screen page (the same swap
+ * card once a wallet is connected) a small one, so it looked darker. The
+ * glow now paints on a layer at least as tall as the landing, clipped to the
+ * page: the landing is unchanged and every shorter page gets the same light.
+ */
+.alt-mesh {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+	opacity: var(--alt-mesh-opacity);
+}
+.alt-mesh::before {
+	content: '';
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: max(100%, 2010px);
+	background:
+		radial-gradient(ellipse at 15% 10%, hsla(243, 90%, 65%, 0.32) 0, transparent 40%),
+		radial-gradient(ellipse at 82% 8%, hsla(238, 60%, 55%, 0.18) 0, transparent 38%),
+		radial-gradient(ellipse at 50% 45%, hsla(230, 50%, 40%, 0.16) 0, transparent 45%),
+		radial-gradient(ellipse at 6% 75%, hsla(245, 70%, 55%, 0.16) 0, transparent 35%);
+}
+@media (max-width: 700px) {
+	.alt-mesh::before {
+		height: max(100%, 2750px);
+	}
+}
+
+/** Main surface. Padding is 8px — inner field panels carry their own 16px. */
+.alt-card {
+	background: var(--alt-card);
+	border: 1px solid var(--alt-card-border);
+	border-radius: 28px;
+	padding: 8px;
+	box-shadow: var(--alt-card-shadow);
+	-webkit-backdrop-filter: var(--alt-card-blur);
+	backdrop-filter: var(--alt-card-blur);
+}
+
+/**
+ * Checkboxes.
+ *
+ * The native control paints an opaque white box with near-square corners —
+ * the one thing on the swap card that looks like it came from a different
+ * site. `accent-color` only tints the CHECKED fill, so it never fixed the
+ * unchecked state.
+ *
+ * Scoped to `.alt-root` so it is the redesigned shell that changes; the
+ * classic dashboard keeps the native control it was built against.
+ *
+ * The tick is drawn with `clip-path` on a pseudo-element rather than a
+ * background image, so it inherits no asset and scales with the box.
+ */
+.alt-root input[type='checkbox'] {
+	appearance: none;
+	-webkit-appearance: none;
+	flex: none;
+	width: 16px;
+	height: 16px;
+	margin: 0;
+	display: inline-grid;
+	place-content: center;
+	/* `--alt-card-border` is tuned for a large panel edge and is far too faint
+	   for a 16px control — on the Light theme it is the accent at 14% on
+	   white, which all but disappears. A checkbox has to read as a target, so
+	   this borrows the muted TEXT colour, which every theme already guarantees
+	   is legible against its own background. */
+	border: 1.5px solid var(--alt-mut);
+	border-radius: 5px;
+	background: transparent;
+	cursor: pointer;
+	transition:
+		background-color 0.15s,
+		border-color 0.15s;
+}
+.alt-root input[type='checkbox']::before {
+	content: '';
+	width: 10px;
+	height: 10px;
+	transform: scale(0);
+	transition: transform 0.12s ease-out;
+	background: #fff;
+	clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+}
+.alt-root input[type='checkbox']:hover:not(:disabled) {
+	border-color: var(--alt-accent);
+}
+.alt-root input[type='checkbox']:checked {
+	background: var(--alt-accent);
+	border-color: var(--alt-accent);
+}
+.alt-root input[type='checkbox']:checked::before {
+	transform: scale(1);
+}
+.alt-root input[type='checkbox']:focus-visible {
+	outline: 2px solid var(--alt-accent);
+	outline-offset: 2px;
+}
+.alt-root input[type='checkbox']:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.alt-field {
+	background: var(--alt-field);
+	border: 1px solid var(--alt-field-border);
+	border-radius: 22px;
+	padding: 16px 16px 14px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.alt-field.alt-field-secondary {
+	background: var(--alt-field-2);
+}
+
+.alt-label {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--alt-tx-2);
+}
+.alt-meta {
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--alt-mut);
+}
+
+/** Pill that names the network an amount lives on (MAGI / MAINNET). */
+.alt-net-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	border: 0;
+	border-radius: 999px;
+	padding: 3px 9px;
+	font: inherit;
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	background: var(--alt-chip);
+	color: var(--alt-tx-2);
+}
+button.alt-net-chip {
+	cursor: pointer;
+}
+button.alt-net-chip:hover {
+	background: var(--alt-chip-hover);
+	color: var(--alt-tx);
+}
+
+.alt-btn-primary {
+	width: 100%;
+	height: 56px;
+	border: 0;
+	border-radius: 20px;
+	font: inherit;
+	font-size: 17px;
+	font-weight: 800;
+	color: #fff;
+	background: var(--alt-pri);
+	box-shadow: var(--alt-pri-shadow);
+	cursor: pointer;
+	transition: filter 0.15s;
+}
+.alt-btn-primary:hover:not(:disabled) {
+	filter: brightness(1.08);
+}
+.alt-btn-primary:disabled {
+	background: var(--alt-dis-bg);
+	color: var(--alt-dis-tx);
+	box-shadow: none;
+	cursor: not-allowed;
+}
+
+.alt-btn-secondary {
+	height: 50px;
+	border-radius: 18px;
+	background: transparent;
+	border: 1px solid var(--alt-card-border);
+	color: var(--alt-tx);
+	font: inherit;
+	font-size: 15px;
+	font-weight: 700;
+	cursor: pointer;
+}
+.alt-btn-secondary:hover {
+	background: var(--alt-chip);
+}
+
+/** Small accent pill — "Max", badges, the Connect button. */
+.alt-btn-soft {
+	border: 0;
+	border-radius: 999px;
+	background: var(--alt-acc-soft);
+	color: var(--alt-acc-tx);
+	font: inherit;
+	font-size: 12px;
+	font-weight: 700;
+	padding: 2px 8px;
+	cursor: pointer;
+}
+.alt-btn-soft:hover {
+	background: var(--alt-acc-soft-hover);
+}
+
+@keyframes alt-float {
+	0%,
+	100% {
+		transform: translate(0, 0) rotate(0deg);
+	}
+	50% {
+		transform: translate(0, -18px) rotate(6deg);
+	}
+}
+@keyframes alt-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+/*
+ * The "there is more this way" arrow for a horizontal scroller (the top bar's
+ * nav, the wallet's tab row). It lives INSIDE the scroller as its first and
+ * last child and is `position: sticky`, so it pins itself to whichever edge
+ * of the scrollport it belongs to with no wrapper element and no measuring of
+ * where that edge is — which is what keeps it out of the way of the popups
+ * anchored inside those same rows.
+ *
+ * Zero net width: the negative margin cancels the 20px, so adding one to a
+ * row cannot push the row's own content around. It overlays the item it sits
+ * on, which is the point — the item under it is cut off anyway.
+ *
+ * `$lib/ui/scrollEdges.ts` decides when `.on` goes on. Decoration only, so it
+ * is hidden from a screen reader and never eats a tap meant for a link.
+ */
+.alt-root .alt-rail-arrow {
+	position: sticky;
+	z-index: 2;
+	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	width: 20px;
+	height: 20px;
+	border-radius: 999px;
+	/* `--alt-modal`, not `--alt-chip`: the chip tokens are translucent white,
+	   so the cut-off label underneath showed through the arrow and the two
+	   read as one smudge. The popup surface is opaque in every theme. */
+	background: var(--alt-modal);
+	border: 1px solid var(--alt-card-border);
+	color: var(--alt-tx);
+	pointer-events: none;
+	opacity: 0;
+	transition: opacity 0.15s ease;
+}
+.alt-root .alt-rail-arrow.on {
+	opacity: 1;
+}
+.alt-root .alt-rail-arrow.start {
+	left: 2px;
+	margin-right: -20px;
+}
+.alt-root .alt-rail-arrow.end {
+	right: 2px;
+	margin-left: -20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.alt-root :where(.alt-float) {
+		animation: none !important;
+	}
+	.alt-root .alt-rail-arrow {
+		transition: none;
+	}
+}

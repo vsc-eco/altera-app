@@ -1,4 +1,5 @@
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
+import { verifiedBtcDepositAddress } from './depositAddress';
 import { hasPositiveMinAmountOut } from '$lib/sendswap/utils/minAmountOut';
 import { getDidFromUsername } from '$lib/getAccountName';
 import {
@@ -6,6 +7,12 @@ import {
 	DEPOSIT_SWAP_REFUNDS_ACTIVE,
 	MIN_BTC_DEPOSIT_SWAP_SATS
 } from '$lib/constants';
+import {
+	ALTERA_FEE_BENEFICIARY,
+	ALTERA_FEE_BPS,
+	applyAlteraFeeBig,
+	swapPaysAlteraFee
+} from '$lib/magiTransactions/hive/vscOperations/swap';
 
 /**
  * Swaps paid with Bitcoin from the user's own wallet (Leather, Xverse, ...).
@@ -190,7 +197,7 @@ export function checkBtcRefundAddress(args: {
 		return {
 			ok: false,
 			reason:
-				'A payout on Ethereum can only come back to an address starting with 1, 3 or bc1q — not a bc1p (Taproot) one.'
+				'A payout on Ethereum can only come back to an address starting with 1, 3 or bc1q - not a bc1p (Taproot) one.'
 		};
 	}
 	return { ok: true };
@@ -273,17 +280,47 @@ export function buildBtcSwapInstruction(input: BtcSwapInstructionInput): BtcSwap
 	return finishBtcSwapInstruction(input, recipient, destinationChain, senderRefunds);
 }
 
+/**
+ * The smallest BTC a swap may be paid with, as a decimal string.
+ *
+ * A SECOND floor, well above the bridge's own deposit minimum (1,000 sats):
+ * a swap that does not complete is refunded on Bitcoin with the miner fee
+ * taken out of it, so anything smaller could not pay its own way home.
+ * Exported because the screens have to refuse it where the user can still do
+ * something about it — by the time the builder says no, the deposit dialog is
+ * already open and promising an address.
+ */
+export const BTC_SWAP_MINIMUM_BTC = `${MIN_BTC_DEPOSIT_SWAP_SATS / 1e8}`;
+export const BTC_SWAP_MINIMUM_MESSAGE = `A swap paid with Bitcoin needs at least ${BTC_SWAP_MINIMUM_BTC} BTC, so a refund can always cover its network fee.`;
+
+/** Whether `sats` clears that floor. */
+export function meetsBtcSwapMinimum(sats: number): boolean {
+	return sats >= MIN_BTC_DEPOSIT_SWAP_SATS;
+}
+
+/**
+ * AFFILIATE-HBD-1: the OsaSwap fee on a swap paid with Bitcoin. The BTC contract
+ * passes `beneficiary`/`ref_bps` on to the router, which takes the fee once, at
+ * the HBD point, and checks `min_amount_out` after it, so the floor comes down
+ * by the same bps, as `buildRouterInstruction` does for a swap on Magi. A
+ * contract from before the fee reads neither key and runs the swap without it.
+ */
+function withAlteraFee(params: URLSearchParams): void {
+	if (!swapPaysAlteraFee()) return;
+	const min = params.get('min_amount_out');
+	if (min) params.set('min_amount_out', applyAlteraFeeBig(BigInt(min)).toString());
+	params.set('beneficiary', ALTERA_FEE_BENEFICIARY);
+	params.set('ref_bps', String(ALTERA_FEE_BPS));
+}
+
 function finishBtcSwapInstruction(
 	input: BtcSwapInstructionInput,
 	recipient: string,
 	destinationChain: string | undefined,
 	senderRefunds: boolean
 ): BtcSwapInstruction {
-	if (input.amountSats !== undefined && input.amountSats < MIN_BTC_DEPOSIT_SWAP_SATS) {
-		return {
-			ok: false,
-			error: `A swap paid with Bitcoin needs at least ${MIN_BTC_DEPOSIT_SWAP_SATS / 1e8} BTC, so a refund can always cover its network fee.`
-		};
+	if (input.amountSats !== undefined && !meetsBtcSwapMinimum(input.amountSats)) {
+		return { ok: false, error: BTC_SWAP_MINIMUM_MESSAGE };
 	}
 
 	const params = new URLSearchParams({ swap_to: recipient, swap_asset_out: input.toCoin });
@@ -325,6 +362,7 @@ function finishBtcSwapInstruction(
 			};
 		}
 		params.set('min_amount_out', min);
+		withAlteraFee(params);
 		return { ok: true, instruction: params.toString(), recipient };
 	}
 
@@ -338,8 +376,7 @@ function finishBtcSwapInstruction(
 		if (!hiveRefund && !refundNetwork) {
 			return {
 				ok: false,
-				error:
-					'A swap paid with Bitcoin needs a refund address: sign in with your Bitcoin wallet or your Hive account.'
+				error: 'Connect a Bitcoin wallet to swap BTC.'
 			};
 		}
 		if (
@@ -367,12 +404,15 @@ function finishBtcSwapInstruction(
 		}
 		params.set('min_amount_out', min);
 	}
+	withAlteraFee(params);
 	return { ok: true, instruction: params.toString(), recipient };
 }
 
 /**
- * Ask the mapping bot (through Altera's same-origin proxy) for the deposit
- * address bound to `instruction`. Throws a readable Error on any failure.
+ * Ask the mapping bot (through OsaSwap's same-origin proxy) for the deposit
+ * address bound to `instruction` (a swap, or deposit_to=<account>). It is
+ * returned only when it is the BTC contract's own address for that instruction
+ * (verifiedBtcDepositAddress). Throws a readable Error on any failure.
  */
 export async function requestBtcSwapDepositAddress(
 	instruction: string,
@@ -390,7 +430,7 @@ export async function requestBtcSwapDepositAddress(
 	}
 	const { address } = (await res.json()) as { address?: string };
 	if (!address) throw new Error('Mapping bot returned no address');
-	return address;
+	return verifiedBtcDepositAddress(instruction, address, network);
 }
 
 /**

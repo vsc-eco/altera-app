@@ -83,10 +83,10 @@
 		id="sidebar-nav"
 	>
 		<div class="logo-section">
-			<a class="logo-link" href="/" tabindex="-1">
-				<img src="altera_med.png" alt="Altera" class="logo-icon" />
+			<a class="logo-link" href="/dashboard" tabindex="-1">
+				<img src="altera_med.png" alt="OsaSwap" class="logo-icon" />
 				{#if !collapsed}
-					<span class="logo-text">Altera</span>
+					<span class="logo-text">OsaSwap</span>
 				{/if}
 			</a>
 			<button

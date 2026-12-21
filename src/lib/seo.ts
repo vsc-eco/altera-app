@@ -4,17 +4,18 @@
 // consolidate them onto one domain.
 export const SITE_URL = 'https://alterawallet.com';
 
-export const SITE_NAME = 'Altera';
-export const SITE_TITLE = 'Altera — Swap native assets, no wrapping, no bridges';
+export const SITE_NAME = 'OsaSwap';
+export const SITE_TITLE = 'OsaSwap - Swap native assets, no wrapped tokens, no custodian';
 export const SITE_DESCRIPTION =
 	'Swap real BTC, real DASH and real HIVE. Zero fees, non-custodial, any wallet. Powered by Magi Network.';
 
 /** Pages that are meant to show up in search results. Everything else is the
- *  logged-in app (an empty shell to a crawler) and is sent with noindex.
- *  `/` stays indexable because it is the domain root, but it only redirects
- *  to /login in the browser, so the sitemap lists /login alone. */
-export const INDEXABLE_PATHS = ['/', '/login'] as const;
-export const SITEMAP_PATHS = ['/login'] as const;
+ *  logged-in app and is sent with noindex. `/` (swap) and `/pools` render
+ *  for logged-out visitors (see `redesign/publicRoutes.ts`), which is what
+ *  makes them worth crawling. `/login` was here too, for its canonical tag;
+ *  the route is now a 308 to `/`, which carries that tag itself. */
+export const INDEXABLE_PATHS = ['/', '/pools'] as const;
+export const SITEMAP_PATHS = ['/', '/pools'] as const;
 
 export function isIndexablePath(pathname: string): boolean {
 	return (INDEXABLE_PATHS as readonly string[]).includes(pathname);
@@ -35,7 +36,7 @@ export const STRUCTURED_DATA = {
 			'@type': 'WebApplication',
 			'@id': `${SITE_URL}/#app`,
 			name: SITE_NAME,
-			url: `${SITE_URL}/login`,
+			url: `${SITE_URL}/`,
 			description: SITE_DESCRIPTION,
 			applicationCategory: 'FinanceApplication',
 			operatingSystem: 'Any',

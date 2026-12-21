@@ -17,9 +17,12 @@
 	column) — this component is the flow only.
 -->
 <script lang="ts">
+	import { PageHeader } from '$lib/ui';
 	import * as steps from '@zag-js/steps';
 	import { useMachine, normalizeProps } from '@zag-js/svelte';
-	import { untrack, type ComponentProps } from 'svelte';
+	import { onMount, untrack, type ComponentProps } from 'svelte';
+	import { page } from '$app/state';
+	import { coinParamFor } from '$lib/redesign/assetActions';
 	import { Check, Clock, Info, Receipt } from '@lucide/svelte';
 	import Tooltip from '$lib/components/Tooltip.svelte';
 
@@ -103,7 +106,9 @@
 			icon: '/hive/hive.svg',
 			eta: 'instant',
 			fee: 'no fee',
-			blurb: 'Send to any Hive account on the Hive blockchain.',
+			// A Hive login withdraws to its own account (HiveMainnetWithdraw has no
+			// recipient field for it); only a wallet login names one (FX-14).
+			blurb: 'Withdraw to a Hive account on the Hive blockchain.',
 			supports: [Coin.hive.value, Coin.hbd.value]
 		},
 		{
@@ -141,7 +146,7 @@
 			value: 'coinbase',
 			label: 'Coinbase',
 			icon: '/btc/CoinBase_logo.svg',
-			eta: '—',
+			eta: '-',
 			fee: 'coming soon',
 			blurb: 'Cash out straight to your Coinbase account.',
 			supports: [Coin.btc.value],
@@ -162,6 +167,19 @@
 		if (selectedAsset && !selectedDest) stepsApi.setStep(1);
 		else if (selectedAsset && selectedDest) stepsApi.setStep(2);
 		else stepsApi.setStep(0);
+	});
+
+	/**
+	 * `/withdraw?coin=…` — the wallet's Assets rows link straight to the asset
+	 * the reader clicked. Only preselects an asset they actually HOLD: step 1
+	 * lists held assets only, so selecting one that is not there would mark a
+	 * chip the reader cannot see. Once, at mount.
+	 */
+	onMount(() => {
+		const requested = coinParamFor('withdraw', page.url.searchParams.get('coin'));
+		if (requested && heldAssets.some((a) => a.value === requested)) {
+			pickAsset(requested);
+		}
 	});
 
 	function pickAsset(value: string) {
@@ -204,10 +222,13 @@
 <div class="page" class:bare={secondaryMenu}>
 	<div class="main">
 		{#if !secondaryMenu}
-			<header class="page-head">
-				<h2>Withdraw</h2>
-				<p class="lead">Send funds from your Magi balance.</p>
-			</header>
+			<PageHeader
+				titleAs="h2"
+				spacing="page"
+				title="Withdraw"
+				subtitle="Send funds from your Magi balance."
+				hint="Moves funds off Magi to Hive mainnet, Lightning, Bitcoin or Ethereum. How long it takes is up to the destination chain, not to Magi."
+			/>
 		{/if}
 
 		<div {...stepsApi.getRootProps()} class="timeline">
@@ -340,8 +361,8 @@
 <style lang="scss">
 	$accent: #6f6af8;
 	$accent-soft: rgba(111, 106, 248, 0.16);
-	$border: rgba(255, 255, 255, 0.09);
-	$border-strong: rgba(255, 255, 255, 0.16);
+	$border: var(--dash-card-border);
+	$border-strong: var(--dash-card-border-highlight);
 	$surface: rgba(255, 255, 255, 0.035);
 
 	.page {
@@ -352,18 +373,6 @@
 	.page.bare {
 		padding: 0;
 	}
-	.page-head {
-		margin-bottom: 2rem;
-	}
-	.page-head h2 {
-		margin: 0 0 0.25rem;
-		font-size: 1.85rem;
-	}
-	.lead {
-		color: var(--dash-text-secondary);
-		margin: 0;
-	}
-
 	.timeline {
 		display: flex;
 		flex-direction: column;
@@ -499,7 +508,7 @@
 			border-color 150ms ease;
 	}
 	.dest-card:hover:not(.off) {
-		background: rgba(255, 255, 255, 0.05);
+		background: var(--dash-chip);
 		border-color: $border-strong;
 	}
 	.dest-card.sel {

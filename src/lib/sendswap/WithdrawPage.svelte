@@ -29,6 +29,7 @@
 		txState.fee = undefined;
 		txState.deductFee = false;
 		txState.maxFee = undefined;
+		txState.evmWithdrawFee = undefined;
 	}
 
 	// Page is always "open": initialise once at mount (parallel to DepositPage).
@@ -36,7 +37,7 @@
 
 	function leave() {
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- static root navigation; resolve() not exported in this kit version
-		goto('/');
+		goto('/portfolio');
 	}
 
 	const stepsData: MixedStepsArray = [
@@ -78,6 +79,10 @@
 	}
 	.withdraw-layout {
 		display: grid;
+		/* The padding below sits INSIDE the 100% width. Without this the
+		   layout computes to viewport-width + 2rem on a phone and
+		   overflows its column by exactly that padding. */
+		box-sizing: border-box;
 		grid-template-columns: minmax(0, 1fr) 18rem;
 		gap: 4rem;
 		max-width: 66rem;

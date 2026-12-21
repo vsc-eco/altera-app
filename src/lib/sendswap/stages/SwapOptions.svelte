@@ -1,5 +1,8 @@
 <script lang="ts">
+	import SwapFees from './SwapFees.svelte';
+	import SwapAmountField from './SwapAmountField.svelte';
 	import { getAuth } from '$lib/auth/store';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import {
 		getFee,
 		getTxSessionId,
@@ -8,49 +11,73 @@
 	} from '$lib/sendswap/utils/sendUtils';
 	import { useSwapState } from '$lib/sendswap/utils/txState.svelte';
 	import { assetCard, type AssetObject } from '$lib/sendswap/components/info/SendSnippets.svelte';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, untrack, type ComponentProps } from 'svelte';
+	import NavButtons from '$lib/sendswap/components/NavButtons.svelte';
 	import swapOptions, {
 		getFromOption,
 		getToOption,
 		Coin,
 		Network,
 		type CoinOnNetwork,
-		type AssetOption
+		type AssetOption,
+		isOfferableSwapSource,
+		mainnetSwapDest,
+		mainnetSwapSource,
+		resolveSourceNetwork
 	} from '$lib/sendswap/utils/sendOptions';
 	import AmountInput from '$lib/currency/AmountInput.svelte';
 	import PillButton from '$lib/PillButton.svelte';
 	import {
 		ArrowDown,
 		ArrowUpDown,
-		ChevronDown,
 		ChevronRight,
 		Search,
-		Send,
-		TriangleAlert,
-		Wallet,
+		SlidersHorizontal,
 		X
 	} from '@lucide/svelte';
+	import SlippageControl from './SlippageControl.svelte';
+	import { Hint } from '$lib/ui';
+	import { bpsToPct } from '$lib/calc';
+	import { swapSettlementLabel } from '$lib/sendswap/utils/getNetwork';
 	import { CoinAmount, formatUsd } from '$lib/currency/CoinAmount';
 	import { usdPerUnit } from '$lib/currency/convert';
 	import Dialog from '$lib/zag/Dialog.svelte';
 	import {
 		accountBalance,
+		evmMinDeposit,
 		evmMinWithdrawal,
 		evmProofFee,
 		getBalanceSmallestUnits
 	} from '$lib/stores/currentBalance';
+	import { bridgeMinimum, isBelowMinimum, minimumText } from '$lib/sendswap/utils/bridgeMinimums';
+	import {
+		poolFeesInOutput,
+		swapFeeRows,
+		type PayoutNetworkFee
+	} from '$lib/sendswap/utils/swapFeeRows';
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
-	import { canPayFrom, mustMoveSourceToMagi } from '$lib/sendswap/utils/sourceNetworks';
+	import HiveSourceConnectNotice from '$lib/sendswap/components/HiveSourceConnectNotice.svelte';
+	import WalletSourceConnectNotice from '$lib/sendswap/components/WalletSourceConnectNotice.svelte';
+	import {
+		isSourceOffered,
+		mustMoveSourceToMagi,
+		needsHiveConnection,
+		walletNeededToPay,
+		walletOwnSource
+	} from '$lib/sendswap/utils/sourceNetworks';
 	import { checkReceiverFormat } from '$lib/sendswap/utils/receiverFormat';
-	import { resolveDestNetwork } from '$lib/sendswap/utils/destNetwork';
 	import { isAddress } from 'viem';
-	import { getUsernameFromAuth } from '$lib/getAccountName';
 	import {
 		isEthAddress,
 		magiRecipient,
 		magiSettlementMismatch
 	} from '$lib/sendswap/utils/magiRecipient';
 	import { btcSendFeeReserve, maxSendableSats } from '$lib/stores/btcSpendable';
+	import {
+		maxHbdForSwap,
+		SWAP_HBD_MIN_RC,
+		SWAP_HBD_CUSTOM_MIN_RC
+	} from '$lib/magiTransactions/hive/vscOperations/rcSizing';
 	import type { AccountBalance } from '$lib/stores/currentBalance';
 	import { EVM_BRIDGE_ENABLED, numberFormatLanguage } from '$lib/constants';
 	import { getHiveAssetName, getHbdAssetName, vscNetworkId } from '$lib/../client';
@@ -60,7 +87,6 @@
 		calculateRouteSwap,
 		exceedsPoolDepthForRoute,
 		priceImpactForRoute,
-		swapFeeLabelPct,
 		DEX_BASE_ASSET,
 		type TypedPoolDepths,
 		type SwapHop,
@@ -73,31 +99,49 @@
 		type CustomToken
 	} from '$lib/tokens/customTokens';
 	import { customTokenBalances, refreshCustomTokenBalances } from '$lib/tokens/customTokenBalances';
-	import CoinNetworkIcon from '$lib/currency/CoinNetworkIcon.svelte';
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
-	import { browser } from '$app/environment';
+	import {
+		recipientHint,
+		resolveDestNetwork,
+		validateRecipient,
+		type RecipientTarget
+	} from '$lib/sendswap/utils/recipientValidation';
 	import { isVscTestnet } from '../../../client';
-	import { getAlteraFeePct } from '$lib/magiTransactions/hive/vscOperations/swap';
-	import { ETH_NETWORK, ETH_PAYOUT_NOTE } from '$lib/sendswap/utils/ethNetworkCopy';
+	import {
+		ALTERA_FEE_BPS,
+		applyAlteraFeeBig,
+		swapPaysAlteraFee
+	} from '$lib/magiTransactions/hive/vscOperations/swap';
+	import { ETH_NETWORK } from '$lib/sendswap/utils/ethNetworkCopy';
+	import { isNativeAsset } from '$lib/pools/assets';
+	import {
+		estimateBtcUnmapFee,
+		type BtcFeeEstimate
+	} from '$lib/magiTransactions/bitcoin/btcFeeEstimate';
 	import {
 		ethPayoutGasLimit,
 		fetchEvmPayoutGas,
 		payoutArrival,
 		type EvmPayoutGas
 	} from '$lib/magiTransactions/eth/payoutFee';
+	import { buildEvmSwapInstruction } from '$lib/magiTransactions/eth/evmSwapDeposit';
 
 	let {
 		editStage,
 		isActive = true,
 		status = { message: '', isError: false },
 		waiting = false,
-		abort = () => {}
+		abort = () => {},
+		customButtons = $bindable()
 	}: {
 		editStage: (complete: boolean) => void;
 		isActive?: boolean;
 		status?: { message: string; isError: boolean };
 		waiting?: boolean;
 		abort?: () => void;
+		/** Replaces the machine's own nav button while the only thing missing
+		 *  is the recipient — see `advancedInputNeeded`. */
+		customButtons?: ComponentProps<typeof NavButtons>['buttons'] | undefined;
 	} = $props();
 
 	const txState = useSwapState();
@@ -112,6 +156,13 @@
 	 *  against HBD, so they slot straight into the same routing as the natives. */
 	let customTokens = $state.raw<CustomToken[]>([]);
 	let customPools = $state.raw<TypedPoolDepths[]>([]);
+	/** False until the EVM pool reads have stopped being retried. ETH and USDC
+	 *  are listed in the picker while it is false: hiding them until their
+	 *  reserves land made them appear several seconds into the page, which
+	 *  reads as "ETH is not swappable" and then as a glitch when it shows up.
+	 *  A pair whose pools are still arriving already shows the pending
+	 *  spinner, so listing them early costs nothing. */
+	let evmPoolsSettled = $state(!EVM_BRIDGE_ENABLED);
 	/** True until the first full pool load settles. Lets the swap-calc effect
 	 *  tell "pools still arriving" (show a spinner) apart from "this pair has
 	 *  no route" (show nothing) — previously inferred from the two native
@@ -144,10 +195,18 @@
 			if (hiveHbd) hiveHbdPool = hiveHbd;
 			if (btcHbd) btcHbdPool = btcHbd;
 			// An empty pool has no reserves and no route: its asset stays off both lists.
-			if (evm)
-				evmPools = evm.filter(
+			// MERGED, not assigned: each round refetches both EVM pools while
+			// fewer than two are in hand, so assigning would let a round where
+			// the node hiccupped drop a pool that had already loaded — ETH
+			// appearing and then vanishing again mid-session.
+			if (evm) {
+				const fresh = evm.filter(
 					(d): d is TypedPoolDepths => d != null && d.reserve0 > 0n && d.reserve1 > 0n
 				);
+				const byPair = new Map(evmPools.map((p) => [`${p.asset0}/${p.asset1}`, p]));
+				for (const d of fresh) byPair.set(`${d.asset0}/${d.asset1}`, d);
+				evmPools = [...byPair.values()];
+			}
 			customTokens = tokens;
 
 			// Each custom token pairs against HBD. Load them alongside the
@@ -164,9 +223,17 @@
 				customTokens = tokens.filter((t) => routable.has(t.symbol));
 			}
 
-			if (hiveHbdPool && btcHbdPool) {
+			// The natives alone used to end the loop, so a round that missed the
+			// EVM pools was never retried and ETH/USDC stayed off the picker for
+			// the rest of the session with no retry affordance (the retry button
+			// keys off poolLoadFailed, which only the natives set).
+			const evmReady = !EVM_BRIDGE_ENABLED || evmPools.length >= 2;
+			// The spinner still keys off the natives: a HIVE/HBD swap should not
+			// wait behind a pool it never routes through.
+			if (hiveHbdPool && btcHbdPool) poolsLoading = false;
+			if (hiveHbdPool && btcHbdPool && evmReady) {
+				evmPoolsSettled = true;
 				poolLoadingRetry = false;
-				poolsLoading = false;
 				return;
 			}
 			// Wait before retrying (1s, 2s, 4s)
@@ -174,56 +241,71 @@
 				await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
 			}
 		}
-		poolLoadFailed = true;
+		// Attempts exhausted. The banner this raises says the pools could not be
+		// loaded at all, so raise it only when a NATIVE pool is still missing:
+		// now that the loop also waits for the EVM pools, reaching here with the
+		// natives in hand means only ETH/USDC are absent, which the picker
+		// expresses by dropping them rather than by failing the whole card.
+		if (!hiveHbdPool || !btcHbdPool) poolLoadFailed = true;
 		poolLoadingRetry = false;
 		poolsLoading = false;
+		evmPoolsSettled = true;
+	}
+
+	// SWAP-STALE-QUOTE-1: the reserves used to be read once, when the page
+	// opened, so the quote and the min_amount_out the review signs kept the price
+	// of that moment however long the page stayed open. They are now re-read
+	// every 30 s, as QuickSwap does (POOL_REFRESH_MS). The review popup keeps this
+	// stage mounted behind it, so a swap that sits in review also signs a
+	// current minimum. A pool that does not answer keeps its last reserves.
+	const POOL_REFRESH_MS = 30_000;
+	let poolsRefreshing = false;
+	async function refreshPools() {
+		if (poolsRefreshing || poolLoadingRetry || poolsLoading) return;
+		poolsRefreshing = true;
+		try {
+			const read = (a: string, b: string) => fetchTypedPoolDepths(a, b).catch(() => null);
+			const [hiveHbd, btcHbd, evm, custom] = await Promise.all([
+				read('HIVE', 'HBD'),
+				read('BTC', 'HBD'),
+				EVM_BRIDGE_ENABLED ? Promise.all([read('ETH', 'HBD'), read('HBD', 'USDC')]) : null,
+				Promise.all(customTokens.map((t) => read(t.symbol, DEX_BASE_ASSET)))
+			]);
+			if (hiveHbd) hiveHbdPool = hiveHbd;
+			if (btcHbd) btcHbdPool = btcHbd;
+			// Each pool takes its fresh reserves where it answered and keeps its
+			// last ones where it did not.
+			const merge = (old: TypedPoolDepths[], fresh: (TypedPoolDepths | null)[]) => {
+				const got = fresh.filter((d): d is TypedPoolDepths => d != null);
+				return old.map((p) => got.find((d) => d.contractId === p.contractId) ?? p);
+			};
+			if (evm) {
+				// An EVM pool that has since been funded joins, as at load; an
+				// empty one has no route and stays out.
+				const got = evm.filter((d): d is TypedPoolDepths => d != null);
+				const added = got.filter((d) => !evmPools.some((p) => p.contractId === d.contractId));
+				evmPools = [...merge(evmPools, got), ...added].filter(
+					(d) => d.reserve0 > 0n && d.reserve1 > 0n
+				);
+			}
+			if (custom.some((d) => d)) customPools = merge(customPools, custom);
+		} finally {
+			poolsRefreshing = false;
+		}
 	}
 
 	onMount(() => {
 		loadPoolsWithRetry();
+		const timer = setInterval(refreshPools, POOL_REFRESH_MS);
+		return () => clearInterval(timer);
 	});
 
 	let swapResult: SwapCalcResult | null = $state(null);
-	let slippageBps = $state(100); // default 1%
-	const slippageOptions = [50, 100, 200, 300]; // 0.5%, 1%, 2%, 3%
-	let customSlippageOpen = $state(false);
-	let customSlippageInput = $state('');
-	let customSlippageInputEl: HTMLInputElement | null = $state(null);
-
-	// Auto-focus the custom input when it opens and pre-select the text.
-	$effect(() => {
-		if (customSlippageOpen && customSlippageInputEl) {
-			customSlippageInputEl.focus();
-			customSlippageInputEl.select();
-		}
-	});
-
-	// Whether the raw custom input is syntactically invalid (for red border).
-	let customSlippageInvalid = $derived.by(() => {
-		if (!customSlippageInput.trim()) return false;
-		const v = parseFloat(customSlippageInput.replace(',', '.'));
-		return isNaN(v) || v <= 0 || v > 99.99;
-	});
-
-	function applyCustomSlippage() {
-		const raw = customSlippageInput.replace(',', '.').trim();
-		if (!raw) {
-			customSlippageOpen = false;
-			return;
-		}
-		let v = parseFloat(raw);
-		if (isNaN(v) || v <= 0) {
-			customSlippageOpen = false;
-			return;
-		}
-		v = Math.min(Math.max(v, 0.01), 99.99);
-		// Round to at most 2 decimal places and strip trailing zeroes.
-		customSlippageInput = parseFloat(v.toFixed(2)).toString();
-		slippageBps = Math.round(v * 100);
-		// Collapse back to pill — shows as active button with the custom value.
-		customSlippageOpen = false;
-	}
-
+	const DEFAULT_SLIPPAGE_BPS = 100; // 1%
+	let slippageBps = $state(DEFAULT_SLIPPAGE_BPS);
+	/** The slippage chips under the card header, opened by its button. */
+	let slippageOpen = $state(false);
+	const slippageText = $derived(`${parseFloat(bpsToPct(slippageBps).toFixed(2))}%`);
 	// Mirror slippage into the shared store regardless of pair. The
 	// calculate-swap effect below only runs for HIVE↔HBD pairs, so for
 	// BTC pairs (or any other route that doesn't have live pool math
@@ -245,14 +327,17 @@
 	 *  a custom token isn't in the static catalog, so a bare
 	 *  `swapOptions.from.find(...)` returns undefined and the click does
 	 *  nothing at all. */
-	// ETH can also be PAID FROM Ethereum: the transfer to the bridge vault
-	// carries the swap in its calldata (eth/evmSwapDeposit.ts). ETH only for
-	// now; USDC follows through MagiDeposit (EXPLICIT-1), never as a deposit
-	// first and a swap on Magi. Kept local, like toOptions: the shared
-	// catalog drives the deposit, withdraw and transfer pages too.
+	// ETH and USDC can also be PAID FROM Ethereum. ETH rides in the calldata of
+	// a transfer to the bridge vault; USDC cannot (an ERC-20 Transfer carries no
+	// depositor-signed intent) and goes through MagiDeposit.depositToken with
+	// the instructions in its `recipient` argument, which the depositor signs as
+	// part of their own call (EXPLICIT-1), never "deposit first, swap on Magi".
+	// Live on mainnet since 2026-12-06 (account-mapping PR #35). Kept local,
+	// like toOptions: the shared catalog drives the deposit, withdraw and
+	// transfer pages too.
 	const fromOptions = $derived<AssetOption[]>([
 		...swapOptions.from.map((o) =>
-			o.coin.value === Coin.eth.value ? { ...o, networks: [Network.magi, Network.ethMainnet] } : o
+			isEvmBridgeCoin(o.coin) ? { ...o, networks: [Network.magi, Network.ethMainnet] } : o
 		),
 		...customAssetOptions
 	]);
@@ -397,13 +482,29 @@
 				txState.swapHop1Fee = hop1;
 			}
 
-			const outputAmt = new CoinAmount(Number(result.expectedOutput), toCoin.coin, true);
+			// Display amount, so after the OsaSwap fee like the rows below: only
+			// when the fee is charged (`shownExpectedOutput`). Taken off always,
+			// the big number read 0.25% under "Expected output" with the switch
+			// off (3.231526 over 3.239626 USDC).
+			const outputAmt = new CoinAmount(
+				Number(
+					swapPaysAlteraFee() ? applyAlteraFeeBig(result.expectedOutput) : result.expectedOutput
+				),
+				toCoin.coin,
+				true
+			);
 			const outputStr = outputAmt.toAmountString();
 			if (txState.toAmount !== outputStr) {
 				txState.toAmount = outputStr;
 			}
 		});
 	});
+
+	/** "≈ $1.23", or "< $0.01" for a value under a cent, as the fee rows say
+	 *  it: "≈ $0.00" over 1.9 LASSECASH read as worthless (owner 17.12). */
+	function usdApprox(v: number): string {
+		return v > 0 && v < 0.01 ? '< $0.01' : `\u2248 ${formatUsd(v)}`;
+	}
 
 	/** Smallest units as a short amount (no trailing zeros, at most 8 places):
 	 *  0.15 USDC, 0.00005 ETH. */
@@ -413,27 +514,61 @@
 		});
 	}
 
+	/** At most 8 places, rounded down, as the fee rows: an ETH output printed
+	 *  all 18 ("0.004305645912874075 ETH"), and a minimum never reads higher
+	 *  than it is. */
 	function formatSmallUnits(raw: bigint, decimalPlaces: number): string {
-		const n = Number(raw) / 10 ** decimalPlaces;
+		const shown = Math.min(decimalPlaces, 8);
+		const n = Number(raw / 10n ** BigInt(decimalPlaces - shown)) / 10 ** shown;
 		return n.toLocaleString(numberFormatLanguage, {
 			useGrouping: true,
-			minimumFractionDigits: decimalPlaces,
-			maximumFractionDigits: decimalPlaces
+			minimumFractionDigits: shown,
+			maximumFractionDigits: shown
 		});
 	}
+
+	/**
+	 * What the card SHOWS, after the OsaSwap fee.
+	 *
+	 * The quote from `calculateRouteSwap` is pool math only. The transaction
+	 * then scales `min_amount_out` down by the fee because the contract checks
+	 * it AFTER the fee comes off — so the card used to promise 0.25% more
+	 * output, and a higher floor, than the swap could actually pay (F1).
+	 *
+	 * `txState.minAmountOut` deliberately stays the PRE-fee number: the
+	 * builders apply the reduction themselves, and doing it here as well would
+	 * charge it twice.
+	 */
+	// `$derived.by` and not `$derived(...)`: at module level TS narrows
+	// `swapResult` to the `null` it was initialised with — every reassignment
+	// is inside a closure — so an inline ternary types the truthy branch as
+	// `never`. A function body resets that narrowing, which is why the other
+	// readers of `swapResult` here are all `.by` too.
+	const shownExpectedOutput = $derived.by(() => {
+		if (!swapResult) return 0n;
+		return swapPaysAlteraFee()
+			? applyAlteraFeeBig(swapResult.expectedOutput)
+			: swapResult.expectedOutput;
+	});
+	const shownMinAmountOut = $derived.by(() => {
+		if (!swapResult) return 0n;
+		return swapPaysAlteraFee()
+			? applyAlteraFeeBig(swapResult.minAmountOut)
+			: swapResult.minAmountOut;
+	});
 
 	let expectedOutputUsd = $derived.by(() => {
 		const toCoinDef = txState.to;
 		if (!swapResult || swapResult.expectedOutput <= 0n || toPriceUsdRaw <= 0 || !toCoinDef)
 			return null;
-		return (Number(swapResult.expectedOutput) / 10 ** toCoinDef.coin.decimalPlaces) * toPriceUsdRaw;
+		return (Number(shownExpectedOutput) / 10 ** toCoinDef.coin.decimalPlaces) * toPriceUsdRaw;
 	});
 
 	let minAmountOutUsd = $derived.by(() => {
 		const toCoinDef = txState.to;
 		if (!swapResult || swapResult.minAmountOut <= 0n || toPriceUsdRaw <= 0 || !toCoinDef)
 			return null;
-		return (Number(swapResult.minAmountOut) / 10 ** toCoinDef.coin.decimalPlaces) * toPriceUsdRaw;
+		return (Number(shownMinAmountOut) / 10 ** toCoinDef.coin.decimalPlaces) * toPriceUsdRaw;
 	});
 
 	let inputAmountUsd = $derived.by(() => {
@@ -445,35 +580,103 @@
 		return amt * fromPriceUsdRaw;
 	});
 
-	let exchangeFeePct = $derived(
-		getAlteraFeePct(txState.from?.coin.value ?? '', txState.to?.coin.value ?? '')
+	/**
+	 * Both pools' fees in the output asset, for the fee rows here and on
+	 * Review (txState.swapFees): Review has no route to value a two-pool
+	 * route's first fees with, so the card hands them over already valued.
+	 */
+	const poolFees = $derived.by(() => (swapResult ? poolFeesInOutput(swapResult, swapRoute) : null));
+	$effect(() => {
+		const f = poolFees
+			? { protocol: poolFees.protocol.toString(), slip: poolFees.slip.toString() }
+			: undefined;
+		untrack(() => {
+			const prev = txState.swapFees;
+			if (prev?.protocol !== f?.protocol || prev?.slip !== f?.slip) txState.swapFees = f;
+		});
+	});
+
+	/**
+	 * "1 HIVE ≈ 0.0000058 BTC": the rate the two panels show, the Buy amount
+	 * over the Sell amount, for the line under them (owner's redesign). Read
+	 * off the swap's own two amounts, the ones the panels show and the quote
+	 * uses, so it cannot disagree with them; null until both are there.
+	 */
+	const rateLine = $derived.by(() => {
+		const from = txState.from?.coin;
+		const to = txState.to?.coin;
+		const paid = txState.fromAmount;
+		if (!from || !to || !swapResult || !paid) return null;
+		const sold = new CoinAmount(paid, from).toNumber();
+		const bought = outputAmount.toNumber();
+		if (!(sold > 0) || !(bought > 0)) return null;
+		const rate = Number((bought / sold).toPrecision(4)).toLocaleString('en-US', {
+			maximumFractionDigits: 10
+		});
+		return `1 ${coinDisplayLabel(from)} ≈ ${rate} ${coinDisplayLabel(to)}`;
+	});
+
+	/** How long it takes, as Review says it (`swapSettlementLabel`). */
+	const settlementTime = $derived(
+		swapSettlementLabel({
+			rail: txState.rail,
+			from: txState.from?.network,
+			to: txState.to?.network,
+			btcInvolved:
+				txState.from?.coin.value === Coin.btc.value || txState.to?.coin.value === Coin.btc.value
+		})
+	);
+
+	/** The chain a panel is on, as a reader names it: "on Hive", "on Magi". */
+	function chainName(net: Network | undefined): string | undefined {
+		if (!net) return undefined;
+		switch (net.value) {
+			case Network.hiveMainnet.value:
+				return 'Hive';
+			case Network.btcMainnet.value:
+				return 'Bitcoin';
+			case Network.ethMainnet.value:
+				return 'Ethereum';
+			case Network.magi.value:
+				return 'Magi';
+			case Network.lightning.value:
+				return 'Lightning';
+			default:
+				return net.label;
+		}
+	}
+
+	const auth = $derived(getAuth()());
+
+	/**
+	 * Paying from Hive L1 with a login that cannot sign on Hive.
+	 *
+	 * The source is offered to every login (`canPayFrom`) because a Hive
+	 * account can be connected to sign the gateway deposit — this is the card's
+	 * half of that deal: while it is true the card shows the Hive-connect
+	 * prompt, stops claiming a balance it cannot see, and holds Review back
+	 * with the reason stated. `send()` refuses the same combination as a
+	 * backstop, but by then the user has pressed a button for nothing.
+	 */
+	const hiveSourceNeedsConnect = $derived(
+		!!txState.from && needsHiveConnection(txState.from.network.value, auth)
 	);
 
 	/**
-	 * Total swap fee across all hops in USD: the protocol tier AND the slip
-	 * fee, which is what the pool actually charges. It used to read `baseFee`,
-	 * the protocol leg alone, so the slip leg was never shown — small while
-	 * that leg was scaled to 1/16, but under THORChain's rule
-	 * (`SLIP_FEE_RULE`) the slip fee is the larger of the two on any sizeable
-	 * trade, and the label would have understated the cost by most of it.
-	 * For two-hop routes (BTC↔HIVE), the intermediate hop fee is denominated in
-	 * HBD (≈ $1 pegged). Final-hop fee is in the output coin.
+	 * Paying from Ethereum or Bitcoin with a login that is not that wallet.
+	 *
+	 * The owner's rule (17.12): the asset paid must be in the connected wallet.
+	 * The card says to connect it (WalletSourceConnectNotice), shows no balance
+	 * it cannot read, and holds Review, the same way it does for Hive above.
 	 */
-	let totalSwapFeeUsd = $derived.by(() => {
-		const toCoinDef = txState.to;
-		if (!swapResult || toPriceUsdRaw <= 0 || !toCoinDef) return null;
-		const finalHopUsd =
-			(Number(swapResult.totalFee) / 10 ** toCoinDef.coin.decimalPlaces) * toPriceUsdRaw;
-		if (!swapResult.hop1Fee) return finalHopUsd;
-		// hop1 intermediate is always HBD for BTC↔HIVE routes; HBD ≈ $1 pegged
-		const hop1Usd = Number(swapResult.hop1Fee.totalFee) / 10 ** Coin.hbd.decimalPlaces;
-		return hop1Usd + finalHopUsd;
+	const sourceNeedsWallet = $derived.by<'evm' | 'btc' | undefined>(() => {
+		if (!txState.from) return undefined;
+		const w = walletNeededToPay(txState.from.network.value, auth);
+		return w === 'evm' || w === 'btc' ? w : undefined;
 	});
 
-	/** The modelled effective rate for the fee label (both hops summed). */
-	let swapFeePct = $derived.by(() => swapFeeLabelPct(swapResult?.feeBps));
-
-	const auth = $derived(getAuth()());
+	/** Any wallet the source still needs connected: every Review gate reads this. */
+	const sourceBlocked = $derived(hiveSourceNeedsConnect || !!sourceNeedsWallet);
 
 	// Custom-token balances live outside the native balance poller, so refresh
 	// them here — and on every account switch, or the picker would keep showing
@@ -485,65 +688,131 @@
 	});
 
 	// ── Destination state (from SwapDestination) ──
-	const DEST_NETWORK_KEY = 'swap-dest-network';
 	const isMainnet = vscNetworkId === 'vsc-mainnet';
 	const chainLabel = isMainnet ? 'Mainnet' : 'Testnet';
 
-	let destChoice: 'wallet' | 'address' = $state('wallet');
+	/**
+	 * The redesign's "Advanced" switch. Off whenever the card opens (owner
+	 * 17.12: the default is never Advanced), so it is not remembered between
+	 * visits.
+	 *
+	 * It gates the expert controls: Magi as a source or a settlement chain,
+	 * custom tokens and sHBD (FX-6: mainnet to mainnet by default). Off, the
+	 * pickers offer mainnet chains only on both sides. The recipient field and
+	 * the slippage button are not in it: both sit on the card either way.
+	 *
+	 * A selection that is already on Magi while it is off (a stored pair from
+	 * an earlier visit) is moved off Magi (`leaveMagi`) rather than opening
+	 * Advanced for it.
+	 */
+	let advanced = $state(false);
+
+	/**
+	 * Who is paid is always whatever stands in the recipient field. It opens
+	 * empty — the owner's rule (17.12), after the card defaulted every payout to
+	 * the login's own address — except for the one case 19.12 carves out: a Hive
+	 * login settling on Hive mainnet starts with its own Hive name there
+	 * (`prefilledDest` below). Review still waits for a valid value
+	 * (`reviewBlocker`, `destValid`), and a typed one is never written over.
+	 */
 
 	/** True when the selected TO asset exists only on Magi — i.e. a custom
-	 *  token. There is no mainnet form of it to settle to, so the address
-	 *  destination is disabled for these. */
+	 *  token. There is no mainnet form of it to settle to, so it always settles
+	 *  on Magi; "Send to address" then pays another Magi account, named by a
+	 *  Hive account, an Ethereum address or a Bitcoin address (magiRecipient),
+	 *  which the router accepts as any recipient on Magi (dex-router-v2
+	 *  validateInstruction: sdk.VerifyAddress). It used to be disabled outright,
+	 *  so a custom token could only ever be swapped to oneself (FX-5). */
 	const toIsMagiOnly = $derived.by(() => {
 		const opt = findToOption(txState.to?.coin.value);
 		if (!opt) return false;
 		return !opt.networks.some((n) => n.value !== Network.magi.value);
 	});
 
-	// Switching the target to a Magi-only asset while "Send to address" is
-	// selected would strand the user on a now-disabled option, so fall back to
-	// the wallet destination.
-	$effect(() => {
-		if (toIsMagiOnly && destChoice === 'address') destChoice = 'wallet';
-	});
-	let destAddress = $state('');
-
-	function getStoredNetwork(): string {
-		if (!browser) return 'mainnet';
-		return localStorage.getItem(DEST_NETWORK_KEY) || 'mainnet';
+	/** Leaving Advanced returns the controls it hides to their defaults, so
+	 *  nothing it set keeps applying out of sight. */
+	function setAdvanced(on: boolean) {
+		advanced = on;
+		if (on) return;
+		// The typed recipient stays: the field is on the card in both layouts.
+		// So does the slippage: its button is on the card header in both
+		// layouts now (owner 17.12), not an Advanced control.
+		leaveMagi();
+		// The opening default for this login, as the page load reaches it: a
+		// mainnet the login cannot be paid on needs an address, else the payout
+		// would resolve back to Magi with Advanced off (FX-6).
+		setDestNetworkChoice('mainnet');
 	}
-	let destNetworkChoice: string = $state(getStoredNetwork());
-
-	$effect(() => {
-		if (browser) {
-			localStorage.setItem(DEST_NETWORK_KEY, destNetworkChoice);
-		}
-	});
 
 	/**
-	 * Where the output settles. Both recipients go through the same rule now:
-	 * "pay myself" used to pin Magi unconditionally, which made the normal
-	 * swap — from your own mainnet balance, received on mainnet — impossible
-	 * to express. See destNetwork.ts for why the two questions are separate.
+	 * Turning Advanced off takes the pair off Magi (FX-6): the source moves to
+	 * its coin's mainnet, or to the card's opening pair when the coin has none
+	 * (a custom token, sHBD); a Magi-only output goes back to the opening HIVE
+	 * on Hive. Otherwise the switch would hide a selection still in force.
+	 */
+	function leaveMagi() {
+		const from = txState.from;
+		if (from && from.network.value === Network.magi.value) {
+			// The coin's mainnet (`selectableNetworks`, with Magi now out). One
+			// another wallet pays says to connect it, as when picked directly:
+			// ETH on Ethereum for a Bitcoin wallet (owner 17.12).
+			const opt = findFromOption(from.coin.value);
+			const net = opt ? selectableNetworks(opt)[0] : undefined;
+			if (net) {
+				txState.from = { coin: from.coin, network: net };
+			} else {
+				// No mainnet form (a custom token, sHBD): the wallet's own asset,
+				// else the logged-out opening BTC.
+				const own = ownWalletSource();
+				const btc = getFromOption(Coin.btc.value);
+				if (own) txState.from = own;
+				else if (btc) txState.from = { coin: btc.coin, network: mainnetSwapSource(btc.coin.value) };
+			}
+		}
+		const to = txState.to;
+		if (to && mainnetSwapDest(to.coin.value).value === Network.magi.value) {
+			const hive = getToOption(Coin.hive.value);
+			if (hive) txState.to = { coin: hive.coin, network: mainnetSwapDest(hive.coin.value) };
+		}
+	}
+
+	let destAddress = $state('');
+
+	// Mainnet whenever the card opens: Magi settlement is an Advanced choice,
+	// and Advanced always opens off, so it is not remembered either.
+	let destNetworkChoice: string = $state('mainnet');
+
+	/**
+	 * Where the output settles.
+	 *
+	 * The typed address decides WHO is paid and `destNetworkChoice` decides
+	 * WHERE. The owner's rule (M9) is that the normal swap is mainnet-to-mainnet
+	 * and the Magi options are expert controls.
+	 *
+	 * A Magi-only asset — a custom token, sHBD — has no mainnet form to settle
+	 * to, so it resolves to Magi whatever is selected, and the mainnet button
+	 * is disabled rather than silently ignored. `destNetworkChoice` itself is
+	 * left alone in that case: overwriting it would persist "magi" and every
+	 * later session would open on the wrong default.
 	 */
 	const destResolution = $derived(
 		resolveDestNetwork({
 			toCoin: txState.to?.coin.value,
 			choice: destNetworkChoice === 'magi' ? 'magi' : 'mainnet',
-			recipient: destChoice,
+			recipient: 'address',
 			did: auth.value?.did,
 			provider: auth.value?.provider
 		})
 	);
 	const destNetwork = $derived(destResolution.network);
 
-	/** The blocked reason as a sentence, or undefined when mainnet is open. */
+	/** The blocked reason as a sentence, or `undefined` when mainnet is open. */
 	const mainnetDestBlocked = $derived.by(() => {
 		switch (destResolution.blocked) {
 			case 'magi-only-asset':
 				return `${coinDisplayLabel(toCoin)} only exists on the Magi network.`;
 			case 'wallet-cannot-receive':
-				return `Your connected wallet cannot receive ${coinDisplayLabel(toCoin)} on ${chainLabel}. Choose "Send to address" and enter an address, or keep it on Magi.`;
+				return `Your connected wallet cannot receive ${coinDisplayLabel(toCoin)} on ${chainLabel}. Choose "Pay someone else" and enter an address, or keep it on Magi.`;
 			default:
 				return undefined;
 		}
@@ -555,19 +824,65 @@
 		}
 	});
 
-	// toUsername is the router's recipient, so it always says who is paid: the
-	// typed address, or the signed-in account. It used to be written only
-	// while "Send to address" held text and never cleared, so after switching
-	// back to "Keep on Magi" the old address stayed in state; now that a swap
-	// kept on Magi pays toUsername (M1), a stale value would be paid (M2,
-	// 11-17 review; facelift 7d42ac8).
+	/** The signed-in Hive account's own name, or '' for any other login. */
+	const hiveSelfName = $derived(
+		auth.value?.provider === 'aioha' ? (auth.value?.username ?? '') : ''
+	);
+
+	/**
+	 * The chains a Hive account name can actually be paid on: Hive mainnet, and
+	 * Magi, where the router takes a Hive username as a recipient
+	 * (`magiRecipient`). Not Bitcoin or Ethereum, where it is not an address at
+	 * all.
+	 */
+	const hiveNamePayableOn = [Network.hiveMainnet.value, Network.magi.value];
+
+	/**
+	 * A Hive login's own account name, put into the recipient field whenever the
+	 * payout settles somewhere that name can be paid (owner 19.12). HIVE and HBD
+	 * alike, since both settle on the one Hive chain; and it stays put when the
+	 * Buy half is switched over to Magi (owner 19.12, second pass), rather than
+	 * emptying the field under the user mid-swap.
+	 *
+	 * This narrows the 17.12 rule rather than dropping it: nothing is filled in
+	 * for a login that is NOT a Hive account, nor on a chain where the name is
+	 * not a recipient. The name is still just a value, which Review shows and
+	 * the user can clear or replace.
+	 *
+	 * `prefilledDest` is what WE last wrote, so a typed recipient is never
+	 * overwritten by a later chain switch, and settling on Bitcoin or Ethereum
+	 * takes the name away again instead of paying a Hive name out there.
+	 */
+	let prefilledDest = $state('');
 	$effect(() => {
-		const own = getUsernameFromAuth(auth);
-		if (destChoice === 'address' && destAddress.trim()) {
-			txState.toUsername = destAddress.trim();
-		} else if (own) {
-			txState.toUsername = own;
-		}
+		const want = hiveSelfName && hiveNamePayableOn.includes(destNetwork.value) ? hiveSelfName : '';
+		untrack(() => {
+			// Anything the user typed stays, including a cleared field they are
+			// about to type into: only our own value is replaced.
+			if (destAddress !== '' && destAddress !== prefilledDest) return;
+			prefilledDest = want;
+			if (destAddress !== want) destAddress = want;
+		});
+	});
+
+	/**
+	 * `toUsername` is the router's recipient, so it must always say who is
+	 * actually being paid — the typed address, or the signed-in account.
+	 *
+	 * It used to be written only while "Send to address" held text, and never
+	 * cleared. Switching back to "Keep on Magi", or turning Advanced off,
+	 * emptied the BOX but left the address in state. Nothing on Magi read it,
+	 * so it was invisible — until the bad flip state turned the swap into a
+	 * plain transfer and sent the money there (H1), while the Review screen
+	 * printed it as the receiver all along (M1).
+	 *
+	 * Now that M1 pays `toUsername` on Magi too, a stale value would be paid
+	 * rather than ignored, so the reset is what makes that safe.
+	 */
+	$effect(() => {
+		// Only ever the typed address, never the login as a fallback: an empty
+		// field holds Review, so nothing is paid to an account nobody named.
+		txState.toUsername = destAddress.trim();
 	});
 
 	// ── Combined editStage: swap fields valid AND destination valid ──
@@ -596,29 +911,67 @@
 	// user picked "Send to address" on a mainnet settlement, the
 	// entered address must parse as a Bitcoin address on the right
 	// network. Non-BTC targets only require a non-empty string.
-	let destValid = $derived.by(() => {
-		if (destChoice === 'wallet') return true;
-		const addr = destAddress.trim();
-		if (!addr) return false;
-		const isBtcTarget = txState.to?.coin.value === Coin.btc.value;
-		const wantsMainnet = destNetworkChoice === 'mainnet';
-		if (isBtcTarget && wantsMainnet) {
-			// Same rule as `recipientError` below, which supplies the words. They
-			// were decided separately and the words were missing (see there).
-			return checkReceiverFormat({
-				address: addr,
-				toCoin: Coin.btc.value,
-				isEvmPayout: false,
-				ethNetworkLabel: ETH_NETWORK,
-				testnet: isVscTestnet()
-			}).ok;
+	/**
+	 * Where the output actually lands, which is what decides the address
+	 * format the recipient field must accept.
+	 */
+	const recipientTarget = $derived.by<RecipientTarget>(() => {
+		if (destNetwork.value === Network.magi.value) return 'magi';
+		if (destNetwork.value === Network.ethMainnet.value) return 'eth';
+		return txState.to?.coin.value === Coin.btc.value ? 'btc' : 'hive';
+	});
+
+	/**
+	 * Re-checked on every asset and network change, not just on submit: the
+	 * target moves under an address typed for a different one (a BTC address
+	 * left behind when the output switches to HIVE).
+	 *
+	 * Only BTC-on-mainnet used to be checked, and silently — the Review
+	 * button just stayed disabled with nothing saying why. A Hive payout took
+	 * any non-empty string, and a malformed name reverts the whole router
+	 * transaction on chain and spends the RC for nothing.
+	 */
+	const destCheck = $derived(
+		validateRecipient(destAddress, recipientTarget, { testnet: isVscTestnet() })
+	);
+	/**
+	 * Does the typed Hive account actually exist?
+	 *
+	 * The regex only proves the NAME is well formed. Paying one that does not
+	 * exist reverts the whole router call on chain — no funds lost, but the RC
+	 * is spent and the card said nothing was wrong (M2). The BTC deposit-swap
+	 * path has checked this since #168; the swap card never did, so it uses
+	 * the same `hiveAccountExists`.
+	 *
+	 * Keyed by the name it describes, so a result from an earlier keystroke
+	 * can never be read as a verdict on the current one.
+	 */
+	let hiveNameCheck = $state<
+		{ name: string; state: 'checking' | 'missing' | 'present' | 'unreachable' } | undefined
+	>();
+
+	$effect(() => {
+		const raw = destAddress.trim();
+		const needed = recipientTarget === 'hive' && destCheck.ok && !!raw && !raw.startsWith('@');
+		if (!needed) {
+			hiveNameCheck = undefined;
+			return;
 		}
-		if (evmPayout) {
-			// The bridge refuses the zero address; anything else that is not a
-			// 0x address would fail the whole swap on chain.
-			return isEthAddress(addr) && !/^0x0{40}$/i.test(addr);
-		}
-		return !recipientError;
+		const name = raw;
+		hiveNameCheck = { name, state: 'checking' };
+		// Debounced: this is a network call per keystroke otherwise.
+		const timer = setTimeout(async () => {
+			let next: 'missing' | 'present' | 'unreachable';
+			try {
+				const { hiveAccountExists } = await import('$lib/magiTransactions/bitcoin/swapDeposit');
+				next = (await hiveAccountExists(name)) ? 'present' : 'missing';
+			} catch {
+				next = 'unreachable';
+			}
+			// Still the name we were asked about?
+			if (untrack(() => hiveNameCheck?.name) === name) hiveNameCheck = { name, state: next };
+		}, 450);
+		return () => clearTimeout(timer);
 	});
 
 	/**
@@ -628,9 +981,13 @@
 	 * unknown string used to fail on chain or quietly pay the sender.
 	 */
 	const recipientError = $derived.by<string | null>(() => {
-		if (destChoice !== 'address') return null;
 		const addr = destAddress.trim();
 		if (!addr) return null;
+		// A Hive name is typed bare. "@name" was quietly read as "name", so the
+		// field accepted two spellings of one account (owner, 17.12).
+		if (addr.startsWith('@')) {
+			return `Type the name without the @: ${addr.replace(/^@+/, '')}`;
+		}
 		const to = txState.to;
 		if (!to) return null;
 		// The RESOLVED network, not `destNetworkChoice`: settlement also falls
@@ -668,7 +1025,51 @@
 			});
 			return r.ok ? null : r.reason;
 		}
+		// An Ethereum payout had only the shape test (`destCheck`): a pasted
+		// mixed-case address with one wrong digit passed, while the field said
+		// "a mixed-case address must match its checksum", and the bridge would
+		// pay that address, which nobody owns. The checksum rule QuickSwap
+		// already applies (isEthAddress) gates it here too.
+		if (to.network.value === Network.ethMainnet.value) {
+			const r = checkReceiverFormat({
+				address: addr,
+				toCoin: to.coin.value,
+				isEvmPayout: true,
+				ethNetworkLabel: ETH_NETWORK,
+				testnet: isVscTestnet()
+			});
+			if (r.ok) return null;
+			// The right shape with a failed checksum: say so, not "starts with 0x".
+			return /^0x[0-9a-fA-F]{40}$/.test(addr)
+				? 'Not a valid Ethereum address: its checksum does not match, so a character is wrong. Paste it again.'
+				: r.reason;
+		}
 		return null;
+	});
+
+	/**
+	 * `recipientError` as well as `destCheck`: the shape test accepts any
+	 * 0x address with 40 hex digits, while `magiRecipient` also verifies an
+	 * EIP-55 checksum — a mistyped mixed-case address re-checksums to one
+	 * nobody owns, and the swap pays it on chain. The two rules were decided
+	 * on separate branches and only one of them gated Review.
+	 */
+	const destValid = $derived(
+		destCheck.ok && !recipientError && (!hiveNameCheck || hiveNameCheck.state === 'present')
+	);
+	/** Shown only once something has been typed, so an untouched field is not
+	 *  scolded for being empty. */
+	const destError = $derived.by(() => {
+		if (!destCheck.ok) return destAddress.trim() ? destCheck.reason : undefined;
+		if (recipientError) return recipientError;
+		switch (hiveNameCheck?.state) {
+			case 'missing':
+				return `There is no Hive account ${hiveNameCheck.name.replace(/^hive:/, '').replace(/^@/, '')}.`;
+			case 'unreachable':
+				return 'Could not check that Hive account. Try again.';
+			default:
+				return undefined;
+		}
 	});
 
 	/**
@@ -684,7 +1085,10 @@
 		const isUsdc = to.coin.value === Coin.usdc.value;
 		const proofFee = isUsdc ? $evmProofFee.usdc : $evmProofFee.eth;
 		const min = isUsdc ? $evmMinWithdrawal.usdc : $evmMinWithdrawal.eth;
-		const minOut = swapResult ? Number(swapResult.minAmountOut) : null;
+		// The floor after the OsaSwap fee: what the router is held to and sends.
+		// The quote's own minimum, before the fee, let through a swap whose
+		// payout falls under the bridge minimum once the fee is off.
+		const minOut = swapResult ? Number(shownMinAmountOut) : null;
 		return {
 			coin: to.coin,
 			proofFee,
@@ -694,6 +1098,66 @@
 			belowMin: min == null || (minOut != null && minOut - proofFee < min)
 		};
 	});
+	/**
+	 * The bridge floors for the two sides of the card, shown on the fields
+	 * themselves rather than only at Review.
+	 *
+	 * Paying from an external chain is a DEPOSIT, so the pay side carries the
+	 * deposit floor — 0.001 ETH, 1,000 sats — and being under it is the
+	 * expensive mistake: the coin has already left the source chain and the
+	 * bridge declines to credit it. The receive side carries the WITHDRAWAL
+	 * floor, ten times higher, which merely fails.
+	 *
+	 * `evmPayout` above keeps its own view of the receive side because it has
+	 * to subtract the proving fee before comparing; this is the figure a reader
+	 * needs up front, which is not the same question.
+	 */
+	const paySideMinimum = $derived(
+		bridgeMinimum(
+			txState.from?.coin.value,
+			txState.from?.network.value,
+			'deposit',
+			$evmMinDeposit,
+			// A swap's Bitcoin floor is ten times a plain deposit's, because a
+			// refund has to carry its own miner fee home. Saying the smaller
+			// figure here is what let an amount through that the instruction
+			// builder then refused, one dialog too late.
+			{ swap: txState.kind === 'swap' }
+		)
+	);
+	/** The floors as text, for the warnings under the two amounts (the card
+	 *  shows no Minimum line: owner 17.12, the warning names the figure). */
+	const paySideMinimumText = $derived(minimumText(paySideMinimum, txState.from?.coin));
+	const btcPayoutMinimumText = $derived.by(() => {
+		const min = bridgeMinimum(
+			txState.to?.coin.value,
+			txState.to?.network.value,
+			'withdraw',
+			$evmMinWithdrawal
+		);
+		// A BTC payout loses the miner fee before the contract's dust check, so
+		// the floor that counts is the contract's minimum plus that fee: without
+		// it the card said "Minimum 547 sats" over a 567-sat quote it refuses
+		// (FX-4, `btcPayoutBelowDust`).
+		if (!isBtcPayout || !btcPayoutFee || !min.applies || min.amount == null) return null;
+		return minimumText({ ...min, amount: min.amount + btcPayoutFee.minSats }, txState.to?.coin);
+	});
+	/**
+	 * The amount typed is under the floor for depositing it. Checked here, on
+	 * the field, instead of only at Review: Review already refuses it
+	 * (`meetsEthDepositMinimum`), but by then the user has filled in a
+	 * destination and pressed through two stages to be told the first number
+	 * was wrong.
+	 */
+	const paySideBelowMin = $derived.by(() => {
+		const fromCoin = txState.from;
+		const fromAmount = txState.fromAmount;
+		if (!fromCoin || !fromAmount || fromAmount === '0') return false;
+		const typed = new CoinAmount(fromAmount, fromCoin.coin).amount;
+		if (!Number.isFinite(typed) || typed <= 0) return false;
+		return isBelowMinimum(typed, paySideMinimum);
+	});
+
 	// Only the payout's coin drives the fee effects below (the quote object is
 	// rebuilt on every price tick; reading it would re-run them each time).
 	const payoutCoinValue = $derived(evmPayout?.coin.value ?? null);
@@ -705,7 +1169,9 @@
 		const to = destAddress?.trim() ?? '';
 		const isEth = payoutCoinValue === Coin.eth.value;
 		payoutGasLimitEst = null;
-		if (!did || !isEth || !/^0x[0-9a-fA-F]{40}$/.test(to)) return;
+		// A refused address (a bad checksum passes the shape test) is not asked
+		// about: the estimate only threw on it.
+		if (!did || !isEth || !destValid || !/^0x[0-9a-fA-F]{40}$/.test(to)) return;
 		let live = true;
 		const t = setTimeout(() => {
 			const value = BigInt(untrack(() => evmPayout?.minOut) || 1);
@@ -744,6 +1210,145 @@
 	);
 
 	/**
+	 * What reaches Ethereum, for the card's own rows and for Review (FX-1).
+	 *
+	 * `payoutLine` above answers it for the minimum, and only inside Advanced.
+	 * The headline said the swap's output instead: on 12-16 a 6 HBD swap showed
+	 * 3.507871 USDC and 2.87382 arrived, the 0.15 proving fee and 0.484051 gas
+	 * having been stated nowhere a default-layout reader looks.
+	 */
+	const payoutView = $derived.by(() => {
+		if (!evmPayout || !swapResult) return null;
+		const expected = payoutArrival(Number(shownExpectedOutput), evmPayout.proofFee, payoutGas);
+		const least = payoutArrival(Number(shownMinAmountOut), evmPayout.proofFee, payoutGas);
+		return {
+			proofFee: evmPayout.proofFee,
+			gas: expected.gas,
+			/** null while the gas is not priced: then only `sent` is known. */
+			arrives: expected.arrives,
+			sent: expected.sent,
+			minArrives: least.arrives,
+			minSent: least.sent
+		};
+	});
+	/** The card's rows for `payoutView`, formatted (SwapFees `payout`). */
+	const payoutRows = $derived.by(() => {
+		const to = txState.to;
+		if (!to || !swapResult) return null;
+		const dec = to.coin.decimalPlaces;
+		const unit = coinDisplayLabel(to.coin);
+		const amt = (raw: number) => `${shortUnits(raw, dec)} ${unit}`;
+		const usd = (raw: number | null) =>
+			raw != null && toPriceUsdRaw > 0 ? usdApprox((raw / 10 ** dec) * toPriceUsdRaw) : null;
+		if (payoutView) {
+			const v = payoutView;
+			return {
+				chain: 'Ethereum',
+				// No "less Ethereum gas" after the amount: the ETH network fee and
+				// Total fee rows right below already say "+ gas" (owner 18.12).
+				arrives: v.arrives != null ? `about ${amt(v.arrives)}` : amt(v.sent),
+				arrivesUsd: usd(v.arrives),
+				minArrives: v.minArrives != null ? amt(v.minArrives) : amt(v.minSent),
+				minArrivesUsd: usd(v.minArrives)
+			};
+		}
+		// A Bitcoin payout loses the miner fee on the way out, as Review says:
+		// the card's output and minimum were the swap's, before it.
+		if (isBtcPayout && btcPayoutFee) {
+			const fee = btcPayoutFee;
+			const range = (raw: number) => {
+				const lo = Math.max(0, raw - fee.maxSats);
+				const hi = Math.max(0, raw - fee.minSats);
+				const text = `~${formatSmallUnits(BigInt(lo), dec)} - ${formatSmallUnits(BigInt(hi), dec)} ${unit}`;
+				const ul = usd(lo);
+				const uh = usd(hi);
+				return { text, usd: ul && uh ? (ul === uh ? ul : `${ul} - ${uh.slice(2)}`) : null };
+			};
+			const exp = range(Number(shownExpectedOutput));
+			const min = range(Number(shownMinAmountOut));
+			return {
+				chain: 'Bitcoin',
+				arrives: exp.text,
+				arrivesUsd: exp.usd,
+				minArrives: min.text,
+				minArrivesUsd: min.usd
+			};
+		}
+		return null;
+	});
+	/**
+	 * The fee rows under the expected output, as amounts in the payout asset
+	 * and their total (owner 17.12; swapFeeRows). Review draws the same rows
+	 * from the same figures.
+	 */
+	const feeRows = $derived.by(() => {
+		const to = txState.to;
+		if (!swapResult || !poolFees || !to) return null;
+		let network: PayoutNetworkFee | null = null;
+		if (payoutView) network = { kind: 'eth', proof: payoutView.proofFee, gas: payoutView.gas };
+		else if (isBtcPayout)
+			network = btcPayoutFee
+				? { kind: 'btc', low: btcPayoutFee.minSats, high: btcPayoutFee.maxSats }
+				: { kind: 'btc-pending' };
+		return swapFeeRows({
+			protocol: poolFees.protocol,
+			slip: poolFees.slip,
+			poolOutput: swapResult.expectedOutput,
+			alteraFeeBps: swapPaysAlteraFee() ? ALTERA_FEE_BPS : 0,
+			network,
+			decimals: to.coin.decimalPlaces,
+			unit: coinDisplayLabel(to.coin),
+			usdPerUnit: toPriceUsdRaw
+		});
+	});
+	/**
+	 * FX-4: a Bitcoin payout the bridge cannot send. The BTC mapping contract
+	 * takes the miner fee out of the amount and refuses what is left at or under
+	 * Bitcoin's dust line (utxo-mapping handlers.go planUnmap: "amount too small
+	 * to cover fees"), so such a swap is signed and then fails on chain; one paid
+	 * from another chain comes back only through a refund. The card's minimum
+	 * (547 sats) was compared BEFORE the fee: 10 HIVE quoted 570 sats, Review was
+	 * enabled and showed ~250-426 sats arriving.
+	 *
+	 * Refused only when even the cheapest build (one input, the estimate's
+	 * `minSats`) leaves dust: then it fails for certain. The contract's fee
+	 * rate is read as Review reads it (btcFeeEstimate.ts), every minute.
+	 */
+	const BTC_DUST_SATS = 546;
+	const isBtcPayout = $derived(
+		txState.to?.coin.value === Coin.btc.value &&
+			txState.to?.network.value === Network.btcMainnet.value
+	);
+	let btcPayoutFee = $state<BtcFeeEstimate | null>(null);
+	$effect(() => {
+		if (!isBtcPayout) {
+			btcPayoutFee = null;
+			return;
+		}
+		let live = true;
+		const load = () =>
+			estimateBtcUnmapFee().then((est) => {
+				if (live) btcPayoutFee = est;
+			});
+		load();
+		const timer = setInterval(load, 60_000);
+		return () => {
+			live = false;
+			clearInterval(timer);
+		};
+	});
+	const btcPayoutBelowDust = $derived.by(() => {
+		if (!isBtcPayout || !swapResult || !btcPayoutFee) return false;
+		return Number(shownMinAmountOut) - btcPayoutFee.minSats <= BTC_DUST_SATS;
+	});
+
+	// Review reads the same gas the card shows (it has no fetch of its own).
+	$effect(() => {
+		const g = evmPayout && payoutGas.status === 'priced' ? payoutGas.fee : undefined;
+		if (txState.evmPayoutGas !== g) txState.evmPayoutGas = g;
+	});
+
+	/**
 	 * True when the input amount exceeds 50% of the relevant pool's input-side
 	 * reserve. The contract hard-caps swaps at this threshold; any transaction
 	 * beyond it will be rejected on-chain, so we block submission here.
@@ -762,6 +1367,47 @@
 		return exceedsPoolDepthForRoute(BigInt(fromAmountInt), swapRoute);
 	});
 
+	/** The amount buys nothing once the fees are off (10 3SP is worth about
+	 *  0.001 HBD): Review is held by `swapFieldsValid`, and the card said
+	 *  nothing about why (owner 17.12). */
+	const quoteGivesNothing = $derived(
+		!!swapResult &&
+			!!txState.to &&
+			!!txState.fromAmount &&
+			txState.fromAmount !== '0' &&
+			(!txState.toAmount || txState.toAmount === '0') &&
+			!exceedsPoolDepth
+	);
+	/** The least Sell that gets something once every fee is off, through the
+	 *  same pool math as the quote: 1 3SP into LASSECASH is 0.0001 HBD after
+	 *  the first hop, so the card showed "Expected output 0.00000000
+	 *  LASSECASH" and a row of zero fees (owner 17.12). Null when the pool
+	 *  would run out first. */
+	const smallestPayingInput = $derived.by(() => {
+		const route = swapRoute;
+		const from = txState.from;
+		if (!quoteGivesNothing || !route || !from) return null;
+		const paysFee = swapPaysAlteraFee();
+		const out = (x: bigint) => {
+			const r = calculateRouteSwap(x, route, slippageBps).expectedOutput;
+			return paysFee ? applyAlteraFeeBig(r) : r;
+		};
+		const start = new CoinAmount(txState.fromAmount, from.coin).amount;
+		let lo = BigInt(Number.isFinite(start) && start > 0 ? Math.floor(start) : 0);
+		let hi = lo > 0n ? lo * 2n : 1n;
+		for (let i = 0; out(hi) <= 0n; i++) {
+			if (i > 64 || exceedsPoolDepthForRoute(hi, route)) return null;
+			lo = hi;
+			hi *= 2n;
+		}
+		while (hi - lo > 1n) {
+			const mid = (lo + hi) / 2n;
+			if (out(mid) > 0n) hi = mid;
+			else lo = mid;
+		}
+		return new CoinAmount(Number(hi), from.coin, true);
+	});
+
 	// Combined: enable button when swap fields valid, destination valid, not same coin, has balance,
 	// and pool-based swap calc has completed (swapResult non-null). Without swapResult the fee
 	// details aren't available and the tx would be built with stale/missing min_amount_out.
@@ -772,8 +1418,18 @@
 				destValid &&
 				!sameCoinError &&
 				!insufficientBalance &&
+				// The wallet the source is paid from is not the login yet (Hive,
+				// EVM or Bitcoin). The card says to connect it; Review waits.
+				!sourceBlocked &&
 				!exceedsPoolDepth &&
 				!evmPayout?.belowMin &&
+				!btcPayoutBelowDust &&
+				!paySideBelowMin &&
+				// The bridge would refuse it; the Buy side says why.
+				!evmDepositRefusal &&
+				// A Buy amount the pools cannot give leaves Sell where it was:
+				// Review would sign that older swap, not what Buy shows.
+				!(drivenBy === 'buy' && buyUnreachable) &&
 				!!swapResult
 		);
 	});
@@ -857,6 +1513,54 @@
 		txState.from && txState.to ? txState.from.coin.value === txState.to.coin.value : false
 	);
 
+	/**
+	 * A swap paid from an Ethereum wallet that the bridge would refuse: where it
+	 * can settle, and whether a USDC deposit's 128 bytes hold its instruction.
+	 * The same builder Review signs with (`buildEvmSwapInstruction`), asked on
+	 * the card. The 17.12 drive opened Review on ETH from Ethereum to BTC on
+	 * Bitcoin, and on USDC to ETH on Magi for a 0x receiver, and only the Swap
+	 * button there was shut.
+	 */
+	const evmDepositRefusal = $derived.by(() => {
+		const from = txState.from;
+		const to = txState.to;
+		if (!from || !to || from.network.value !== Network.ethMainnet.value) return undefined;
+		if (from.coin.value !== Coin.eth.value && from.coin.value !== Coin.usdc.value) {
+			return undefined;
+		}
+		// Said already, on the field that caused it.
+		if (sameCoinError || sourceBlocked) return undefined;
+		const build = (recipient: string, minAmountOut: string) =>
+			buildEvmSwapInstruction({
+				recipient,
+				fromCoin: from.coin.value,
+				channel: from.coin.value === Coin.usdc.value ? 'deposit_recipient' : 'calldata',
+				toCoin: to.coin.value,
+				toNetwork: to.network.value,
+				minAmountOut
+			});
+		// Where it can settle: the chain rules come before the receiver and the
+		// floor are read, so a receiver and floor that pass ask only that.
+		const onEth = to.network.value === Network.ethMainnet.value;
+		const onBtc = to.network.value === Network.btcMainnet.value;
+		const rule = build(
+			onEth
+				? '0x0000000000000000000000000000000000000001'
+				: onBtc
+					? isVscTestnet()
+						? 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx'
+						: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'
+					: 'abc',
+			'1'
+		);
+		if (!rule.ok) return rule.error;
+		// The rest needs the real receiver and floor. Until both are there the
+		// field and the quote say what is missing.
+		if (!destValid || !txState.minAmountOut) return undefined;
+		const real = build(destAddress.trim(), txState.minAmountOut);
+		return real.ok ? undefined : real.error;
+	});
+
 	// Insufficient balance: check if from amount exceeds available balance.
 	// Custom tokens aren't in `accountBalance` (a fixed struct of native
 	// assets), so read them from their own store — the same source as
@@ -882,9 +1586,32 @@
 		// Magi balance, so a wallet with no ETH on Magi read 0 and could never
 		// swap). The deposit itself checks the wallet's balance and gas before
 		// anything is signed (sendBridgeDepositFromWallet), as for BTC above.
-		if (from.coin.value === Coin.eth.value && from.network.value === Network.ethMainnet.value)
+		if (
+			from.network.value === Network.ethMainnet.value &&
+			(from.coin.value === Coin.eth.value || from.coin.value === Coin.usdc.value)
+		)
 			return false;
-		const bal = customTokens.some((t) => t.symbol === from.coin.value)
+		// HIVE/HBD on Hive L1 before a Hive account is connected: the balance
+		// that pays is that account's, and nobody has named it yet. `connectedBal`
+		// reports 0 for a wallet login (currentBalance only fills it from a Hive
+		// account), so gating on it would print "insufficient balance" about an
+		// account the user has not chosen — over the prompt asking them to choose
+		// one. The Hive-connect blocker holds Review instead.
+		if (sourceBlocked) return false;
+		const isCustom = customTokens.some((t) => t.symbol === from.coin.value);
+		// A wallet balance that has not loaded, or whose read failed, is not
+		// known, and unknown is not 0: the card said "Not enough BTC for amount
+		// + 2000 sats fee" over a Bitcoin wallet holding 0.0397 BTC whose
+		// on-chain read had not come back (17.12 drive). The store keeps a
+		// failed read absent for this (currentBalance); the wallet itself
+		// refuses an amount it cannot pay, before anything is signed.
+		if (!isCustom && from.network.value !== Network.magi.value) {
+			const known = (
+				$accountBalance.connectedBal as Record<string, number | undefined> | undefined
+			)?.[from.coin.value];
+			if (typeof known !== 'number') return false;
+		}
+		const bal = isCustom
 			? ($customTokenBalances.bal[from.coin.value] ?? 0)
 			: getBalanceSmallestUnits($accountBalance, from.coin, from.network);
 		if (bal <= 0) return true;
@@ -925,11 +1652,12 @@
 				size: 'medium'
 			}
 		},
-		// ETH and USDC held on Magi, once their pool has loaded (as the To list
-		// already offers them). send() approves the router on the EVM bridge
-		// first, the way it approves BTC on the BTC contract.
+		// ETH and USDC held on Magi (as the To list already offers them). send()
+		// approves the router on the EVM bridge first, the way it approves BTC
+		// on the BTC contract. Listed until their pool read settles, then only
+		// if it found a pool: see `evmPoolsSettled`.
 		...[Coin.eth, Coin.usdc]
-			.filter((coin) => swapAssets.has(coin.value))
+			.filter((coin) => !evmPoolsSettled || swapAssets.has(coin.value))
 			.map((coin) => ({
 				...coin,
 				snippet: assetCard,
@@ -942,9 +1670,13 @@
 	]);
 	const toAssetObjs: AssetObject[] = $derived(
 		swapOptions.to
-			// ETH/USDC only once their pool has loaded, as on the From side: an
-			// empty pool has no route and the swap could not be quoted.
-			.filter((opt) => !isEvmBridgeCoin(opt.coin) || swapAssets.has(opt.coin.value))
+			// ETH/USDC drop off only once their pool read has settled without
+			// finding a pool, as on the From side: an empty pool has no route and
+			// the swap could not be quoted. Until then they are listed, so they
+			// do not appear a few seconds into the page.
+			.filter(
+				(opt) => !isEvmBridgeCoin(opt.coin) || !evmPoolsSettled || swapAssets.has(opt.coin.value)
+			)
 			.map((opt) => ({
 				...opt.coin,
 				snippet: assetCard,
@@ -952,8 +1684,8 @@
 			}))
 	);
 
-	/** Custom tokens as picker entries. These are NOT shown in the top-level
-	 *  chip row — a single "Custom" chip stands in for the whole category and
+	/** Custom tokens as picker entries. Only the one currently selected gets a
+	 *  chip in the top-level row; the rest live behind the "Custom" chip, which
 	 *  drills into this list, so the row stays short as tokens are added. */
 	const customAssetObjs: AssetObject[] = $derived(
 		customAssetOptions.map((opt) => ({
@@ -963,9 +1695,9 @@
 		}))
 	);
 
-	/** The custom token currently sitting in the from/to slot, if any. The
-	 *  category chip renders as that token so the row still reflects the real
-	 *  selection instead of a generic "Custom" while LASSECASH is picked. */
+	/** The custom token currently sitting in the from/to slot, if any. It gets
+	 *  its own chip in the row so the selection is visible without opening the
+	 *  category — the "Custom" chip stays put next to it. */
 	const activeCustomObj = $derived(
 		customAssetObjs.find(
 			(o) => o.value === txState.from?.coin.value || o.value === txState.to?.coin.value
@@ -1009,8 +1741,7 @@
 		}
 	});
 
-	// TO field — derives a CoinAmount from the calculated toAmount for the AmountInput.
-	// Currently read-only (disabled); will become editable when reverse swap calc is added.
+	// TO field: a CoinAmount from the calculated toAmount, for the AmountInput.
 	const outputAmount = $derived.by(() => {
 		const toCoin = txState.to?.coin ?? Coin.unk;
 		const raw = txState.toAmount;
@@ -1019,6 +1750,130 @@
 		return new CoinAmount(0, toCoin);
 	});
 	const toAmountCoinOpts: CoinOnNetwork[] = $derived(txState.to ? [txState.to] : []);
+
+	/**
+	 * The Buy amount can be typed too (owner 17.12): the Sell amount is then
+	 * worked out from it. The swap itself stays exact-in, as the router and
+	 * the bridges take it: Sell is set to the smallest amount whose quote,
+	 * after the OsaSwap fee where it is charged, is at least what was typed, so
+	 * the expected output is never under the typed figure. While Buy is the
+	 * side typed, a pool refresh re-solves Sell and Buy stays as typed.
+	 * Typing in Sell, or changing either token, hands control back to Sell.
+	 */
+	let drivenBy: 'sell' | 'buy' = $state('sell');
+	let buyTyped: CoinAmount<Coin> | null = $state(null);
+	/** What was typed in Buy needs more than the pools take in one swap. */
+	let buyUnreachable = $state(false);
+	/** The Sell amount last set from Buy, to tell it from one typed in Sell. */
+	let inputFromBuy: CoinAmount<Coin> | null = null;
+
+	/** Buy is typeable for a pool swap only: a move of the same asset, or a
+	 *  pair with no route yet, has nothing to solve. */
+	const buyEditable = $derived(
+		!!txState.from &&
+			!!txState.to &&
+			!!swapRoute &&
+			txState.from.coin.value !== txState.to.coin.value &&
+			swapAssets.has(txState.from.coin.value) &&
+			swapAssets.has(txState.to.coin.value)
+	);
+
+	/** At most this many decimals in the Buy box: ETH's 18 ran into the token
+	 *  button (owner 17.12). Rounded down, so it never shows more than the
+	 *  quote; the rows below and Review keep every digit. */
+	const BUY_DISPLAY_DECIMALS = 8;
+	const buyShown = $derived.by(() => {
+		const to = txState.to?.coin;
+		if (drivenBy === 'buy' && buyTyped && to && buyTyped.coin.value === to.value) return buyTyped;
+		const dec = outputAmount.coin.decimalPlaces;
+		if (dec <= BUY_DISPLAY_DECIMALS || outputAmount.amount === 0) return outputAmount;
+		const step = 10 ** (dec - BUY_DISPLAY_DECIMALS);
+		return new CoinAmount(Math.floor(outputAmount.amount / step) * step, outputAmount.coin, true);
+	});
+
+	/** The Buy box's own writes. AmountInput also writes on a token change, so
+	 *  only an edit made while the box has focus counts as typed. */
+	function onBuyEdit(v: CoinAmount<Coin>) {
+		const to = txState.to?.coin;
+		if (!to || v.coin.value !== to.value || !buyEditable) return;
+		const active = typeof document !== 'undefined' ? document.activeElement : null;
+		if (!active?.closest('.swap-section.buy')) return;
+		if (drivenBy === 'buy' && buyTyped?.toAmountString() === v.toAmountString()) return;
+		drivenBy = 'buy';
+		buyTyped = v;
+	}
+
+	/** Anything that sets Sell other than the line below (typing, Max, a
+	 *  token change, the flip) hands control back to Sell. */
+	$effect(() => {
+		const a = inputAmount;
+		untrack(() => {
+			if (a === inputFromBuy || drivenBy === 'sell') return;
+			drivenBy = 'sell';
+			buyTyped = null;
+			buyUnreachable = false;
+		});
+	});
+	$effect(() => {
+		void txState.from?.coin.value;
+		void txState.to?.coin.value;
+		untrack(() => {
+			if (drivenBy === 'sell') return;
+			drivenBy = 'sell';
+			buyTyped = null;
+			buyUnreachable = false;
+		});
+	});
+
+	/**
+	 * The smallest input whose shown output reaches `target`, or null when the
+	 * pools cannot give that much within the card's depth limit (half a pool
+	 * per hop, `exceedsPoolDepthForRoute`). Below that limit the output only
+	 * grows with the input, so halving the range finds it.
+	 */
+	function minInputFor(target: bigint, out: (x: bigint) => bigint, route: SwapHop[]) {
+		if (target <= 0n) return 0n;
+		let lo = 0n;
+		let hi = 1n;
+		for (let i = 0; out(hi) < target; i++) {
+			if (i > 128 || exceedsPoolDepthForRoute(hi, route)) return null;
+			lo = hi;
+			hi *= 2n;
+		}
+		while (hi - lo > 1n) {
+			const mid = (lo + hi) / 2n;
+			if (out(mid) >= target) hi = mid;
+			else lo = mid;
+		}
+		return hi;
+	}
+
+	$effect(() => {
+		if (drivenBy !== 'buy' || !buyTyped) return;
+		const from = txState.from;
+		const to = txState.to;
+		const route = swapRoute;
+		const typed = buyTyped;
+		if (!from || !to || !route || typed.coin.value !== to.coin.value) return;
+		untrack(() => {
+			const feeOn = swapPaysAlteraFee();
+			const out = (x: bigint) => {
+				const r = calculateRouteSwap(x, route, slippageBps).expectedOutput;
+				return feeOn ? applyAlteraFeeBig(r) : r;
+			};
+			const x = minInputFor(BigInt(Math.round(typed.amount)), out, route);
+			buyUnreachable = x === null;
+			if (x === null) return;
+			const next = new CoinAmount(Number(x), from.coin, true);
+			if (
+				inputAmount.coin.value === from.coin.value &&
+				inputAmount.toAmountString() === next.toAmountString()
+			)
+				return;
+			inputFromBuy = next;
+			inputAmount = next;
+		});
+	});
 
 	let fromPriceUsdRaw = $state(0);
 	let toPriceUsdRaw = $state(0);
@@ -1066,35 +1921,56 @@
 	// network: Magi reads from `$accountBalance.bal`, Hive Mainnet
 	// reads from `$accountBalance.connectedBal` (the L1 account
 	// snapshot populated by aioha).
+	/**
+	 * The balance of the source asset, or `undefined` when it is not KNOWN
+	 * yet — the two were conflated, so a zero balance hid both the "Balance:"
+	 * line and the Max button and the card showed no numbers at all (L5).
+	 * Zero is an answer; only an unloaded balance is not.
+	 *
+	 * `maxSendable` below is what the Max button uses, and it still goes
+	 * `undefined` when a BTC balance cannot cover its own miner fee.
+	 */
 	const maxAmount: CoinAmount<Coin> | undefined = $derived.by(() => {
 		const from = txState.from;
 		if (!from) return undefined;
+		// Not known rather than zero: see `insufficientBalance`. A wallet login
+		// has no Hive account yet, and `connectedBal.hive` is a hardcoded 0 for
+		// one — showing "Balance: 0 HIVE" and a Max button that fills in nothing
+		// states a fact about an account that has not been named.
+		if (sourceBlocked) return undefined;
 		const coinValue = from.coin.value;
 		// BTC on Bitcoin is the wallet's on-chain balance (connectedBal), as for
 		// Hive L1; reading the Magi-mapped balance here showed one balance and
 		// checked another (insufficientBalance reads the wallet).
+		//
+		// Ethereum Mainnet is the same case and was missing from this list, so
+		// ETH (and now USDC) paid FROM Ethereum fell through to `bal` -- the
+		// MAGI-held balance -- and the card read "Balance: 0 ETH" over a picker
+		// that had just shown the wallet's real 0.00874... on the same screen.
+		// `getBalanceSmallestUnits` (currentBalance.ts) already had eth_mainnet;
+		// this is a second copy of that rule and only the first one was fixed.
 		if (
 			from.network.value === Network.hiveMainnet.value ||
-			from.network.value === Network.btcMainnet.value
+			from.network.value === Network.btcMainnet.value ||
+			from.network.value === Network.ethMainnet.value
 		) {
 			const connected = $accountBalance.connectedBal;
 			if (!connected) return undefined;
 			const bal = connected[coinValue as keyof typeof connected];
-			if (bal == null || typeof bal !== 'number' || bal <= 0) return undefined;
-			return new CoinAmount(bal, from.coin, true);
+			if (bal == null || typeof bal !== 'number') return undefined;
+			return new CoinAmount(Math.max(0, bal), from.coin, true);
 		}
 		// Custom tokens aren't in `accountBalance` — it's a fixed struct of
 		// native assets — so swapping FROM one would otherwise show no balance
 		// and no Max.
 		if (customTokens.some((t) => t.symbol === coinValue)) {
 			const raw = $customTokenBalances.bal[coinValue] ?? 0;
-			if (raw <= 0) return undefined;
-			return new CoinAmount(raw, from.coin, true);
+			return new CoinAmount(Math.max(0, raw), from.coin, true);
 		}
 		const key = coinValue as keyof AccountBalance;
 		const bal = $accountBalance.bal?.[key];
-		if (bal == null || typeof bal !== 'number' || bal <= 0) return undefined;
-		return new CoinAmount(bal, from.coin, true);
+		if (bal == null || typeof bal !== 'number') return undefined;
+		return new CoinAmount(Math.max(0, bal), from.coin, true);
 	});
 
 	// A BTC send from the wallet must leave room for its miner fee: asking the
@@ -1103,10 +1979,137 @@
 		txState.from?.coin.value === Coin.btc.value &&
 			txState.from?.network.value === Network.btcMainnet.value
 	);
+	/**
+	 * HBD drawn from the Magi balance cannot be swapped to the last milli.
+	 *
+	 * The input rides in on a `transfer.allow` intent, and before that pull the
+	 * node reserves the call's `rc_limit` minus the unfrozen part of the free RC
+	 * allowance out of the caller's HBD. So while the allowance is spent, the
+	 * top of the balance is unreachable: Max used to offer the whole of it and
+	 * the swap came back `insufficient balance` with the HBD plainly on screen
+	 * — the same failure a pool deposit had, which `maxHbdForPoolDeposit` fixed
+	 * on that card.
+	 *
+	 * HBD on HIVE is not this case: it is deposited in the same transaction and
+	 * the Hive balance is what caps it.
+	 */
+	const drawsHbdFromMagi = $derived(
+		txState.from?.coin.value === Coin.hbd.value &&
+			txState.from?.network.value !== Network.hiveMainnet.value
+	);
 	const maxSendable = $derived.by(() => {
-		if (!maxAmount || !paysBitcoinFee) return maxAmount;
+		if (!maxAmount) return maxAmount;
+		if (drawsHbdFromMagi) {
+			const bal = $accountBalance.bal;
+			// No RC reading yet: offer the balance, as before. The send path sizes
+			// the call again against fresh numbers and refuses with a figure.
+			if (!bal || bal.resource_credits == null) return maxAmount;
+			const cap = maxHbdForSwap(
+				Number(bal.resource_credits),
+				Number(bal.hbd ?? 0),
+				txState.to && !isNativeAsset(txState.to.coin.value)
+					? SWAP_HBD_CUSTOM_MIN_RC
+					: SWAP_HBD_MIN_RC
+			);
+			return new CoinAmount(Math.max(0, Math.min(maxAmount.amount, cap)), maxAmount.coin, true);
+		}
+		if (!paysBitcoinFee) return maxAmount;
 		const sats = maxSendableSats(maxAmount.amount, $btcSendFeeReserve);
 		return sats > 0 ? new CoinAmount(sats, maxAmount.coin, true) : undefined;
+	});
+
+	/**
+	 * Why "Review swap" is disabled, when nothing else on screen says so.
+	 *
+	 * The button just greyed out and the reader had to guess which of six
+	 * gates was unmet (L4). The three that already render their own inline
+	 * error — same coin, insufficient balance, pool depth — return
+	 * `undefined` here on purpose: the card should gain a reason, not a
+	 * second copy of one it already gave. That is also why this is not simply
+	 * a list of every failing condition.
+	 */
+	const reviewBlocker = $derived.by(() => {
+		if (!txState.from || !txState.to) return 'Pick the asset to swap and the one to receive.';
+		if (!txState.fromAmount || txState.fromAmount === '0') return 'Enter an amount to swap.';
+		// Already explained inline, on the field that caused it. The Hive-connect
+		// prompt sits under "You pay" and names its own way out, so it belongs in
+		// this list rather than being restated under the button.
+		if (
+			sameCoinError ||
+			insufficientBalance ||
+			exceedsPoolDepth ||
+			sourceBlocked ||
+			evmDepositRefusal ||
+			(drivenBy === 'buy' && buyUnreachable)
+		)
+			return undefined;
+		if (!destAddress.trim()) {
+			// The field is on the card in both layouts, so this is said next to
+			// it rather than left to the press of Review.
+			// Named for the chain it will settle on, not "an address": the
+			// mainnet-to-mainnet default sends most new visitors straight here,
+			// and what Hive wants is a username.
+			return `Enter ${recipientHint(recipientTarget)} to receive the output.`;
+		}
+		// The existence check disables Review for a moment with nothing to show
+		// for it, so it says so rather than looking stuck.
+		if (hiveNameCheck?.state === 'checking') return 'Checking that Hive account…';
+		if (!destValid) return undefined; // `destError` states the rule it broke.
+		if (!swapResult) return 'Fetching a price for this pair…';
+		return undefined;
+	});
+
+	/**
+	 * What the swap is waiting for that the reader cannot see, because it lives
+	 * inside Advanced.
+	 *
+	 * Advanced is off for a first-time visitor and holds the recipient field,
+	 * so the mainnet-to-mainnet default can be one empty box away from ready
+	 * with that box hidden — a disabled button and a line of text about an
+	 * address nobody has been shown. Rather than opening the panel up front
+	 * (which puts expert controls in front of everyone who never asked), the
+	 * nav button stays live and reveals the panel when it is pressed.
+	 *
+	 * Only when nothing ELSE is outstanding: every other gate either has its
+	 * own visible field or its own inline error, and revealing Advanced would
+	 * answer a question the reader did not ask. `destAddress` is empty whenever
+	 * the panel has never been open, so "not valid" cannot be the reason here —
+	 * an address that was typed and is wrong keeps the panel open and says so.
+	 */
+	const advancedInputNeeded = $derived.by<'recipient' | undefined>(() => {
+		if (advanced) return undefined;
+		if (!swapFieldsValid || !swapResult) return undefined;
+		if (sameCoinError || insufficientBalance || exceedsPoolDepth || sourceBlocked) {
+			return undefined;
+		}
+		if (evmPayout?.belowMin || btcPayoutBelowDust || evmDepositRefusal) return undefined;
+		// Only an EMPTY field. The field is on the card now, so a typed address
+		// that is wrong is visible and says why: the button kept live over it
+		// opened nothing (the 17.12 drive: "@lordbutterfly", a broken bc1 and a
+		// bad 0x checksum all left "Review Swap" pressable).
+		return destValid || destAddress.trim() ? undefined : 'recipient';
+	});
+
+	let destAddressInput = $state<HTMLTextAreaElement | undefined>();
+
+	/** Put the cursor in the recipient field the swap is waiting for. It is on
+	 *  the card in the simple layout too, so this no longer opens Advanced: a
+	 *  basic swap to an address is not an expert one. */
+	function revealAdvancedInput() {
+		requestAnimationFrame(() => destAddressInput?.focus());
+	}
+
+	/**
+	 * The machine disables its own button on `editStage(false)`, which is right
+	 * for everything the card already shows. For the hidden-input case the
+	 * press IS the way in, so this stage supplies the button instead. Cleared
+	 * the moment the need goes away, which hands the button back.
+	 */
+	$effect(() => {
+		const needed = isActive && advancedInputNeeded;
+		customButtons = needed
+			? { fwd: { label: 'Review Swap', action: revealAdvancedInput } }
+			: undefined;
 	});
 
 	let dialogOpen = $state(false);
@@ -1116,12 +2119,12 @@
 	// ── Multi-step dialog state ──
 	// 'custom' is a drill-in from the Custom chip: custom tokens are NOT listed
 	// alongside the native ones, they live one level down behind that chip.
-	let dialogStep = $state<'tokens' | 'custom' | 'source'>('tokens');
+	let dialogStep = $state<'tokens' | 'custom' | 'source' | 'dest'>('tokens');
 	/** Which list the 'source' step was reached from, so Back returns there
 	 *  rather than always dumping the user back on the top-level chips. */
 	let sourceReturnStep = $state<'tokens' | 'custom'>('tokens');
 	const dialogBack = $derived(
-		dialogStep === 'source'
+		dialogStep === 'source' || dialogStep === 'dest'
 			? () => {
 					dialogStep = sourceReturnStep;
 					tempCoinOpt = undefined;
@@ -1136,12 +2139,39 @@
 	let tempCoinOpt: AssetOption | undefined = $state();
 	let tokenSearch = $state('');
 
+	/**
+	 * Open the picker on the chain step when the slot already holds an asset.
+	 *
+	 * Both slots are always filled — the card cannot be in a state where they
+	 * are not — so "which asset" has an answer before the dialog opens, and
+	 * asking it first meant re-picking the asset that was already there just to
+	 * reach the chain. The chip row is on the chain step too, so changing the
+	 * asset is still one tap; this only drops the tap that changed nothing.
+	 *
+	 * Falls back to the plain list when the asset has a single chain, which is
+	 * the same rule the click path uses (`pickSourceNetwork`, `pickDestNetwork`
+	 * take a lone network without a step): a one-item list is not a question.
+	 */
 	function openDialog(state: 'from' | 'to') {
 		currentlyOpen = state;
-		dialogStep = 'tokens';
 		sourceReturnStep = 'tokens';
 		tokenSearch = '';
-		tempCoinOpt = undefined;
+		const current =
+			state === 'from'
+				? findFromOption(txState.from?.coin.value)
+				: findToOption(txState.to?.coin.value);
+		const chains = current
+			? state === 'from'
+				? selectableNetworks(current)
+				: destNetworks(current)
+			: [];
+		if (current && chains.length > 1) {
+			tempCoinOpt = current;
+			dialogStep = state === 'from' ? 'source' : 'dest';
+		} else {
+			tempCoinOpt = undefined;
+			dialogStep = 'tokens';
+		}
 		toggle(true);
 	}
 
@@ -1169,32 +2199,49 @@
 		);
 	}
 
-	function getNetworkBalance(coinValue: string, networkValue: string): string {
+	/**
+	 * The balance to print on a source card, or `undefined` when there is no
+	 * balance to print — which is NOT the same as zero and must not render as
+	 * one. A card shows a figure only for a chain we can actually read for this
+	 * login: the Magi ledger always, a mainnet only when the connected wallet
+	 * is on it and its read came back.
+	 *
+	 * Every mainnet used to print "0 available" — `connectedBal` had no eth or
+	 * usdc field at all, and `btc` is filled only for a Reown Bitcoin wallet —
+	 * so a MetaMask user with funds was shown a confident zero, and so was
+	 * anyone looking at the BTC card, where the mapping bot is paid from a
+	 * wallet we never see.
+	 */
+	function getNetworkBalance(coinValue: string, networkValue: string): string | undefined {
 		// Custom tokens aren't in the `Coin` catalog and their balances aren't in
 		// `accountBalance` (which is a fixed struct of native assets) — they come
 		// from the indexer's per-contract rows instead.
 		const customToken = customTokens.find((t) => t.symbol === coinValue);
 		if (customToken) {
-			if (networkValue !== Network.magi.value) return '0';
+			if (networkValue !== Network.magi.value) return undefined;
 			const raw = $customTokenBalances.bal[coinValue] ?? 0;
 			if (raw <= 0) return '0';
 			return new CoinAmount(raw, customTokenCoin(customToken), true).toPrettyAmountString();
 		}
 
 		const coinDef = Object.values(Coin).find((c) => c.value === coinValue);
+		const pretty = (bal: number) =>
+			new CoinAmount(bal, coinDef ?? Coin.unk, true).toPrettyAmountString();
 		if (networkValue === Network.magi.value) {
 			const bal = $accountBalance.bal?.[coinValue as keyof AccountBalance];
-			if (bal != null && typeof bal === 'number' && bal > 0) {
-				return new CoinAmount(bal, coinDef ?? Coin.unk, true).toPrettyAmountString();
-			}
-		} else if ($accountBalance.connectedBal) {
-			const bal =
-				$accountBalance.connectedBal[coinValue as keyof typeof $accountBalance.connectedBal];
-			if (bal != null && typeof bal === 'number' && bal > 0) {
-				return new CoinAmount(bal, coinDef ?? Coin.unk, true).toPrettyAmountString();
-			}
+			// The Magi ledger is always readable, so here zero IS the answer.
+			return typeof bal === 'number' && bal > 0 ? pretty(bal) : '0';
 		}
-		return '0';
+		// Hive L1 before a Hive account is connected: `connectedBal` carries a
+		// hardcoded `hive: 0, hbd: 0` for a wallet login (currentBalance fills
+		// those two from a Hive account and nothing else does), so this card was
+		// the one mainnet that DID print a confident zero — about an account the
+		// user has not named yet.
+		if (walletNeededToPay(networkValue, auth)) return undefined;
+		const bal =
+			$accountBalance.connectedBal?.[coinValue as keyof typeof $accountBalance.connectedBal];
+		if (typeof bal !== 'number') return undefined;
+		return bal > 0 ? pretty(bal) : '0';
 	}
 
 	function getNetworkDescription(networkValue: string): string {
@@ -1208,33 +2255,122 @@
 	 * Swap FROM ↔ TO via the arrow button.
 	 * Only tokens swap — FROM gets the old TO token and keeps its own
 	 * network source (user must re-pick via the dialog if they want a
-	 * different source). TO network is owned by the destChoice effect.
+	 * different source). TO network is owned by the destination effect.
+	 */
+	/**
+	 * The flip takes each half's CHAIN with it, not just its asset (owner
+	 * 19.12). Selling HIVE on Magi for BTC on Bitcoin flips to selling BTC on
+	 * Bitcoin for HIVE on Magi — the chain switches change places with the
+	 * pills above them, which is what the arrow looks like it does.
+	 *
+	 * It used to hand the incoming source the OUTGOING source's chain and leave
+	 * the payout's chain alone, so both halves kept the chain of the asset that
+	 * had just left them.
 	 */
 	function swapPositions() {
 		if (!txState.from || !txState.to) return;
-		const prevFromCoin = txState.from.coin;
-		const prevFromNet = txState.from.network;
-		const prevToCoin = txState.to.coin;
-		// Tokens swap; FROM keeps its source network. TO network is managed
-		// by the destChoice $effect — don't set it here (preserve it).
-		txState.from = { coin: prevToCoin, network: prevFromNet };
-		txState.to = { coin: prevFromCoin, network: txState.to.network };
+		const prevFrom = txState.from;
+		const prevTo = txState.to;
+
+		// The asset coming in from the Buy half brings the chain it was settling
+		// on, as far as it can be paid from there.
+		txState.from = {
+			coin: prevTo.coin,
+			network: flipChain(selectableNetworks, findFromOption, prevTo.coin.value, prevTo.network)
+		};
+
+		const toNet = flipChain(destNetworks, findToOption, prevFrom.coin.value, prevFrom.network);
+		// `destNetworkChoice` is a standing preference, so it is only written
+		// for an asset that HAS both chains — writing 'magi' for one that only
+		// exists there would make every later session open on Magi
+		// (`pickDestNetwork` makes the same point).
+		if (mainnetSwapDest(prevFrom.coin.value).value !== Network.magi.value) {
+			setDestNetworkChoice(toNet.value === Network.magi.value ? 'magi' : 'mainnet');
+		}
+		txState.to = { coin: prevFrom.coin, network: toNet };
+	}
+
+	/**
+	 * The chain a flipped half lands on: the KIND of chain carries over, not
+	 * the chain itself. Magi stays Magi, and a mainnet becomes the incoming
+	 * coin's OWN mainnet — Bitcoin is not a chain HIVE is on, and handing it
+	 * over unchanged is how "HIVE on the Bitcoin network" was built once, a
+	 * pair `send()` cannot read as a swap, so Review signed a plain BTC
+	 * transfer instead (H1).
+	 *
+	 * The offered lists do the rest: `selectableNetworks` and `destNetworks`
+	 * both drop Magi with Advanced off (FX-6), so a flip cannot land on Magi
+	 * and turn Advanced back on, and both drop a chain the coin has not got.
+	 */
+	function flipChain(
+		offered: (opt: AssetOption) => Network[],
+		find: (value: string | undefined) => AssetOption | undefined,
+		coinValue: string,
+		prevNet: Network
+	): Network {
+		const opt = find(coinValue);
+		const nets = opt ? offered(opt) : [];
+		if (prevNet.value === Network.magi.value) {
+			const magi = nets.find((n) => n.value === Network.magi.value);
+			if (magi) return magi;
+		}
+		// Its own mainnet, or Magi when it has none (sHBD, a custom token).
+		return nets.find((n) => n.value !== Network.magi.value) ?? nets[0] ?? Network.magi;
 	}
 
 	const canSwapPositions = $derived(!!(txState.from && txState.to));
 
-	/** The networks the source step would actually offer — it hides Lightning,
-	 *  and any network the signed-in wallet cannot pay from (a wallet login on
-	 *  Hive, a Hive login on Bitcoin), so the count has to be computed the same
-	 *  way to stay in step with it. */
+	/**
+	 * The networks the source step offers, which is also what the step-skipping
+	 * count is computed from, so the two cannot drift apart.
+	 *
+	 * Filtered through `isOfferableSwapSource`, not just "not Lightning": a coin
+	 * on a network it cannot be swapped from (HIVE on Bitcoin, sHBD on Hive L1)
+	 * is not offered, so the user cannot reach Review with a pair that would
+	 * have signed a plain transfer of the output asset.
+	 *
+	 * `isOfferableSwapSource` and not `isSelectableSource`: the latter is the
+	 * gate `send()` must agree with, and BTC on Bitcoin and ETH on Ethereum are
+	 * funded by routes that never reach `send()` — the mapping bot's deposit
+	 * address and the bridge vault's calldata. Filtering the card through the
+	 * send() gate hid both, which is what made the BTC deposit QR unreachable.
+	 *
+	 * And through `isSourceOffered`, which is the signed-in wallet's half of the
+	 * same question: a reown login cannot sign on Hive L1, so that card is not
+	 * offered to one. The two rules are independent — one is about the pair,
+	 * one about the login — and the source step was offering sources the wallet
+	 * could not pay from until both were applied here.
+	 *
+	 * `isSourceOffered` and not `canPayFrom`: with no login resolved yet it
+	 * hides nothing, so the logged-out front door still offers HIVE and HBD on
+	 * Hive. `canPayFrom` alone refuses every mainnet without a wallet to ask.
+	 */
+	/** The connected wallet's own asset as a source (`walletOwnSource`), from
+	 *  this card's options, or undefined when it is not offered here. */
+	function ownWalletSource(): { coin: Coin; network: Network } | undefined {
+		const own = walletOwnSource(auth);
+		const opt = own ? findFromOption(own.coin) : undefined;
+		if (!own || !opt || !opt.networks.some((n) => n.value === own.network.value)) return undefined;
+		if (txState.to?.coin.value === opt.coin.value) return undefined;
+		return { coin: opt.coin, network: own.network };
+	}
+
 	function selectableNetworks(opt: AssetOption): Network[] {
 		return opt.networks.filter(
-			(n) => n.value !== Network.lightning.value && canPayFrom(n.value, auth.value)
+			(n) =>
+				isOfferableSwapSource(opt.coin.value, n.value) &&
+				// A source another wallet pays is offered too, and says to
+				// connect that wallet (owner 17.12). A Bitcoin-wallet login was
+				// not offered ETH or USDC on Ethereum at all: the pick went
+				// straight to Magi, where it holds nothing, with no word why.
+				(isSourceOffered(n.value, auth) || !!walletNeededToPay(n.value, auth)) &&
+				// Magi only with Advanced on (FX-6).
+				(advanced || n.value !== Network.magi.value)
 		);
 	}
 
 	// A source the wallet cannot pay from (kept from before a login switch)
-	// falls back to the same coin on Magi.
+	// moves to the wallet's own asset, else to the same coin on Magi.
 	//
 	// `mustMoveSourceToMagi`, not `canPayFrom`: this effect WRITES, and
 	// SendSwap persists what it writes, so it must not fire on a login that has
@@ -1243,9 +2379,14 @@
 	// that way. See sourceNetworks.ts.
 	$effect(() => {
 		const from = txState.from;
-		if (from && mustMoveSourceToMagi(from.network.value, auth)) {
+		// Not one that says to connect its wallet (above): that is the answer.
+		if (
+			from &&
+			mustMoveSourceToMagi(from.network.value, auth) &&
+			!walletNeededToPay(from.network.value, auth)
+		) {
 			untrack(() => {
-				txState.from = { coin: from.coin, network: Network.magi };
+				txState.from = ownWalletSource() ?? { coin: from.coin, network: Network.magi };
 			});
 		}
 	});
@@ -1268,6 +2409,162 @@
 		dialogStep = 'source';
 	}
 
+	/**
+	 * Where the OUTPUT can land for this asset: Magi, plus its mainnet when it
+	 * has one. Read through `mainnetSwapDest`, which is the same rule the
+	 * settlement toggle resolves with, so the picker and the toggle cannot
+	 * disagree about what exists.
+	 */
+	function destNetworks(coinOpt: AssetOption): Network[] {
+		const mainnet = mainnetSwapDest(coinOpt.coin.value);
+		// Without Advanced only the mainnet (FX-6); a Magi-only asset has none.
+		if (!advanced) return mainnet.value === Network.magi.value ? [] : [mainnet];
+		return mainnet.value === Network.magi.value ? [Network.magi] : [Network.magi, mainnet];
+	}
+
+	/** A token chip the picker can offer: one with a network to take it on. */
+	function pickable(token: AssetObject): boolean {
+		if (currentlyOpen === 'from') {
+			const opt = findFromOption(token.value);
+			return !!opt && selectableNetworks(opt).length > 0;
+		}
+		const opt = findToOption(token.value);
+		return !!opt && destNetworks(opt).length > 0;
+	}
+
+	/**
+	 * A pair on Magi while Advanced is off: a stored pair from an earlier
+	 * visit, a Magi-only output. It is moved off Magi (`leaveMagi`): the card
+	 * never opens Advanced by itself (owner 17.12).
+	 */
+	const magiInPlay = $derived(
+		txState.from?.network.value === Network.magi.value ||
+			destNetworkChoice === 'magi' ||
+			toIsMagiOnly
+	);
+	$effect(() => {
+		if (!advanced && magiInPlay)
+			untrack(() => {
+				leaveMagi();
+				setDestNetworkChoice('mainnet');
+			});
+	});
+
+	/**
+	 * The destination step, mirroring `pickSourceNetwork`.
+	 *
+	 * The picker used to pin every output to Magi and leave the chain to the
+	 * settlement toggle — which lives in the Deliver To box, behind Advanced.
+	 * So "swap to HIVE on Hive" could not be expressed without turning on an
+	 * expert switch, though it is the ordinary thing to want (M9:
+	 * mainnet-to-mainnet is the normal swap). Asking here costs a tap and
+	 * matches the side above it.
+	 *
+	 * One network and it is taken without a step, as the source side does.
+	 */
+	function pickDestNetwork(coinOpt: AssetOption, cameFrom: 'tokens' | 'custom') {
+		const nets = destNetworks(coinOpt);
+		if (nets.length === 1) {
+			// Magi-only asset. `destNetworkChoice` is deliberately NOT written:
+			// it is a standing preference, and persisting 'magi' here would make
+			// every later session open on the wrong default after one custom
+			// token was selected. `resolveDestNetwork` pins this to Magi anyway.
+			confirmToSelection(coinOpt, nets[0]);
+			return;
+		}
+		tempCoinOpt = coinOpt;
+		sourceReturnStep = cameFrom;
+		dialogStep = 'dest';
+	}
+
+	/**
+	 * Take a destination network from the picker.
+	 *
+	 * Writes `destNetworkChoice` rather than the network itself: the settlement
+	 * toggle reads that, and an effect derives `txState.to.network` from it, so
+	 * setting the network directly would be overwritten on the next tick.
+	 *
+	 * A mainnet the signed-in login cannot be PAID on — ETH on Ethereum for a
+	 * Hive account, say — needs an address typed, and that field lives in the
+	 * Deliver To box. Picking such a network opens it, already switched to
+	 * "Send to address": the alternative is a selection that silently resolves
+	 * back to Magi with the reason hidden behind Advanced.
+	 */
+	function chooseDestNetwork(coinOpt: AssetOption, net: Network) {
+		setDestNetworkChoice(net.value === Network.magi.value ? 'magi' : 'mainnet');
+		confirmToSelection(coinOpt, net);
+	}
+
+	/** Change the settlement chain, from the picker or from the Buy switch. Who
+	 *  is paid does not change with it: always the typed address. */
+	function setDestNetworkChoice(choice: 'magi' | 'mainnet') {
+		destNetworkChoice = choice;
+	}
+
+	/**
+	 * The chains a half can be moved between, as the header switch wants them:
+	 * mainnets first and Magi last, so the line reads "on [Hive|Magi]" with the
+	 * normal swap (M9, mainnet to mainnet) on the left.
+	 *
+	 * `sort` is stable, so assets with two mainnets keep the order their option
+	 * declares.
+	 */
+	function chainChoices(nets: Network[]): { value: string; label: string }[] {
+		return [...nets]
+			.sort(
+				(a, b) => Number(a.value === Network.magi.value) - Number(b.value === Network.magi.value)
+			)
+			.map((n) => ({ value: n.value, label: chainName(n) ?? n.label }));
+	}
+
+	/**
+	 * Advanced puts the chain switch on each half's header, where the chain text
+	 * stands (owner 19.12): changing chain no longer means opening the picker
+	 * and walking its two steps. The same lists the picker offers, so the two
+	 * cannot disagree about what exists — and empty with Advanced off, which
+	 * leaves the plain "on Hive" exactly as it was.
+	 *
+	 * One chain stays plain text: SwapAmountField only draws the switch for two
+	 * or more, the same rule the picker's steps use.
+	 */
+	const fromChainChoices = $derived.by(() => {
+		const from = txState.from;
+		if (!advanced || !from) return [];
+		const opt = findFromOption(from.coin.value);
+		return opt ? chainChoices(selectableNetworks(opt)) : [];
+	});
+	const toChainChoices = $derived.by(() => {
+		const to = txState.to;
+		if (!advanced || !to) return [];
+		const opt = findToOption(to.coin.value);
+		return opt ? chainChoices(destNetworks(opt)) : [];
+	});
+
+	/** Move the source to another of its chains, keeping the asset. */
+	function pickFromChain(value: string) {
+		const from = txState.from;
+		if (!from || from.network.value === value) return;
+		const opt = findFromOption(from.coin.value);
+		const net = opt && selectableNetworks(opt).find((n) => n.value === value);
+		if (net) txState.from = { coin: from.coin, network: net };
+	}
+
+	/**
+	 * Settle the output on another of its chains. This is what the "Settlement
+	 * network" row below the card used to do, so it writes the same state:
+	 * `destNetworkChoice`, which an effect turns into `txState.to.network`.
+	 * Writing the network alone would be overwritten on the next tick.
+	 */
+	function pickToChain(value: string) {
+		const to = txState.to;
+		if (!to || to.network.value === value) return;
+		const opt = findToOption(to.coin.value);
+		const net = opt && destNetworks(opt).find((n) => n.value === value);
+		if (!net) return;
+		setDestNetworkChoice(net.value === Network.magi.value ? 'magi' : 'mainnet');
+		txState.to = { coin: to.coin, network: net };
+	}
+
 	function selectToken(token: AssetObject) {
 		// Remember the list this pick came from, so Back out of the network step
 		// returns to the custom list rather than the top-level chips.
@@ -1287,14 +2584,11 @@
 				if (!coinOpt) return;
 				pickSourceNetwork(coinOpt, cameFrom);
 			} else {
-				// User is picking TO and clicked the current FROM token.
-				// Swap tokens: old FROM ↔ old TO (each keeps its own network).
-				if (txState.from && txState.to) {
-					const prevFromCoin = txState.from.coin;
-					const prevToCoin = txState.to.coin;
-					txState.to = { coin: prevFromCoin, network: txState.to.network };
-					txState.from = { coin: prevToCoin, network: txState.from.network };
-				}
+				// User is picking TO and clicked the current FROM token: that is
+				// the flip, so it runs the flip rather than a second copy of it
+				// that has to be kept in step (this one went on handing the new
+				// source the old source's chain after the arrow stopped).
+				swapPositions();
 				closeDialog();
 			}
 			return;
@@ -1310,8 +2604,9 @@
 			// one, in which case take it and close.
 			pickSourceNetwork(coinOpt, cameFrom);
 		} else {
-			// To selection: always use Magi network
-			confirmToSelection(coinOpt, Network.magi);
+			// Ask which chain the output settles on, the same way the source
+			// side asks which chain it is paid from.
+			pickDestNetwork(coinOpt, cameFrom);
 		}
 	}
 
@@ -1360,33 +2655,35 @@
 			>
 				<img src={token.icon} alt={token.label} class="chip-icon" />
 				<span>{coinDisplayLabel(token)}</span>
-				{#if isSelected && !isActive}
-					<span class="chip-role-badge">{isFrom ? 'FROM' : 'TO'}</span>
-				{/if}
 			</button>
 		{/each}
-		{#if customAssetObjs.length > 0}
-			{@const customIsFrom =
-				!!activeCustomObj && activeCustomObj.value === txState.from?.coin.value}
-			{@const customIsTo = !!activeCustomObj && activeCustomObj.value === txState.to?.coin.value}
+		<!-- The custom token in play gets its own chip, beside (not instead of)
+		     the category chip: folding the two together hid the only way back
+		     into the list, so a second custom token was unreachable once the
+		     first was picked. Filtered by the search box like any other token
+		     chip; the category chip below always stays. -->
+		{#if activeCustomObj && getFilteredTokens([activeCustomObj]).length > 0}
+			{@const customIsFrom = activeCustomObj.value === txState.from?.coin.value}
+			{@const customIsTo = activeCustomObj.value === txState.to?.coin.value}
 			{@const customIsSelected = customIsFrom || customIsTo}
-			{@const customIsActive =
-				activeValue !== undefined && customAssetObjs.some((o) => o.value === activeValue)}
+			{@const customIsActive = activeValue !== undefined && activeCustomObj.value === activeValue}
 			<button
 				class={[
 					'token-chip',
-					'token-chip-category',
 					{ active: customIsActive, muted: customIsSelected && !customIsActive }
 				]}
-				onclick={openCustomStep}
+				onclick={() => selectToken(activeCustomObj!)}
 			>
-				<img src={activeCustomObj?.icon ?? CUSTOM_TOKEN_ICON} alt="" class="chip-icon" />
-				<span>{activeCustomObj ? coinDisplayLabel(activeCustomObj) : 'Custom'}</span>
-				{#if customIsSelected && !customIsActive}
-					<span class="chip-role-badge">{customIsFrom ? 'FROM' : 'TO'}</span>
-				{:else}
-					<span class="chip-chevron" aria-hidden="true"><ChevronRight size={14} /></span>
-				{/if}
+				<img src={activeCustomObj.icon} alt={activeCustomObj.label} class="chip-icon" />
+				<span>{coinDisplayLabel(activeCustomObj)}</span>
+			</button>
+		{/if}
+		<!-- Custom tokens live only on Magi: with Advanced on (FX-6). -->
+		{#if customAssetObjs.length > 0 && advanced}
+			<button class="token-chip token-chip-category" onclick={openCustomStep}>
+				<img src={CUSTOM_TOKEN_ICON} alt="" class="chip-icon" />
+				<span>Custom</span>
+				<span class="chip-chevron" aria-hidden="true"><ChevronRight size={14} /></span>
 			</button>
 		{/if}
 	</div>
@@ -1399,7 +2696,7 @@
 			<!-- Step 1: Select a token -->
 			{@const generalChips = getFilteredTokens(
 				currentlyOpen === 'from' ? fromAssetObjs : toAssetObjs
-			)}
+			).filter(pickable)}
 			<div class="dialog-content">
 				<div class="token-search-wrapper">
 					<Search size={16} />
@@ -1407,7 +2704,7 @@
 				</div>
 				{@render tokenChips(generalChips)}
 				<span class="dialog-section-label">ALL ASSETS</span>
-				<p class="dialog-hint">select a token to see your available balances</p>
+				<p class="dialog-hint">Select a token to see your available balances</p>
 			</div>
 		{:else if dialogStep === 'custom'}
 			<!-- Drill-in from the Custom chip. Listed as cards rather than chips:
@@ -1432,8 +2729,11 @@
 									{/if}
 								</div>
 								<div class="network-card-balance">
+									<!-- Magi always has a readable figure, so this never falls back;
+									     the `?? '0'` is here so the type cannot print "undefined"
+									     if this list ever shows a mainnet. -->
 									<span class="balance-amount"
-										>{getNetworkBalance(token.value, Network.magi.value)}</span
+										>{getNetworkBalance(token.value, Network.magi.value) ?? '0'}</span
 									>
 									<span class="balance-label sm-caption">available</span>
 								</div>
@@ -1446,29 +2746,61 @@
 					</p>
 				{/if}
 			</div>
-		{:else if dialogStep === 'source' && tempCoinOpt}
-			<!-- Step 2: Show balances for selected token -->
+		{:else if (dialogStep === 'source' || dialogStep === 'dest') && tempCoinOpt}
+			<!-- Step 2: which chain. Paid FROM on the source side, settled ON on
+			     the destination side — the same question asked of both halves,
+			     so the chain is never something only Advanced can reach. -->
+			{@const isDest = dialogStep === 'dest'}
 			{@const generalChips = getFilteredTokens(
 				currentlyOpen === 'from' ? fromAssetObjs : toAssetObjs
-			)}
+			).filter(pickable)}
 			<div class="dialog-content">
+				<!-- The search box vanished on this step, so switching to a
+				     different asset meant going Back first — and the chips
+				     above are already filtered by the same term. -->
+				<div class="token-search-wrapper">
+					<Search size={16} />
+					<input bind:value={tokenSearch} placeholder="Search tokens..." />
+				</div>
 				{@render tokenChips(generalChips, tempCoinOpt.coin.value)}
-				<span class="dialog-section-label">ALL ASSETS</span>
+				<span class="dialog-section-label">{isDest ? 'SETTLES ON' : 'ALL ASSETS'}</span>
 				<div class="network-cards">
-					{#each selectableNetworks(tempCoinOpt) as net (net.value)}
-						<button class="network-card" onclick={() => confirmFromSelection(tempCoinOpt!, net)}>
+					{#each isDest ? destNetworks(tempCoinOpt) : selectableNetworks(tempCoinOpt) as net (net.value)}
+						{@const magi = net.value === Network.magi.value}
+						{@const inUse =
+							net.value === (isDest ? destNetwork.value : txState.from?.network.value)}
+						<button
+							class="network-card"
+							class:in-use={inUse}
+							onclick={() =>
+								isDest
+									? chooseDestNetwork(tempCoinOpt!, net)
+									: confirmFromSelection(tempCoinOpt!, net)}
+						>
 							<img src={tempCoinOpt.coin.icon} alt="" class="network-card-icon" />
 							<div class="network-card-info">
-								<span class="network-card-name"
-									>{net.value === Network.magi.value ? 'Magi Network' : 'Mainnet'}</span
-								>
+								<!-- The destination names the chain outright. "Mainnet" is
+								     enough on the source side, where the balance beside it
+								     says which one; here there is no balance to read and
+								     the chain is the whole decision. -->
+								<span class="network-card-name">{magi ? 'Magi Network' : net.label}</span>
+								{#if isDest}
+									<span class="network-card-note sm-caption">
+										{magi
+											? 'Stays on Magi - instant, no withdrawal'
+											: 'Paid to the address you enter'}
+									</span>
+								{/if}
 							</div>
-							<div class="network-card-balance">
-								<span class="balance-amount"
-									>{getNetworkBalance(tempCoinOpt.coin.value, net.value)}</span
-								>
-								<span class="balance-label sm-caption">available</span>
-							</div>
+							{#if !isDest}
+								{@const bal = getNetworkBalance(tempCoinOpt.coin.value, net.value)}
+								{#if bal !== undefined}
+									<div class="network-card-balance">
+										<span class="balance-amount">{bal}</span>
+										<span class="balance-label sm-caption">available</span>
+									</div>
+								{/if}
+							{/if}
 						</button>
 					{/each}
 				</div>
@@ -1478,519 +2810,237 @@
 </Dialog>
 
 <div class="swap-layout">
-	<!-- ── Swap Card ── -->
-	<div class="swap-col-left">
-		<div class="quick-swap-card">
-			<!-- From Section -->
-			<div class="swap-section">
-				<div class="section-header">
-					<span class="section-label">From</span>
-					<span class="section-header-center">
-						{#if txState.from}
-							<span class={['network-pill', { external: txState.from.network.value !== 'magi' }]}
-								>{txState.from.network.label}</span
-							>
-						{/if}
-					</span>
-					<span class="section-balance sm-caption">
-						{#if txState.from && maxAmount}
-							Balance: {maxAmount.toPrettyAmountString()}
-							{coinDisplayLabel(txState.from.coin)}
-						{/if}
-					</span>
-				</div>
-				<div class="section-input-row">
-					<div class="input-field">
-						<AmountInput
-							bind:coinAmount={inputAmount}
-							coinOpts={amountInputCoinOpts}
-							{minAmount}
-							maxAmount={maxSendable}
-							hideUnit
-							hideUsd
-							hideNetwork
+	<!-- The owner's swap redesign (17.12): one card. Header with the slippage
+	     button and Advanced; Sell and Buy with the flip arrow on their seam;
+	     who gets paid; the rate line that opens into every fee row. Advanced
+	     turns each half's chain text into a switch, which is where the
+	     settlement network is chosen now (owner 19.12: the row that used to ask
+	     it separately is gone — it asked about the Buy half from outside it).
+	     Review stays the machine's own button, right under the card. -->
+	<!-- osaswap accents: the window glow, and the wasp trail pointing at the
+	     card, logged in or not (owner 18.12: "needs to be there"). -->
+	<OsaGlow pointer>
+		<section class="quick-swap-card" aria-labelledby="swap-card-title">
+			<div class="card-head">
+				<h2 class="card-title" id="swap-card-title">Swap</h2>
+				<div class="card-tools">
+					<button
+						type="button"
+						class={['slippage-btn', { open: slippageOpen }]}
+						aria-expanded={slippageOpen}
+						aria-controls="swap-slippage"
+						aria-label="Max slippage {slippageText}"
+						onclick={() => (slippageOpen = !slippageOpen)}
+					>
+						<SlidersHorizontal size={16} />
+						<span>{slippageText}</span>
+					</button>
+					<label class="advanced-toggle">
+						<input
+							type="checkbox"
+							checked={advanced}
+							onchange={(e) => setAdvanced(e.currentTarget.checked)}
 						/>
-					</div>
-					<button class="token-selector-btn" onclick={() => openDialog('from')}>
-						{#if txState.from}
-							<img
-								src={txState.from.coin.icon}
-								alt={coinDisplayLabel(txState.from.coin)}
-								class="token-icon"
-							/>
-							<span class="token-name">{coinDisplayLabel(txState.from.coin)}</span>
-						{:else}
-							<span class="token-name">Select</span>
-						{/if}
-						<ChevronDown size={14} />
-					</button>
-				</div>
-				<div class="section-usd-row">
-					<span class="section-usd-approx">
-						{#if inputAmountUsd !== null}
-							≈ {formatUsd(inputAmountUsd)}
-						{:else if pricesFailed && txState.from && txState.fromAmount && txState.fromAmount !== '0'}
-							<span class="price-unavailable">Price unavailable</span>
-						{/if}
-					</span>
-					{#if sameCoinError}
-						<span class="section-error-inline">Select a different token</span>
-					{:else if insufficientBalance && txState.from}
-						<span class="section-error-inline"
-							>{paysBitcoinFee
-								? `Not enough BTC for the amount plus the network fee (about ${$btcSendFeeReserve} sats)`
-								: `Insufficient ${coinDisplayLabel(txState.from.coin)} balance`}</span
-						>
-					{:else if exceedsPoolDepth}
-						<span class="section-error-inline"
-							>Insufficient pool liquidity — try a smaller amount</span
-						>
-					{/if}
+						Advanced
+					</label>
 				</div>
 			</div>
 
-			<!-- Swap Arrow -->
-			<div class="swap-toggle-wrapper">
-				<button
-					type="button"
-					class={['swap-arrow-btn', { disabled: !canSwapPositions }]}
-					disabled={!canSwapPositions}
-					onclick={swapPositions}
-					aria-label="Swap token positions"
-				>
-					<span class="arrow-icon arrow-single"><ArrowDown size={16} /></span>
-					<span class="arrow-icon arrow-swap"><ArrowUpDown size={16} /></span>
-				</button>
-			</div>
-
-			<!-- To Section -->
-			<div class="swap-section">
-				<div class="section-header">
-					<span class="section-label">You Receive</span>
-					<span class="section-header-center">
-						{#if txState.to}
-							<span class={['network-pill', { external: txState.to.network.value !== 'magi' }]}
-								>{txState.to.network.label}</span
-							>
-						{/if}
+			{#if slippageOpen}
+				<div class="slippage-panel" id="swap-slippage">
+					<span class="slippage-label">
+						Max slippage
+						<Hint
+							size={14}
+							label="About slippage"
+							text="How far the price may move against you between signing and execution before the swap is cancelled instead. Too low and it fails; too high and you can be filled at a worse rate."
+						/>
 					</span>
-					<span class="section-balance sm-caption"></span>
-				</div>
-				<div class="section-input-row">
-					<div class="input-field">
-						<!-- Recreate AmountInput on zero↔non-zero so its initializer
-						     produces an empty placeholder ('') instead of "0". -->
-						{#key outputAmount.amount === 0}
-							<AmountInput
-								coinAmount={outputAmount}
-								coinOpts={toAmountCoinOpts}
-								hideUnit
-								hideUsd
-								hideNetwork
-								disabled
-							/>
-						{/key}
-					</div>
-					<button class="token-selector-btn" onclick={() => openDialog('to')}>
-						{#if txState.to}
-							<img
-								src={txState.to.coin.icon}
-								alt={coinDisplayLabel(txState.to.coin)}
-								class="token-icon"
-							/>
-							<span class="token-name">{coinDisplayLabel(txState.to.coin)}</span>
-						{:else}
-							<span class="token-name">Select</span>
-						{/if}
-						<ChevronDown size={14} />
-					</button>
-				</div>
-				<div class="section-usd-row">
-					<span class="section-usd-approx">
-						{#if expectedOutputUsd !== null}
-							≈ {formatUsd(expectedOutputUsd)}
-						{:else if pricesFailed && txState.to && txState.toAmount && txState.toAmount !== '0'}
-							<span class="price-unavailable">Price unavailable</span>
-						{/if}
-					</span>
-					<!-- Mirror the "exceeds pool depth" hint on the receive side too:
-					     when the input overflows the pool the calc clamps expectedOutput
-					     to 0 and AmountInput renders empty, which reads as "nothing
-					     happened". This makes the cause obvious right next to the
-					     blank field. Other section-error-inline cases (sameCoin,
-					     insufficientBalance) already render on the FROM side, so we
-					     only echo the pool-depth one here. -->
-					{#if exceedsPoolDepth}
-						<span class="section-error-inline">Pool can't absorb this amount</span>
-					{/if}
-				</div>
-			</div>
-
-			<!-- Route Info -->
-			{#if txState.from && txState.to}
-				<div class="route-info">
-					<span class="route-tags">
-						<span class="tag native">Native</span>
-						<span class="tag-sep">&middot;</span>
-						<span class="tag muted">No wrap</span>
-					</span>
-				</div>
-			{/if}
-		</div>
-	</div>
-
-	<!-- ── CENTER RIGHT: Deliver To ── -->
-	<div class="swap-col-right">
-		<!-- Deliver To Section -->
-		<div class="deliver-to-card">
-			<span class="deliver-label">DELIVER TO</span>
-
-			{#if txState.to}
-				<div class="dest-header">
-					<CoinNetworkIcon coin={toCoin} network={txState.to?.network ?? Network.magi} size={28} />
-					<h3>Where should {coinDisplayLabel(toCoin)} go?</h3>
+					<SlippageControl bind:slippageBps />
 				</div>
 			{/if}
 
-			<!-- Target Network applies to BOTH recipients. It used to live inside
-			     the address-only section, which is why settling to your own
-			     wallet on mainnet could not be chosen at all. -->
-			<div class="dest-network-row">
-				<span class="dest-network-label">Target Network</span>
-				<div class="dest-network-toggle">
-					<button
-						class:active={destNetworkChoice === 'mainnet' && !mainnetDestBlocked}
-						disabled={!!mainnetDestBlocked}
-						onclick={() => {
-							destNetworkChoice = 'mainnet';
-						}}>{chainLabel}</button
-					>
-					<button
-						class:active={destNetworkChoice === 'magi' || !!mainnetDestBlocked}
-						onclick={() => {
-							destNetworkChoice = 'magi';
-						}}>Magi Network</button
-					>
-				</div>
-			</div>
-			{#if mainnetDestBlocked}
-				<p class="dest-hint sm-caption">{mainnetDestBlocked}</p>
-			{/if}
-
-			<div class="dest-options">
-				<button
-					class="dest-card"
-					class:selected={destChoice === 'wallet'}
-					onclick={() => {
-						destChoice = 'wallet';
-					}}
-				>
-					<div class="dest-card-icon"><Wallet size={18} /></div>
-					<div class="dest-card-info">
-						<span class="dest-card-name">Pay myself</span>
-						<span class="dest-card-desc sm-caption"
-							>Swap to your own account &middot; settles on the network above.</span
-						>
-					</div>
-					<div class="dest-radio" class:checked={destChoice === 'wallet'}></div>
-				</button>
-
-				{#if destChoice === 'wallet'}
-					{@const connectedWalletLabel =
-						auth.value?.provider === 'aioha'
-							? 'HIVE'
-							: auth.value?.did?.startsWith('did:pkh:bip122:')
-								? 'BTC'
-								: 'EVM'}
-					<div class="wallet-settle-info">
-						<span class="settle-dot"></span>
-						<span class="settle-text"
-							>{coinDisplayLabel(toCoin)} will settle natively in your {connectedWalletLabel}
-							wallet on Magi.</span
-						>
-					</div>
-				{/if}
-
-				<button
-					class="dest-card"
-					class:selected={destChoice === 'address'}
-					disabled={toIsMagiOnly}
-					title={toIsMagiOnly
-						? `${coinDisplayLabel(toCoin)} only exists on the Magi network`
+			<div class="amounts">
+				<SwapAmountField
+					label="Sell"
+					variant="sell"
+					hint="The asset leaving your wallet, and how much of it. Everything below updates from this amount."
+					networkLabel={chainName(txState.from?.network)}
+					networkChoices={fromChainChoices}
+					activeNetwork={txState.from?.network.value}
+					onPickNetwork={pickFromChain}
+					balance={txState.from && maxAmount
+						? `${maxAmount.toPrettyAmountString()} ${coinDisplayLabel(txState.from.coin)}`
 						: undefined}
-					onclick={() => {
-						destChoice = 'address';
-					}}
-				>
-					<div class="dest-card-icon"><Send size={18} /></div>
-					<div class="dest-card-info">
-						<span class="dest-card-name">Send to address</span>
-						<span class="dest-card-desc sm-caption">
-							{#if toIsMagiOnly}
-								Unavailable &middot; {coinDisplayLabel(toCoin)} only exists on Magi
-							{:else}
-								Enter a recipient address &middot; Choose Magi or mainnet settlement
-							{/if}
-						</span>
-					</div>
-					<div class="dest-radio" class:checked={destChoice === 'address'}></div>
-				</button>
+					coinIcon={txState.from?.coin.icon}
+					coinLabel={txState.from ? coinDisplayLabel(txState.from.coin) : undefined}
+					onPickToken={() => openDialog('from')}
+					usd={inputAmountUsd !== null ? usdApprox(inputAmountUsd) : null}
+					priceUnavailable={pricesFailed &&
+						!!txState.from &&
+						!!txState.fromAmount &&
+						txState.fromAmount !== '0'}
+					amount={fromAmountInput}
+					amountText={txState.fromAmount}
+					errors={fromErrors}
+					notice={hiveSourceNeedsConnect || sourceNeedsWallet ? sourceNotice : undefined}
+				/>
+
+				<!-- On the seam between the two panels, as in the design. -->
+				<div class="swap-toggle-wrapper">
+					<button
+						type="button"
+						class={['swap-arrow-btn', { disabled: !canSwapPositions }]}
+						disabled={!canSwapPositions}
+						onclick={swapPositions}
+						aria-label="Swap token positions"
+					>
+						<span class="arrow-icon arrow-single"><ArrowDown size={18} /></span>
+						<span class="arrow-icon arrow-swap"><ArrowUpDown size={18} /></span>
+					</button>
+				</div>
+
+				<SwapAmountField
+					label="Buy"
+					variant="buy"
+					hint="The estimate at the current pool price, after fees. The exact amount is set when the swap executes - 'Min received' below is the floor you are protected to. You can type an amount here too: Sell is worked out from it."
+					networkLabel={chainName(txState.to?.network)}
+					networkChoices={toChainChoices}
+					activeNetwork={txState.to?.network.value}
+					onPickNetwork={pickToChain}
+					coinIcon={txState.to?.coin.icon}
+					coinLabel={txState.to ? coinDisplayLabel(txState.to.coin) : undefined}
+					onPickToken={() => openDialog('to')}
+					usd={expectedOutputUsd !== null && !(drivenBy === 'buy' && buyUnreachable)
+						? usdApprox(expectedOutputUsd)
+						: null}
+					priceUnavailable={pricesFailed &&
+						!!txState.to &&
+						!!txState.toAmount &&
+						txState.toAmount !== '0'}
+					amount={toAmountInput}
+					amountText={buyShown.toAmountString()}
+					errors={toErrors}
+					arrives={payoutRows && !btcPayoutBelowDust
+						? `Arrives on ${payoutRows.chain}: ${payoutRows.arrives}`
+						: null}
+					notice={advanced && mainnetDestBlocked ? destBlockedNotice : undefined}
+				/>
 			</div>
 
-			<!-- Address Section -->
-			<div class="dest-address-section" class:hidden={destChoice !== 'address'}>
-				<textarea
-					bind:value={destAddress}
-					placeholder={evmPayout
-						? `Paste an ${ETH_NETWORK} address (0x...) *`
-						: 'Paste Hive, BTC, EVM or DASH address... *'}
-					rows="2"
-					class:empty-required={destChoice === 'address' && !destAddress?.trim()}
-					disabled={destChoice !== 'address'}
-				></textarea>
-				{#if evmPayout}
-					{@const unit = coinDisplayLabel(evmPayout.coin)}
-					{@const dec = evmPayout.coin.decimalPlaces}
-					<p class="dest-hint sm-caption">
-						{unit} is sent to this address on {ETH_NETWORK} by the bridge. {ETH_PAYOUT_NOTE} Its proving
-						fee ({shortUnits(evmPayout.proofFee, dec)}
-						{unit}) and the Ethereum gas come out of the amount.
-						{#if payoutLine?.arrives != null && payoutLine.gas != null}
-							Ethereum gas now: {shortUnits(payoutLine.gas, dec)}
-							{unit}. Arrives: about {shortUnits(payoutLine.arrives, dec)}
-							{unit}.
-						{:else if payoutGas.status === 'legacy'}
-							The bridge takes the most the Ethereum gas can cost{evmPayout.coin.value ===
-							Coin.usdc.value
-								? ' (up to half its minimum withdrawal, in USDC)'
-								: ''} and returns the unused part to your Magi account after the payout settles.
-						{:else if payoutGas.status === 'unavailable'}
-							The bridge is waiting for a fresh Ethereum block: the payout goes out as soon as it
-							can, usually within minutes.
+			<!-- Who gets paid. A Hive login settling on Hive mainnet opens with its
+			     own name in it (owner 19.12); every other login and every other
+			     chain opens empty, as 17.12 set it. Nothing else fills it in, and
+			     what is typed is never written over. -->
+			<div class="recipient-field">
+				<div class={['to-row', { invalid: !!destError }]}>
+					<label class="to-label" for="swap-recipient">To</label>
+					<textarea
+						id="swap-recipient"
+						bind:this={destAddressInput}
+						bind:value={destAddress}
+						aria-label="Recipient address"
+						placeholder="Paste {recipientHint(recipientTarget)}"
+						rows="1"
+						spellcheck="false"
+						autocapitalize="off"
+						aria-invalid={!!destError}
+						class:invalid={!!destError}
+						class:long={destAddress.trim().length > 34}
+					></textarea>
+					{#if destAddress.trim() && destValid}
+						<svg
+							class="to-valid"
+							width="16"
+							height="16"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2.5"
+							role="img"
+							aria-label="Valid address"><path d="M5 12l5 5L20 7"></path></svg
+						>
+					{/if}
+				</div>
+				{#if destError}
+					<p class="dest-error sm-caption">{destError}</p>
+				{:else if evmPayout}
+					<!-- Just where it goes (owner 18.12): the proving fee and the gas are
+					     rows in the details below, so they are not repeated here. -->
+					{#if advanced}
+						<p class="dest-hint sm-caption">
+							{coinDisplayLabel(evmPayout.coin)} is sent to this address on {ETH_NETWORK}.
+						</p>
+						{#if payoutLine?.heavy}
+							<p class="dest-error sm-caption">
+								Ethereum gas is more than a tenth of this payout: a larger swap loses less to it.
+							</p>
 						{/if}
-					</p>
-					{#if payoutLine?.heavy}
-						<p class="dest-hint sm-caption dest-error">
-							Ethereum gas is more than a tenth of this payout: a larger swap loses less to it.
+					{/if}
+					{#if destAddress.trim() && !destValid}
+						<p class="dest-error sm-caption">
+							Not a valid Ethereum address, or its checksum does not match.
 						</p>
 					{/if}
-					{#if destChoice === 'address' && destAddress.trim() && !destValid}
-						<p class="dest-hint sm-caption dest-error">
-							Not a valid Ethereum address: 0x and 40 hex characters (a mixed-case address must
-							match its checksum).
-						</p>
-					{/if}
-					{#if destChoice === 'address' && evmPayout.belowMin}
-						<p class="dest-hint sm-caption dest-error">
-							{#if evmPayout.min == null}
-								Loading the bridge's minimum withdrawal...
-							{:else}
-								A payout on Ethereum needs at least {shortUnits(evmPayout.min, dec)}
-								{unit} after the bridge's proving fee (its minimum withdrawal): swap a larger amount.
-							{/if}
-						</p>
-					{/if}
-				{:else}
+					<!-- Under the minimum withdrawal: said on the receive field
+					     (toErrors), where it shows with Advanced off too. -->
+				{:else if advanced}
 					<p class="dest-hint sm-caption">
-						<!-- The RESOLVED destination (destNetwork.ts), not the toggle: a
-						     blocked mainnet settles on Magi, and the hint must say so. -->
-						{coinDisplayLabel(toCoin)} arrives on {destNetwork.value === Network.magi.value
-							? 'Magi'
-							: chainLabel} &mdash;
-						{destNetwork.value === Network.magi.value
-							? 'a Hive account, an Ethereum 0x address or a Bitcoin address'
-							: txState.to?.network.value === Network.btcMainnet.value
-								? 'a Bitcoin address'
-								: 'a Hive account'}
+						{coinDisplayLabel(toCoin)} is sent to this address on {destNetwork.label}.
 					</p>
-					{#if recipientError}
-						<p class="dest-hint sm-caption dest-error">{recipientError}</p>
-					{/if}
 				{/if}
 			</div>
-		</div>
-		<!-- Fees Section (collapsible) -->
-		{#if txState.from && txState.to}
-			{@const fromDec = txState.from.coin.decimalPlaces}
-			{@const toDec = txState.to.coin.decimalPlaces}
-			{@const fromUnit = coinDisplayLabel(txState.from.coin)}
-			{@const toUnit = coinDisplayLabel(txState.to.coin)}
-			{@const hop1FeeCoin = swapResult?.hop1Fee
-				? swapResult.hop1Fee.asset === Coin.hbd.value
-					? Coin.hbd
-					: swapResult.hop1Fee.asset === Coin.hive.value
-						? Coin.hive
-						: swapResult.hop1Fee.asset === Coin.btc.value
-							? Coin.btc
-							: null
-				: null}
-			<div class="swap-fees">
-				<!-- Always visible: price impact summary row -->
-				<div class="fees-impact-row">
-					<span class="fee-label">Price Impact</span>
-					{#if swapResult && priceImpactPct > 0}
-						<span
-							class="impact-pct"
-							class:good={priceImpactPct < 2}
-							class:medium={priceImpactPct >= 2 && priceImpactPct < 10}
-							class:bad={priceImpactPct >= 10}>{priceImpactPct.toFixed(2)}%</span
-						>
-					{:else}
-						<span class="impact-pct-empty">—</span>
-					{/if}
-				</div>
 
-				<!-- Always visible: slippage + toggle header -->
-				<div class="fees-header">
-					<span class="fee-label">Slippage Tolerance</span>
-					<div class="fees-header-right">
-						<div class="slippage-options">
-							{#each slippageOptions as bps}
-								<button
-									class={{ active: slippageBps === bps && !customSlippageOpen }}
-									onclick={() => {
-										slippageBps = bps;
-										customSlippageOpen = false;
-									}}
-								>
-									{(bps / 100).toFixed(bps % 100 === 0 ? 0 : 1)}%
-								</button>
-							{/each}
-							{#if customSlippageOpen}
-								<div class="custom-slippage" class:invalid={customSlippageInvalid}>
-									<input
-										bind:this={customSlippageInputEl}
-										type="text"
-										inputmode="decimal"
-										placeholder="0.5"
-										bind:value={customSlippageInput}
-										oninput={() => {
-											// Normalise decimal separator only — validate on commit.
-											customSlippageInput = customSlippageInput.replace(',', '.');
-										}}
-										onblur={applyCustomSlippage}
-										onkeydown={(e) => {
-											if (e.key === 'Enter') {
-												applyCustomSlippage();
-												e.currentTarget.blur();
-											}
-											if (e.key === 'Escape') {
-												customSlippageOpen = false;
-											}
-										}}
-									/>
-									<span class="custom-slippage-unit">%</span>
-								</div>
-							{:else}
-								<button
-									class={{ active: !slippageOptions.includes(slippageBps) }}
-									onclick={() => {
-										customSlippageOpen = true;
-										customSlippageInput = slippageOptions.includes(slippageBps)
-											? ''
-											: parseFloat((slippageBps / 100).toFixed(2)).toString();
-									}}
-								>
-									{slippageOptions.includes(slippageBps)
-										? 'Custom'
-										: `${parseFloat((slippageBps / 100).toFixed(2))}%`}
-								</button>
-							{/if}
-						</div>
-					</div>
-				</div>
-
-				<!-- Text warning — always rendered to reserve space; visibility toggled via CSS -->
-				<div
-					class="impact-warning"
-					class:severe={priceImpactPct >= 15}
-					class:hidden={priceImpactPct < 10}
-				>
-					<TriangleAlert size={14} />
-					<!-- Both messages stacked in the same grid cell so height never changes -->
-					<div class="impact-text">
-						<span class="impact-severe"
-							>Very high price impact. Pool liquidity is low for this trade size. Try a smaller
-							amount.</span
-						>
-						<span class="impact-medium"
-							>High price impact. Consider using a smaller amount for better rates.</span
-						>
-					</div>
-				</div>
-
-				<!-- Fee breakdown — always visible when a swap is calculated -->
-				{#if swapResult}
-					<div class="fee-details">
-						<div class="fee-row">
-							<span class="fee-label">Expected Output</span>
-							<span class="fee-value fee-value-stack">
-								<span>{formatSmallUnits(swapResult.expectedOutput, toDec)} {toUnit}</span>
-								{#if expectedOutputUsd !== null}
-									<span class="usd-approx">≈ {formatUsd(expectedOutputUsd)}</span>
-								{/if}
-							</span>
-						</div>
-						<!-- Swap fee: the protocol tier and the slip fee the pool charges.
-						     Not a fixed tier any more — under THORChain's rule it is
-						     max(slip fee, tier), so the rate comes from the quote. -->
-						<div class="fee-row">
-							<span class="fee-label">
-								Swap Fee
-								{#if swapFeePct}
-									<span class="fee-sublabel">({swapFeePct})</span>
-								{/if}
-							</span>
-							<span class="fee-value">
-								{#if totalSwapFeeUsd !== null}
-									≈ {formatUsd(totalSwapFeeUsd)}
-								{:else}
-									—
-								{/if}
-							</span>
-						</div>
-						{#if exchangeFeePct !== null}
-							<div class="fee-row">
-								<span class="fee-label">
-									Exchange Fee
-									<span class="fee-sublabel">(Altera)</span>
-								</span>
-								<span
-									class="fee-value"
-									class:fee-free={exchangeFeePct === 0}
-									class:fee-cost={exchangeFeePct > 0}
-								>
-									{exchangeFeePct === 0 ? 'Free' : `${exchangeFeePct}%`}
-								</span>
-							</div>
-						{/if}
-						<div class="fee-row">
-							<span class="fee-label">Min amount received</span>
-							<span class="fee-value fee-value-stack">
-								<span>{formatSmallUnits(swapResult.minAmountOut, toDec)} {toUnit}</span>
-								{#if minAmountOutUsd !== null}
-									<span class="usd-approx">≈ {formatUsd(minAmountOutUsd)}</span>
-								{/if}
-							</span>
-						</div>
-					</div>
-				{:else if (poolLoadFailed || poolLoadingRetry) && txState.fromAmount && txState.fromAmount !== '0'}
-					<div class="pool-warning">
-						<TriangleAlert size={14} />
-						{#if poolLoadingRetry}
-							<span>Loading pool data...</span>
-						{:else}
-							<span>Unable to load pool data.</span>
-							<button type="button" class="pool-retry-btn" onclick={() => loadPoolsWithRetry()}>
-								Retry
-							</button>
-						{/if}
-					</div>
-				{/if}
-			</div>
-		{/if}
-	</div>
+			<!-- The rate line, opening into every fee row. -->
+			{#if txState.from && txState.to}
+				{@const toDec = txState.to.coin.decimalPlaces}
+				{@const toUnit = coinDisplayLabel(txState.to.coin)}
+				<SwapFees
+					{slippageBps}
+					{advanced}
+					{rateLine}
+					eta={settlementTime}
+					{priceImpactPct}
+					expectedOutput={swapResult
+						? `${formatSmallUnits(shownExpectedOutput, toDec)} ${toUnit}`
+						: undefined}
+					expectedOutputUsd={expectedOutputUsd !== null ? usdApprox(expectedOutputUsd) : null}
+					minAmountOut={swapResult
+						? `${formatSmallUnits(shownMinAmountOut, toDec)} ${toUnit}`
+						: undefined}
+					minAmountOutUsd={minAmountOutUsd !== null ? usdApprox(minAmountOutUsd) : null}
+					{feeRows}
+					hasQuote={!!swapResult && !quoteGivesNothing}
+					{poolLoadFailed}
+					{poolLoadingRetry}
+					onRetry={() => loadPoolsWithRetry()}
+					payout={payoutRows}
+				/>
+			{/if}
+		</section>
+	</OsaGlow>
 </div>
+
+<!-- What the source needs before it can be paid, inside the Sell panel. The
+     Hive signature, or the EVM/Bitcoin wallet. Review is held back until it
+     exists; `send()` refuses the same combination as a backstop. -->
+{#snippet sourceNotice()}
+	{#if hiveSourceNeedsConnect && txState.from}
+		<HiveSourceConnectNotice assetLabel={coinDisplayLabel(txState.from.coin)} />
+	{/if}
+	{#if sourceNeedsWallet && txState.from}
+		<WalletSourceConnectNotice
+			wallet={sourceNeedsWallet}
+			assetLabel={coinDisplayLabel(txState.from.coin)}
+		/>
+	{/if}
+{/snippet}
+
+<!-- Sits here, after the card and before the machine's own NavButtons, so the
+     reason reads directly above the button it explains (L4). -->
+{#if isActive && reviewBlocker}
+	<p class="review-blocker sm-caption">{reviewBlocker}</p>
+{/if}
 
 <!-- Status & Waiting Overlay -->
 {#if status.message}
@@ -2021,212 +3071,329 @@
 	</div>
 {/if}
 
+<!-- Why the Buy half has no chain switch: the asset exists only on Magi (a
+     custom token, sHBD), so there is nothing to choose. The "Settlement
+     network" row used to say this under a greyed-out button. -->
+{#snippet destBlockedNotice()}
+	<p class="dest-hint sm-caption">{mainnetDestBlocked}</p>
+{/snippet}
+
+<!-- The amount inputs and the inline errors stay here: they are bound to the
+     swap state machine and to the quote effect above, and SwapAmountField is
+     only the chrome around them. -->
+{#snippet fromAmountInput()}
+	<AmountInput
+		bind:coinAmount={inputAmount}
+		coinOpts={amountInputCoinOpts}
+		emptyWhenZero
+		{minAmount}
+		maxAmount={maxSendable}
+		hideUnit
+		hideUsd
+		hideNetwork
+	/>
+{/snippet}
+
+{#snippet toAmountInput()}
+	<!-- Typeable (owner 17.12): what is typed here sets Sell (`onBuyEdit`).
+	     `emptyWhenZero` keeps the placeholder rather than "0" when the quote
+	     clears; recreating the input for that instead would drop the focus
+	     of someone typing in it. -->
+	<AmountInput
+		bind:coinAmount={() => buyShown, (v) => onBuyEdit(v)}
+		coinOpts={toAmountCoinOpts}
+		hideUnit
+		hideUsd
+		hideNetwork
+		emptyWhenZero
+		disabled={!buyEditable}
+	/>
+{/snippet}
+
+{#snippet fromErrors()}
+	{#if sameCoinError}
+		<span class="section-error-inline">Select a different token</span>
+	{:else if paySideBelowMin && txState.from}
+		<!-- The card shows no Minimum line (owner 17.12): this names the floor
+		     when the amount is under it. Short, to stay on one line on a
+		     phone; the panel already says which chain. -->
+		<span class="section-error-inline">
+			{#if paySideMinimumText}
+				Too small: at least {paySideMinimumText}.
+			{:else}
+				Loading the {chainName(txState.from.network)} minimum&hellip;
+			{/if}
+		</span>
+	{:else if quoteGivesNothing && txState.from}
+		<!-- Says what to type, like the other "Too small" lines, and before the
+		     balance like the bridge minimum above. -->
+		<span class="section-error-inline">
+			{smallestPayingInput
+				? `Too small: at least ${smallestPayingInput.toAmountString()} ${coinDisplayLabel(txState.from.coin)}.`
+				: `Too small: you would get 0 ${txState.to ? coinDisplayLabel(txState.to.coin) : ''}.`}
+		</span>
+	{:else if insufficientBalance && txState.from}
+		<span class="section-error-inline"
+			>{paysBitcoinFee
+				? `Not enough BTC for amount + ${$btcSendFeeReserve} sats fee`
+				: `Insufficient ${coinDisplayLabel(txState.from.coin)} balance`}</span
+		>
+	{:else if exceedsPoolDepth}
+		<span class="section-error-inline">Not enough pool liquidity</span>
+	{/if}
+{/snippet}
+
+{#snippet toErrors()}
+	<!-- Echo the pool-depth problem on the receive side: when the input
+	     overflows the pool the calc clamps expectedOutput to 0 and the field
+	     renders empty, which otherwise reads as "nothing happened". The other
+	     two cases already show on the pay side. -->
+	{#if drivenBy === 'buy' && buyUnreachable}
+		<span class="section-error-inline">Not enough pool liquidity</span>
+	{:else if exceedsPoolDepth}
+		<span class="section-error-inline">Pool can't absorb this amount</span>
+	{:else if evmDepositRefusal}
+		<span class="section-error-inline">{evmDepositRefusal}</span>
+	{:else if btcPayoutBelowDust && btcPayoutFee}
+		<!-- Short (owner 17.12), and it names the floor: the card shows no
+		     Minimum line. The floor is the contract's minimum plus the least
+		     miner fee ({btcPayoutFee.minSats} sats now). -->
+		<span class="section-error-inline">
+			{btcPayoutMinimumText
+				? `Too small: at least ${btcPayoutMinimumText}.`
+				: 'Too small to send on Bitcoin after the miner fee.'}
+		</span>
+	{:else if evmPayout?.belowMin && evmPayout.minOut != null}
+		<!-- It used to be said only inside Advanced, and only for a typed
+		     address: the simple card (and a wallet paid to itself) greyed out
+		     Review with "Minimum 0.01 ETH" as the only clue. -->
+		<span class="section-error-inline">
+			{#if evmPayout.min == null}
+				Loading the Ethereum minimum&hellip;
+			{:else}
+				Too small: at least {shortUnits(evmPayout.min, evmPayout.coin.decimalPlaces)}
+				{coinDisplayLabel(evmPayout.coin)} after fees.
+			{/if}
+		</span>
+	{/if}
+{/snippet}
+
 <style lang="scss">
+	/* ═══ The card: the owner's swap redesign (17.12) ═══
+	   Colours are custom properties on the card so the two panels and the
+	   fee line (SwapAmountField, SwapFees) read them too, and the light and
+	   flat themes swap them in one place. Dark is the design's own palette. */
+	.quick-swap-card {
+		--swap-card-bg: linear-gradient(160deg, rgba(30, 28, 70, 0.94), rgba(16, 15, 38, 0.96));
+		--swap-card-ring: linear-gradient(
+			145deg,
+			rgba(190, 184, 255, 0.45),
+			rgba(255, 255, 255, 0.07) 32%,
+			rgba(255, 255, 255, 0.04) 62%,
+			rgba(123, 116, 255, 0.3)
+		);
+		--swap-card-shadow:
+			0 24px 48px -24px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.1) inset;
+		--swap-muted: #b4b4cc;
+		--swap-text-2: #c3c3d8;
+		--swap-placeholder: #5f5f7a;
+		--swap-sell-bg: linear-gradient(
+			135deg,
+			rgba(255, 255, 255, 0.09) 0%,
+			rgba(255, 255, 255, 0.03) 100%
+		);
+		--swap-sell-border: rgba(255, 255, 255, 0.12);
+		--swap-buy-bg: rgba(0, 0, 0, 0.28);
+		--swap-buy-border: rgba(255, 255, 255, 0.06);
+		--swap-pill-bg: rgba(255, 255, 255, 0.08);
+		--swap-pill-border: rgba(255, 255, 255, 0.14);
+		--swap-pill-hover: rgba(255, 255, 255, 0.14);
+		--swap-flip-bg: #24224f;
+		--swap-flip-hover: #2e2b66;
+		--swap-flip-ring: #191838;
+		--swap-flip-tx: #ffffff;
+		--swap-accent: #6f6af8;
+		/* The chain switch's chosen segment is outlined, not filled: a plain
+		   border, not the accent (SwapAmountField). */
+		--swap-seg-border: rgba(255, 255, 255, 0.5);
+
+		position: relative;
+		box-sizing: border-box;
+		width: 100%;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 10px;
+		border-radius: 32px;
+		border: 1px solid transparent;
+		background:
+			var(--swap-card-bg) padding-box,
+			var(--swap-card-ring) border-box;
+		box-shadow: var(--swap-card-shadow);
+		color: var(--alt-tx, #ffffff);
+	}
+	/* Flat dark: the same card without the glass. */
+	:global(.alt-flat:not(.alt-light)) .quick-swap-card {
+		/* A plain colour is not allowed in the first of two background
+		   layers, so even a flat fill is written as a gradient. */
+		--swap-card-bg: linear-gradient(#13131c, #13131c);
+		--swap-card-ring: linear-gradient(#22222f, #22222f);
+		--swap-card-shadow: none;
+		--swap-sell-bg: #1b1b27;
+		--swap-sell-border: #262636;
+		--swap-buy-bg: #0c0c14;
+		--swap-buy-border: #1b1b27;
+		--swap-flip-ring: #13131c;
+	}
+	/* Light: white card, lavender panels, the accent for the arrow. */
+	:global(.alt-light) .quick-swap-card {
+		--swap-card-bg: linear-gradient(#ffffff, #ffffff);
+		--swap-card-ring: linear-gradient(
+			145deg,
+			rgba(111, 106, 248, 0.38),
+			rgba(111, 106, 248, 0.1) 40%,
+			rgba(111, 106, 248, 0.22)
+		);
+		--swap-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 16px 40px -16px rgba(111, 106, 248, 0.25);
+		--swap-muted: #6b6b85;
+		--swap-text-2: #4b5563;
+		--swap-placeholder: #a5a5bd;
+		--swap-sell-bg: linear-gradient(135deg, rgba(111, 106, 248, 0.08), rgba(111, 106, 248, 0.03));
+		--swap-sell-border: rgba(111, 106, 248, 0.16);
+		--swap-buy-bg: #f3f2fa;
+		--swap-buy-border: rgba(111, 106, 248, 0.1);
+		--swap-pill-bg: #ffffff;
+		--swap-pill-border: rgba(111, 106, 248, 0.22);
+		--swap-pill-hover: rgba(111, 106, 248, 0.08);
+		--swap-flip-bg: #ffffff;
+		--swap-flip-hover: #f0efff;
+		--swap-flip-ring: #ffffff;
+		--swap-flip-tx: #4f48d6;
+		--swap-seg-border: rgba(23, 23, 42, 0.45);
+	}
+
+	/* ── Header: title, slippage, Advanced ── */
+	.card-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		padding: 6px 6px 4px 10px;
+	}
+	.card-title {
+		margin: 0;
+		font-size: 16px;
+		font-weight: 700;
+		color: var(--alt-tx, #ffffff);
+	}
+	.card-tools {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+	.slippage-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 34px;
+		padding: 0 10px;
+		border: 1px solid transparent;
+		border-radius: 999px;
+		background: transparent;
+		color: var(--swap-muted);
+		font: inherit;
+		font-size: 13px;
+		font-weight: 600;
+		cursor: pointer;
+		&:hover,
+		&.open {
+			color: var(--alt-tx, #ffffff);
+			background: var(--swap-pill-bg);
+			border-color: var(--swap-pill-border);
+		}
+	}
+	/* Both are <label>s: the global label rule's margin (0 0 4px 4px) lifted
+	   them 2px off the line they share. */
+	.advanced-toggle {
+		margin: 0;
+		line-height: 1;
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		height: 34px;
+		padding: 0 10px;
+		border-radius: 999px;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--swap-muted);
+		cursor: pointer;
+		user-select: none;
+	}
+	.advanced-toggle:hover {
+		color: var(--alt-tx, #ffffff);
+	}
+	/* Size, shape and colour of the box come from the `.alt-root
+	   input[type='checkbox']` rule in redesign.scss, so every checkbox on the
+	   new shell matches. */
+	.slippage-panel {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 8px;
+		padding: 12px 14px;
+		border-radius: 18px;
+		background: var(--swap-buy-bg);
+		border: 1px solid var(--swap-buy-border);
+	}
+	.slippage-label {
+		display: inline-flex;
+		align-items: center;
+		font-size: 14px;
+		color: var(--swap-text-2);
+	}
+
 	/* ═══ Layout ═══ */
 	.swap-layout {
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
-		max-width: 480px;
-		min-width: 320px;
 		width: 100%;
+		min-width: 0;
 		margin: 0 auto;
-		padding: 0.5rem;
 		box-sizing: border-box;
 	}
-	/* On wide screens (sidebar visible) give the card a bit more room */
-	@media screen and (min-width: 860px) {
-		.swap-layout {
-			max-width: 560px;
-		}
-	}
-	.swap-col-left {
-		display: flex;
-		flex-direction: column;
-		gap: 0;
-		min-width: 0;
-	}
-	.swap-col-right {
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
-		min-width: 0;
-		padding-bottom: 16px;
-	}
 
-	/* ── Quick Swap Card ── */
-	.quick-swap-card {
-		background: var(--dash-card-bg);
-		border: 1px solid var(--dash-card-border);
-		border-radius: 27px;
-		box-shadow: var(--dash-card-shadow);
-		padding: 1rem;
-		width: 100%;
-		box-sizing: border-box;
-		display: flex;
-		flex-direction: column;
-		gap: 0;
-	}
-
-	/* ── Swap Section (From / To) ── */
-	.swap-section {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-		background-color: var(--dash-swap-field-bg);
-		border: 1px solid var(--dash-input-border);
-		border-radius: 16px;
-		padding: 0.75rem;
-	}
-	.section-header {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		gap: 0.4rem;
-	}
-	.section-label {
-		flex: 1;
-		font-size: 0.8rem;
-		color: var(--dash-text-muted);
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.03em;
-		white-space: nowrap;
-	}
-	.section-header-center {
-		flex: 1;
-		display: flex;
-		justify-content: center;
-		/* the network pill stays one line ("Ethereum Mainnet" on a phone) */
-		min-width: max-content;
-	}
-	.section-balance {
-		flex: 1;
-		text-align: right;
-		font-size: var(--text-xs);
-		color: var(--dash-text-muted);
-	}
-	.network-pill {
-		display: inline-flex;
-		align-items: center;
-		padding: 0.1rem 0.45rem;
-		border-radius: 1rem;
-		border: 1px solid var(--dash-accent-purple);
-		font-size: 0.7rem;
-		font-weight: 600;
-		color: var(--dash-accent-purple);
-		letter-spacing: 0.02em;
-		text-transform: uppercase;
-		white-space: nowrap;
-		&.external {
-			border-color: var(--dash-text-secondary);
-			color: var(--dash-text-secondary);
-		}
-	}
-	.section-input-row {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		min-height: 3rem;
-	}
-	.input-field {
-		flex: 1;
-		min-width: 0;
-		--number-input-padding-right: 0;
-	}
-	.input-field :global(.normal-wrapper label) {
-		display: none;
-	}
-	.input-field :global(.normal-wrapper .amount-input) {
-		border: none;
-		background: transparent;
-		padding: 0;
-		gap: 0;
-	}
-	.input-field :global(.normal-wrapper .amount-input > .icons),
-	.input-field :global(.normal-wrapper .amount-input > svg) {
-		display: none;
-	}
-	.input-field :global(.normal-wrapper .amount-input [data-part='input']) {
-		font-size: 1.5rem;
-		font-family: 'Nunito Sans', sans-serif;
-		font-weight: 500;
-		height: auto;
-		border: none;
-		border-radius: 0;
-		padding: 0.5rem 0;
-	}
-	.input-field :global(.normal-wrapper .amount-input:has(input:focus-visible)) {
-		box-shadow: none;
-		border-bottom-color: transparent;
-		border-radius: 0;
-	}
-	/* Hide AmountInput's internal validation error — errors are shown inline
-	   in the section-usd-row instead, which doesn't shift the layout. */
-	.input-field :global(.normal-wrapper .bottom-info) {
-		display: none;
-	}
-
-	/* ── Token Selector Button ── */
-	.token-selector-btn {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.5rem 0.75rem;
-		background-color: var(--dash-surface);
-		border: 1px solid var(--dash-card-border);
-		border-radius: 2rem;
-		cursor: pointer;
-		color: var(--dash-text-primary);
-		font: inherit;
-		font-size: 0.9rem;
-		font-weight: 600;
-		white-space: nowrap;
-		transition: background-color 0.15s ease;
-		&:hover {
-			background-color: var(--dash-card-border);
-		}
-		&.fixed {
-			cursor: default;
-			&:hover {
-				background-color: var(--dash-surface);
-			}
-		}
-		.token-icon {
-			width: 1.5rem;
-			height: 1.5rem;
-			border-radius: 50%;
-		}
-		.token-name {
-			font-weight: 600;
-		}
-	}
-
-	/* ── Swap Toggle ── */
-	.swap-toggle-wrapper {
-		display: flex;
-		justify-content: center;
-		padding: 0.125rem 0;
+	/* ── Sell / Buy, the flip arrow on their seam ── */
+	.amounts {
 		position: relative;
-		z-index: 1;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+	.swap-toggle-wrapper {
+		position: relative;
+		height: 0;
+		z-index: 2;
 	}
 	.swap-arrow-btn {
 		all: unset;
-		width: 2.25rem;
-		height: 2.25rem;
-		border-radius: 50%;
-		border: 1px solid rgba(111, 106, 248, 0.4);
-		background: var(--dash-card-bg);
-		color: #6f6af8;
+		box-sizing: border-box;
+		position: absolute;
+		left: 50%;
+		top: -2px;
+		transform: translate(-50%, -50%);
+		width: 48px;
+		height: 48px;
+		border-radius: 14px;
+		border: 4px solid var(--swap-flip-ring);
+		background: var(--swap-flip-bg);
+		box-shadow: 0 0 0 1px rgba(169, 163, 255, 0.3);
+		color: var(--swap-flip-tx);
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		cursor: pointer;
-		transition:
-			background-color 0.25s,
-			border-color 0.25s,
-			color 0.25s;
-		position: relative;
+		transition: background-color 0.2s ease;
 
 		.arrow-icon {
 			position: absolute;
@@ -2243,9 +3410,7 @@
 		}
 
 		&:hover:not(:disabled) {
-			background: #6f6af8;
-			border-color: #6f6af8;
-			color: #fff;
+			background: var(--swap-flip-hover);
 			.arrow-single {
 				opacity: 0;
 			}
@@ -2254,464 +3419,114 @@
 			}
 		}
 		&:active:not(:disabled) {
-			transform: scale(0.9);
+			transform: translate(-50%, -50%) scale(0.92);
 		}
 		&.disabled,
 		&:disabled {
 			cursor: not-allowed;
-			color: var(--dash-text-muted);
-			border-color: var(--dash-card-border);
+			color: var(--swap-muted);
 		}
 	}
 
-	/* ── Same Coin Error ── */
-	/* ── Route Info ── */
-	.route-info {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 0.5rem;
-		padding: 0.375rem 0 0.125rem;
-		font-size: 0.75rem;
-	}
-	.route-tags {
-		display: flex;
-		align-items: center;
-		gap: 0.375rem;
-	}
-	.tag.native {
-		color: var(--dash-accent-green);
-		font-weight: 500;
-		&::before {
-			content: '';
-			display: inline-block;
-			width: 6px;
-			height: 6px;
-			border-radius: 50%;
-			background-color: var(--dash-accent-green);
-			margin-right: 0.25rem;
-		}
-	}
-	.tag-sep {
-		color: var(--dash-text-muted);
-	}
-	.tag.muted {
-		color: var(--dash-text-muted);
+	/* Why Review is off, between the card and the button it explains. */
+	.review-blocker {
+		margin: 12px 0 0;
+		/* A tighter line box spilled 2px out of the step's scroll box, which
+		   Windows draws as a scrollbar beside the card. */
+		line-height: 1.4;
+		text-align: center;
+		color: var(--alt-tx-2, var(--dash-text-muted));
 	}
 
-	/* ── Fees Section (collapsible) ── */
-	.swap-fees {
+	/* ── To: who gets paid ── */
+	.recipient-field {
 		display: flex;
 		flex-direction: column;
-		border: 1px solid var(--dash-card-border);
-		border-radius: 16px;
-		background-color: var(--dash-surface);
-		overflow: hidden;
-	}
-	.fees-header {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.75rem 1rem;
-		flex-wrap: wrap;
-	}
-	.fees-header-right {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		flex-wrap: wrap;
-	}
-	.fee-details {
-		display: flex;
-		flex-direction: column;
-		gap: 0.375rem;
-		padding: 0 1rem 0.75rem;
-		border-top: 1px solid var(--dash-card-border);
-		padding-top: 0.75rem;
-	}
-	.fee-row {
-		display: grid;
-		grid-template-columns: 1fr auto;
-		align-items: baseline;
-		gap: 0.75rem;
-		padding: 0.125rem 0;
-	}
-	.fee-label {
-		color: var(--dash-text-muted);
-		font-size: var(--text-sm);
-	}
-	.fee-sublabel {
-		font-size: var(--text-xs);
-		opacity: 0.7;
-	}
-	.fee-value {
-		font-family: 'Noto Sans Mono Variable', monospace;
-		font-weight: 400;
-		font-size: var(--text-sm);
-		color: var(--dash-text-primary);
-		text-align: right;
-		white-space: nowrap;
-	}
-	.fee-value-stack {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-end;
-		gap: 0.125rem;
-		span {
-			white-space: nowrap;
+		gap: 6px;
+		.dest-error,
+		.dest-hint {
+			margin: 0 12px;
+			/* They inherited a line box as tall as the text (14px on 14px),
+			   so a four-line note read as one block (owner 18.12). */
+			line-height: 1.45;
 		}
 	}
-	.usd-approx {
-		font-size: var(--text-xs);
-		color: var(--dash-text-muted);
-	}
-	.section-usd-row {
-		display: flex;
-		flex-wrap: wrap-reverse;
-		justify-content: space-between;
-		align-items: center;
-		min-height: 1.4em;
-		gap: 0.125rem 0.5rem;
-	}
-	.section-usd-approx {
-		font-size: var(--text-xs);
-		color: var(--dash-text-muted);
-		font-family: 'Noto Sans Mono Variable', monospace;
-	}
-	.pool-warning {
+	.to-row {
 		display: flex;
 		align-items: center;
-		justify-content: center;
-		gap: 0.5rem;
-		font-size: var(--text-sm);
-		color: #f59e0b;
-		margin: 0.5rem;
-		padding: 0.5rem 0.75rem;
-		border: 1px solid rgba(245, 158, 11, 0.25);
-		border-radius: 12px;
-		background: rgba(245, 158, 11, 0.06);
+		gap: 12px;
+		min-height: 56px;
+		padding: 0 18px 0 20px;
+		border-radius: 22px;
+		background: var(--swap-buy-bg);
+		border: 1px solid var(--swap-buy-border);
+		transition: border-color 0.15s ease;
+		&:focus-within {
+			border-color: rgba(111, 106, 248, 0.55);
+		}
+		&.invalid {
+			border-color: var(--alt-red, #ff6b6b);
+		}
 	}
-	.pool-retry-btn {
-		padding: 0.2rem 0.6rem;
-		border: 1px solid rgba(111, 106, 248, 0.35);
-		border-radius: 12px;
+	.to-label {
+		margin: 0;
+		line-height: 1.4;
+		flex-shrink: 0;
+		font-size: 14px;
+		color: var(--swap-muted);
+	}
+	.to-row textarea {
+		flex: 1;
+		min-width: 0;
+		box-sizing: border-box;
+		padding: 17px 0;
+		border: 0;
 		background: transparent;
-		color: var(--dash-text-secondary);
-		font-size: var(--text-xs);
-		font-weight: 600;
-		font-style: normal;
-		cursor: pointer;
-		transition:
-			background-color 0.15s ease,
-			border-color 0.15s ease,
-			color 0.15s ease;
-		&:hover {
-			background: rgba(111, 106, 248, 0.15);
-			color: var(--dash-text-primary);
-			border-color: var(--dash-accent-purple);
+		color: var(--alt-tx, #ffffff);
+		/* The card's own font: a second family here read as a mismatch. */
+		font-family: inherit;
+		font-size: 14px;
+		line-height: 1.4;
+		resize: none;
+		field-sizing: content;
+		overflow-wrap: anywhere;
+		/* A 0x address is 354px at 14px and the field 353px beside the check,
+		   so its last character wrapped alone (17.12 drive). 13px is 329px. */
+		&.long {
+			font-size: 13px;
+		}
+		&::placeholder {
+			color: var(--swap-placeholder);
+		}
+		/* It grows with its text where the browser can size it to content,
+		   so it never needs a scrollbar there; elsewhere a long address
+		   still scrolls rather than being cut off. */
+		@supports (field-sizing: content) {
+			overflow: hidden;
+		}
+		&:focus {
+			outline: none;
 		}
 	}
-	.price-unavailable {
-		font-size: var(--text-xs);
-		color: var(--dash-text-muted);
-		font-style: italic;
-		font-family: inherit;
+	.to-valid {
+		flex-shrink: 0;
+		color: var(--alt-green, #4ade80);
 	}
+
 	.section-error-inline {
+		line-height: 1.35;
 		font-size: var(--text-xs);
 		color: var(--negative-text, #f87171);
 		font-family: 'Nunito Sans', sans-serif;
 		font-weight: 500;
 		margin-left: auto;
 	}
-	.fee-free {
-		color: var(--dash-accent-green) !important;
-	}
-	.fee-cost {
-		color: #f59e0b !important;
-	}
-	.slippage-options {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.25rem;
-		align-items: center;
-		button {
-			padding: 0.25rem 0.5rem;
-			border: 1px solid var(--dash-card-border);
-			border-radius: 12px;
-			background: transparent;
-			color: var(--dash-text-secondary);
-			cursor: pointer;
-			font-size: var(--text-xs);
-			font-weight: 500;
-			transition:
-				background-color 0.15s ease,
-				border-color 0.15s ease;
-			&.active {
-				background-color: var(--dash-accent-purple);
-				color: var(--dash-text-primary);
-				border-color: var(--dash-accent-purple);
-			}
-			&:hover:not(.active) {
-				background-color: var(--dash-card-border);
-			}
-		}
-	}
-	.custom-slippage {
-		display: flex;
-		align-items: center;
-		gap: 0.25rem;
-		padding: 0.25rem 0.5rem;
-		border: 1px solid var(--dash-accent-purple);
-		border-radius: 12px;
-		background: rgba(111, 106, 248, 0.1);
-		transition: border-color 0.15s ease;
-		&.invalid {
-			border-color: var(--dash-accent-red);
-			background: rgba(239, 68, 68, 0.08);
-		}
-		input {
-			width: 2.5rem;
-			height: auto;
-			border: none;
-			background: transparent;
-			color: var(--dash-text-primary);
-			font: inherit;
-			font-size: var(--text-xs);
-			font-weight: 600;
-			outline: none;
-			text-align: center;
-			-moz-appearance: textfield;
-			&::placeholder {
-				color: var(--dash-text-muted);
-				font-weight: 400;
-			}
-			&::-webkit-inner-spin-button,
-			&::-webkit-outer-spin-button {
-				-webkit-appearance: none;
-				margin: 0;
-			}
-		}
-		.custom-slippage-unit {
-			font-size: var(--text-xs);
-			font-weight: 600;
-			color: var(--dash-accent-purple);
-		}
-	}
-
-	/* ═══ Right Column: Deliver To ═══ */
-	.deliver-to-card {
-		background: var(--dash-card-bg);
-		border: 1px solid var(--dash-card-border);
-		border-radius: 27px;
-		box-shadow: var(--dash-card-shadow);
-		padding: 1rem;
-		display: flex;
-		flex-direction: column;
-		gap: 1rem;
-	}
-	.deliver-label {
-		color: var(--dash-text-muted);
-		font-size: 0.7rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-	}
-	.dest-header {
-		display: flex;
-		align-items: center;
-		gap: 0.625rem;
-		flex-wrap: wrap;
-		h3 {
-			margin: 0;
-			font-size: var(--text-xl);
-			font-weight: 600;
-			color: var(--dash-text-primary);
-		}
-	}
-
-	/* ── Destination Options ── */
-	.dest-options {
-		display: flex;
-		flex-direction: column;
-		gap: 0.625rem;
-	}
-	.dest-card {
-		display: flex;
-		align-items: center;
-		gap: 0.625rem;
-		padding: 0.875rem 1rem;
-		border: 1px solid var(--dash-card-border);
-		border-radius: 16px;
-		background-color: var(--dash-swap-field-bg);
-		cursor: pointer;
-		color: var(--dash-text-primary);
-		font: inherit;
-		text-align: left;
-		transition:
-			border-color 0.15s ease,
-			background-color 0.15s ease;
-		&.selected {
-			border-color: var(--dash-accent-purple);
-			background: var(--dash-card-bg);
-		}
-		&:hover:not(.selected):not(:disabled) {
-			border-color: var(--dash-card-border);
-			background-color: var(--dash-surface);
-		}
-		/* Magi-only target asset: mainnet settlement doesn't exist for it. */
-		&:disabled {
-			cursor: not-allowed;
-			opacity: 0.45;
-		}
-		.dest-card-icon {
-			width: 2rem;
-			height: 2rem;
-			display: flex;
-			align-items: center;
-			justify-content: center;
-			border-radius: 12px;
-			background-color: var(--dash-surface);
-			flex-shrink: 0;
-			color: var(--dash-text-secondary);
-		}
-		.dest-card-info {
-			flex: 1;
-			display: flex;
-			flex-direction: column;
-			gap: 0.125rem;
-			min-width: 0;
-		}
-		.dest-card-name {
-			font-weight: 600;
-			font-size: 0.875rem;
-		}
-		.dest-card-desc {
-			color: var(--dash-text-muted);
-		}
-	}
-	.dest-radio {
-		width: 1.125rem;
-		height: 1.125rem;
-		border: 2px solid var(--dash-card-border);
-		border-radius: 50%;
-		flex-shrink: 0;
-		position: relative;
-		transition: border-color 0.15s ease;
-		&.checked {
-			border-color: var(--dash-accent-purple);
-			&::after {
-				content: '';
-				position: absolute;
-				top: 3px;
-				left: 3px;
-				width: calc(100% - 6px);
-				height: calc(100% - 6px);
-				border-radius: 50%;
-				background-color: var(--dash-accent-purple);
-			}
-		}
-	}
-	.wallet-settle-info {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.625rem 0.875rem;
-		background-color: rgba(108, 92, 231, 0.08);
-		border: 1px solid rgba(108, 92, 231, 0.2);
-		border-radius: 12px;
-		margin-top: -0.25rem;
-	}
-	.settle-dot {
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background-color: var(--dash-accent-green);
-		flex-shrink: 0;
-	}
-	.settle-text {
-		color: var(--dash-accent-green);
-		font-size: 0.75rem;
-		font-family: 'Noto Sans Mono Variable', monospace;
-	}
-
-	/* ── Address Section ── */
-	.dest-address-section {
-		display: flex;
-		flex-direction: column;
-		gap: 0.625rem;
-		transition: opacity 0.15s ease;
-		&.hidden {
-			opacity: 0;
-			pointer-events: none;
-			max-height: 0;
-			overflow: hidden;
-			margin: 0;
-			gap: 0;
-		}
-		textarea {
-			width: 100%;
-			box-sizing: border-box;
-			padding: 0.625rem;
-			border: 1px solid var(--dash-input-border);
-			border-radius: 12px;
-			background-color: var(--dash-swap-field-bg);
-			color: var(--dash-text-primary);
-			font: inherit;
-			font-size: var(--text-sm);
-			resize: none;
-			transition: border-color 0.15s ease;
-			&::placeholder {
-				color: var(--dash-text-muted);
-			}
-			&.empty-required {
-				border-color: rgba(226, 89, 91, 0.5);
-			}
-		}
-	}
-	.dest-network-row {
-		display: flex;
-		flex-direction: column;
-		gap: 0.375rem;
-	}
-	.dest-network-label {
-		font-size: var(--text-sm);
-		color: var(--dash-text-muted);
-	}
-	.dest-network-toggle {
-		display: flex;
-		gap: 0;
-		border: 1px solid var(--dash-input-border);
-		border-radius: 12px;
-		overflow: hidden;
-		button {
-			flex: 1;
-			padding: 0.5rem 0.75rem;
-			border: none;
-			background: transparent;
-			color: var(--dash-text-muted);
-			font: inherit;
-			font-size: var(--text-sm);
-			cursor: pointer;
-			transition:
-				background-color 0.15s ease,
-				color 0.15s ease;
-			&.active {
-				background-color: var(--dash-accent-purple);
-				color: var(--dash-text-primary);
-			}
-			&:not(.active):hover {
-				background-color: var(--dash-surface);
-			}
-		}
+	.dest-error {
+		color: var(--alt-red, #ff6b6b);
 	}
 	.dest-hint {
 		margin: 0;
-		color: var(--dash-text-muted);
-	}
-	.dest-hint.dest-error {
-		color: var(--dash-accent-red);
+		color: var(--swap-muted, var(--dash-text-muted));
 	}
 
 	/* ── Dialog: Token Grid ── */
@@ -2812,29 +3627,17 @@
 		position: relative;
 		border-color: var(--dash-accent-purple);
 	}
-	.chip-role-badge {
-		position: absolute;
-		top: -0.4rem;
-		left: 50%;
-		transform: translateX(-50%);
-		font-size: 0.5rem;
-		font-weight: 700;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: #fff;
-		background: var(--dash-accent-purple, #6f6af8);
-		border-radius: 4px;
-		padding: 0.15rem 0.3rem 0.1rem;
-		line-height: 1;
-		pointer-events: none;
-		z-index: 1;
-	}
 
 	/* ── Dialog: Network Cards (Source) ── */
 	.network-cards {
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
+	}
+	/* The chain the slot is on right now. The dialog opens on this step, so
+	   without it there is nothing saying which of the two is in use. */
+	.network-card.in-use {
+		border-color: var(--dash-accent-purple);
 	}
 	.network-card {
 		display: flex;
@@ -2868,6 +3671,10 @@
 			gap: 0.125rem;
 			min-width: 0;
 		}
+		.network-card-note {
+			display: block;
+			color: var(--dash-text-muted);
+		}
 		.network-card-name {
 			font-weight: 500;
 		}
@@ -2890,70 +3697,6 @@
 		}
 	}
 
-	/* ── Price Impact Summary Row ── */
-	.fees-impact-row {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		padding: 0.625rem 1rem 0;
-	}
-	.impact-pct {
-		font-family: 'Noto Sans Mono Variable', monospace;
-		font-size: var(--text-sm);
-		font-weight: 600;
-		&.good {
-			color: var(--dash-accent-green);
-		}
-		&.medium {
-			color: #d97706;
-		}
-		&.bad {
-			color: var(--dash-accent-red);
-		}
-	}
-	.impact-pct-empty {
-		font-family: 'Noto Sans Mono Variable', monospace;
-		font-size: var(--text-sm);
-		color: var(--dash-text-muted);
-	}
-
-	/* ── Price Impact Warning ── */
-	.impact-warning {
-		display: flex;
-		align-items: start;
-		gap: 0.5rem;
-		padding: 0.375rem 1rem;
-		border-top: 1px solid var(--dash-card-border);
-		color: #d97706; /* amber-600 */
-		font-size: var(--text-sm);
-		:global(svg) {
-			flex-shrink: 0;
-		}
-		&.severe {
-			color: var(--dash-accent-red);
-		}
-		/* Hidden state — keeps layout space, just invisible */
-		&.hidden {
-			visibility: hidden;
-		}
-	}
-	/* Both message variants stacked in one grid cell — container height is
-	   always the taller of the two, so nothing shifts when the text changes. */
-	.impact-text {
-		display: grid;
-		.impact-severe,
-		.impact-medium {
-			grid-area: 1 / 1;
-			visibility: hidden;
-		}
-	}
-	.impact-warning.severe .impact-severe {
-		visibility: visible;
-	}
-	.impact-warning:not(.severe):not(.hidden) .impact-medium {
-		visibility: visible;
-	}
-
 	/* ── Status & Waiting ── */
 	.status-wrapper {
 		max-width: 72rem;
@@ -2972,8 +3715,9 @@
 		transform: translate(-50dvw, -50dvh);
 		display: flex;
 		justify-content: center;
-		background-color: rgba(10, 10, 18, 0.6);
-		backdrop-filter: blur(4px);
+		background-color: var(--dash-wash);
+		backdrop-filter: var(--dash-overlay-blur);
+		-webkit-backdrop-filter: var(--dash-overlay-blur);
 		pointer-events: none;
 		z-index: 1;
 		.waiting-card {
@@ -3004,21 +3748,11 @@
 
 	@media screen and (max-width: 36rem) {
 		.quick-swap-card {
-			padding: 1rem;
+			padding: 8px;
+			border-radius: 26px;
 		}
-		.deliver-to-card {
-			padding: 1rem;
-		}
-		.dest-header h3 {
-			font-size: var(--text-lg);
-		}
-		.dest-card {
-			padding: 0.75rem;
-			gap: 0.5rem;
-		}
-		.dest-network-toggle button {
-			padding: 0.375rem 0.5rem;
-			font-size: var(--text-xs);
+		.to-row {
+			padding: 0 14px 0 16px;
 		}
 		.waiting-overlay .waiting-card {
 			margin-top: 15%;
@@ -3026,18 +3760,5 @@
 			margin-right: 1rem;
 		}
 		/* Slippage: label on first line, pills on second line */
-		.fees-header {
-			flex-direction: column;
-			align-items: flex-start;
-			gap: 0.5rem;
-			padding: 0.625rem 0.875rem;
-		}
-		.fees-header-right {
-			width: 100%;
-		}
-		.slippage-options {
-			width: 100%;
-			justify-content: flex-start;
-		}
 	}
 </style>

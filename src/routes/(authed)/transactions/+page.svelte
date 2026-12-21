@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { getAccountNameFromDid, getDidFromUsername } from '$lib/getAccountName';
 	import { page } from '$app/state';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import Table from './Table/Table.svelte';
 	import FilterBar from './FilterBar.svelte';
 	import { EMPTY_FILTERS, type TxFilters } from './filters';
@@ -97,14 +98,17 @@
 	});
 </script>
 
-<document:head>
-	<title>Transactions</title>
-</document:head>
+<svelte:head>
+	<title>Wallet · Transactions</title>
+</svelte:head>
 <div class="flex">
 	<div class="title-row">
-		<h1>
+		<!-- The wallet chrome above owns this page's <h1> ("Wallet"). This names
+		     WHOSE history is on screen — which `?account=` can make someone
+		     else's — so it stays, as the section heading it now is. -->
+		<h2>
 			Transactions involving {viewDid ? getAccountNameFromDid(viewDid) : '0xd072...AdAA'}
-		</h1>
+		</h2>
 		{#if did}
 			<form class="account-lookup" role="search" onsubmit={lookUp}>
 				<Search size={15} aria-hidden="true" />
@@ -150,7 +154,7 @@
 			<!-- Remount per account: the table's paging, polling and deep-link
 			     state all assume one account for its lifetime. -->
 			{#key viewDid}
-				<Table did={viewDid} initialOpen={autoOpenOp} {filters}></Table>
+				<OsaGlow><Table did={viewDid} initialOpen={autoOpenOp} {filters}></Table></OsaGlow>
 			{/key}
 		{/if}
 	{/if}
@@ -165,7 +169,7 @@
 		gap: 0.5rem 1rem;
 		margin: 0 0 0.75rem 0;
 	}
-	h1 {
+	h2 {
 		display: flex;
 		color: var(--dash-text-primary);
 		font-family: 'Nunito Sans', sans-serif;
@@ -184,7 +188,7 @@
 		height: 2.25rem;
 		box-sizing: border-box;
 		padding: 0 0.3rem 0 0.65rem;
-		background: rgba(255, 255, 255, 0.04);
+		background: var(--dash-chip);
 		border: 1px solid var(--dash-card-border);
 		border-radius: 10px;
 		color: var(--dash-text-muted);
@@ -222,7 +226,7 @@
 	}
 	.icon-btn:hover {
 		color: var(--dash-text-primary);
-		background: rgba(255, 255, 255, 0.06);
+		background: var(--dash-chip-hover);
 	}
 	.view-btn {
 		height: 1.65rem;

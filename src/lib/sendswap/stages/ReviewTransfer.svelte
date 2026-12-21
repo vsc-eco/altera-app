@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { Notice } from '$lib/ui';
 	import { getAuth } from '$lib/auth/store';
 	import Card from '$lib/cards/Card.svelte';
-	import { CoinAmount, formatUsd } from '$lib/currency/CoinAmount';
+	import { CoinAmount, formatUsdCost } from '$lib/currency/CoinAmount';
+	import { usdPerUnit } from '$lib/currency/convert';
 	import {
 		getAccountNameFromAuth,
 		getAccountNameFromDid,
@@ -13,6 +15,7 @@
 	import BasicCopy from '$lib/components/BasicCopy.svelte';
 	import Instructions from '../components/Instructions.svelte';
 	import TxStatus from '../components/shared/TxStatus.svelte';
+	import { describeEvmWithdraw } from '$lib/magiTransactions/eth/withdrawFee';
 
 	const txState = useTransferState();
 
@@ -45,11 +48,17 @@
 		auth.value?.provider === 'reown' &&
 			txState.from?.network.value === Network.hiveMainnet.value
 	);
+	// From the unrounded price: converting to USD (2 places) rounded a custom
+	// token's value to "$0.00" ("1 3SP ($0.00)", 17.12 drive). Under a cent
+	// reads "< $0.01"; no price shows no dollar figure.
 	$effect(() => {
-		new CoinAmount(txState.toAmount, toCoin)
-			.convertTo(Coin.usd, Network.lightning)
-			.then((amount) => {
-				inUsd = amount.toNumber();
+		const amount = new CoinAmount(txState.toAmount, toCoin).toNumber();
+		usdPerUnit(toCoin)
+			.then((price) => {
+				inUsd = amount * price;
+			})
+			.catch(() => {
+				inUsd = 0;
 			});
 	});
 	let today = moment().format('MMM D, YYYY');
@@ -69,15 +78,31 @@
 	// recipient gets Magi-side funds, NOT a payout to a Bitcoin address or their
 	// Hive account. Warn loudly before signing — picking "Internal Transfer" for
 	// what should have been a withdrawal (as happened on mainnet) leaves the
-	// funds stuck until the recipient logs into Altera to move them.
-	const CHAIN_BACKED = new Set(['btc', 'sats', 'hive', 'hbd']);
+	// funds stuck until the recipient logs into OsaSwap to move them.
+	const CHAIN_BACKED = new Set(['btc', 'sats', 'hive', 'hbd', 'eth', 'usdc']);
 	let isInternalMagi = $derived(
 		txState.from?.network.value === Network.magi.value &&
 			txState.to?.network.value === Network.magi.value
 	);
 	let showInternalWarning = $derived(isInternalMagi && CHAIN_BACKED.has(toCoin.value));
 	let externalWhere = $derived(
-		toCoin.value === 'btc' || toCoin.value === 'sats' ? 'a Bitcoin address' : 'their Hive wallet'
+		toCoin.value === 'btc' || toCoin.value === 'sats'
+			? 'a Bitcoin address'
+			: toCoin.value === 'eth' || toCoin.value === 'usdc'
+				? 'an Ethereum wallet'
+				: 'their Hive wallet'
+	);
+
+	// ETH or USDC to an Ethereum address: the bridge's fees, as the card
+	// priced them (EvmTransferFees), so Review does not read as if the whole
+	// amount arrives.
+	const evmFee = $derived(
+		txState.to?.network.value === Network.ethMainnet.value ? txState.evmWithdrawFee : undefined
+	);
+	const evmFeeText = $derived(
+		evmFee
+			? describeEvmWithdraw(evmFee, (u) => new CoinAmount(u, toCoin, true).toPrettyString())
+			: undefined
 	);
 
 	// $inspect(waiting);
@@ -93,7 +118,7 @@
 		<div class={['amount', { compact }]}>
 			<h4>
 				{new CoinAmount(txState.toAmount, toCoin).toPrettyString()}
-				{`(${formatUsd(inUsd)})`}
+				{#if inUsd > 0}{`(${formatUsdCost(inUsd)})`}{/if}
 			</h4>
 		</div>
 		{#if !compact}
@@ -128,6 +153,28 @@
 					<td class="sm-caption label">Network</td>
 					<td class="content">{txState.to?.network.label}</td>
 				</tr>
+				{#if evmFeeText}
+					<tr>
+						<td class="sm-caption label">{evmFeeText.gasLabel}</td>
+						<td class="content">{evmFeeText.gas}</td>
+					</tr>
+					<tr>
+						<td class="sm-caption label">Proving fee, on top</td>
+						<td class="content">{evmFeeText.proof}</td>
+					</tr>
+					<tr>
+						<td class="sm-caption label">Arrives on Ethereum</td>
+						<td class="content">{evmFeeText.arrives}</td>
+					</tr>
+					<tr>
+						<td class="sm-caption label">Leaves your Magi balance</td>
+						<td class="content">{evmFeeText.debit}</td>
+					</tr>
+					<tr>
+						<td class="sm-caption label">Gas not burned, back on Magi later</td>
+						<td class="content">{evmFeeText.back}</td>
+					</tr>
+				{/if}
 			</tbody>
 		</table>
 	</div>
@@ -162,12 +209,14 @@
 		</div>
 	{/if}
 	{#if showInternalWarning}
-		<div class={['internal-warning', { compact }]} role="alert">
-			<strong>Internal transfer — these funds stay on Magi.</strong>
-			You're sending {toCoin.label} to {txState.toDisplayName} inside Magi. It will
-			<strong>not</strong> be sent to {externalWhere} — {txState.toDisplayName} can only
-			access it by logging into Altera (or another Magi wallet). Make sure you meant an
-			internal transfer; it may not be recoverable otherwise.
+		<div class={['internal-warning', { compact }]}>
+			<Notice
+				tone="error"
+				title="These funds stay on Magi."
+				hint="You are sending {toCoin.label} to {txState.toDisplayName} inside Magi. It will NOT reach {externalWhere} - {txState.toDisplayName} can only get at it by signing in to OsaSwap, or another Magi wallet. If you meant to send to {externalWhere}, go back and pick that network. An internal transfer to the wrong account may not be recoverable."
+			>
+				{txState.toDisplayName} receives it on Magi, not on {externalWhere}.
+			</Notice>
 		</div>
 	{/if}
 	<TxStatus
@@ -201,20 +250,11 @@
 	.dark {
 		color: var(--dash-text-primary);
 	}
+	/* Only the placement; the box itself is `ui/Notice`. */
 	.internal-warning {
 		width: calc(100% - 1rem);
 		box-sizing: border-box;
 		margin: 1.5rem 0.5rem 0;
-		padding: 0.85rem 1rem;
-		border: 1px solid var(--dash-accent-red, #ef4444);
-		background: var(--dash-badge-red-bg, rgba(239, 68, 68, 0.15));
-		color: var(--dash-badge-red-text, #ef4444);
-		border-radius: 12px;
-		font-size: var(--text-sm);
-		line-height: 1.4;
-		strong {
-			font-weight: 700;
-		}
 		&.compact {
 			margin-top: 1rem;
 		}

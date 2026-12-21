@@ -34,6 +34,11 @@ const LEATHER_TAPROOT = {
 };
 let auth: unknown = LEATHER;
 vi.mock('$lib/auth/store', () => ({ getAuth: () => () => auth }));
+// The bot's address is checked against the BTC contract's vault keys
+// (depositAddress.test.ts); this file is about the review flow around it.
+vi.mock('$lib/magiTransactions/bitcoin/depositAddress', () => ({
+	verifiedBtcDepositAddress: async (_instruction: string, address: string) => address
+}));
 
 const sendBtc = vi.fn();
 vi.mock('$lib/magiTransactions/bitcoin/walletSend', () => ({
@@ -43,7 +48,10 @@ vi.mock('$lib/magiTransactions/bitcoin/walletSend', () => ({
 // An ETH payout sizes its recipient's gas from chain state. Not under test here,
 // and a fixed value keeps payout_gas_limit assertable.
 const gasLimit = vi.fn();
-vi.mock('$lib/magiTransactions/eth/payoutFee', () => ({
+// Only the gas-limit lookup is stubbed: Review also uses the module's pure
+// arrival math (payoutArrival) for an Ethereum payout.
+vi.mock('$lib/magiTransactions/eth/payoutFee', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$lib/magiTransactions/eth/payoutFee')>()),
 	ethPayoutGasLimit: (...a: unknown[]) => gasLimit(...a)
 }));
 
@@ -156,7 +164,8 @@ describe('ReviewSwap: swap paid with Bitcoin from a Bitcoin wallet', () => {
 		const calls = mappingBotCalls();
 		expect(calls).toHaveLength(1);
 		expect(JSON.parse(calls[0][1].body)).toEqual({
-			instruction: 'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE',
+			instruction:
+				'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE&beneficiary=hive%3Aaltera.app&ref_bps=25',
 			network: 'mainnet'
 		});
 		expect(screen.getByText(/Do not save this address/)).toBeTruthy();
@@ -186,7 +195,12 @@ describe('ReviewSwap: swap paid with Bitcoin from a Bitcoin wallet', () => {
 		await clickSwap();
 		await screen.findByText('Send with connected wallet');
 		expect(JSON.parse(mappingBotCalls()[0][1].body).instruction).toBe(
-			new URLSearchParams({ swap_to: LEATHER.value.did, swap_asset_out: 'hbd' }).toString()
+			new URLSearchParams({
+				swap_to: LEATHER.value.did,
+				swap_asset_out: 'hbd',
+				beneficiary: 'hive:altera.app',
+				ref_bps: '25'
+			}).toString()
 		);
 	});
 
@@ -258,12 +272,28 @@ describe('ReviewSwap: swap paid with Bitcoin from a Bitcoin wallet', () => {
 		expect(getAccounts).not.toHaveBeenCalled();
 	});
 
-	it('refuses a swap below the Bitcoin minimum without asking the mapping bot', async () => {
+	/**
+	 * A swap paid with Bitcoin has a floor of its own, ten times the bridge's
+	 * plain deposit floor, and the amount field shows the bridge's. Reported
+	 * 2026-12-09 ("btc from mainnet with a hive login does not generate the
+	 * qr"): an amount between the two was accepted the whole way, and the
+	 * refusal arrived from inside a dialog that had just promised an address,
+	 * with Back as the only way out. It has to be refused on the review, where
+	 * the amount is still on screen.
+	 */
+	it('refuses a swap below the Bitcoin minimum on the review, not in the dialog', async () => {
 		const s = swapState({});
 		s.fromAmount = '0.00009';
 		render(Harness, { txState: s, next: vi.fn(), goHome: vi.fn() });
-		await clickSwap();
+
+		// Said before Swap is pressed, and Swap cannot be pressed.
 		await screen.findByText(/needs at least 0.0001 BTC/);
+		const swap = await screen.findByRole('button', { name: 'Swap' });
+		expect((swap as HTMLButtonElement).disabled).toBe(true);
+
+		await clickSwap();
+		// The deposit dialog never opens, so it never promises an address.
+		expect(screen.queryByText(/Send exactly the amount below/)).toBeNull();
 		expect(mappingBotCalls()).toHaveLength(0);
 	});
 
@@ -280,7 +310,10 @@ describe('ReviewSwap: swap paid with Bitcoin from a Bitcoin wallet', () => {
 			swap_asset_out: 'hbd',
 			destination_chain: 'HIVE',
 			refund_to: BTC_ADDR,
-			min_amount_out: '8600'
+			// AFFILIATE-HBD-1: the OsaSwap fee, and the floor less it.
+			min_amount_out: '8579',
+			beneficiary: 'hive:altera.app',
+			ref_bps: '25'
 		});
 	});
 
@@ -404,7 +437,9 @@ describe('ReviewSwap: every other swap still confirms through next()', () => {
 				swap_asset_out: Coin.usdc.value,
 				destination_chain: 'ETH',
 				refund_to: BTC_ADDR,
-				min_amount_out: '3000000'
+				min_amount_out: '2992500',
+				beneficiary: 'hive:altera.app',
+				ref_bps: '25'
 			});
 			// An ERC-20 payout carries no gas for its recipient.
 			expect(gasLimit).not.toHaveBeenCalled();
@@ -472,16 +507,23 @@ describe('ReviewSwap: every other swap still confirms through next()', () => {
 			senderRefunds = true;
 		});
 
-		it('still issues a deposit address, and offers no wallet send', async () => {
+		/**
+		 * The wallet need not be the login. A Hive user with Leather or Xverse
+		 * in the same browser was being told to copy an address and pay it by
+		 * hand, for a wallet one click away — so the wallet route is offered
+		 * to them too, connected for this transfer alone
+		 * (bitcoin/sideBtcWallet.ts). Paying by hand stays beside it: the
+		 * address is the point, and it can be paid from a phone or an exchange.
+		 */
+		it('issues a deposit address and offers a Bitcoin wallet beside it', async () => {
 			render(Harness, { txState: swapState({}), next: vi.fn(), goHome: vi.fn() });
 			await clickSwap();
 
-			// The address and the manual path are there...
 			expect(await screen.findByText(/Deposit address/)).toBeTruthy();
-			expect(screen.getByText('Done')).toBeTruthy();
-			// ...and the button that would ask a Bitcoin wallet to sign is not.
+			expect(screen.getByText('Send with a Bitcoin wallet')).toBeTruthy();
+			expect(screen.getByText("I'll send manually")).toBeTruthy();
+			// Not THIS login's wallet: it has none that can sign Bitcoin.
 			expect(screen.queryByText('Send with connected wallet')).toBeNull();
-			expect(screen.queryByText("I'll send manually")).toBeNull();
 			expect(mappingBotCalls()).toHaveLength(1);
 		});
 

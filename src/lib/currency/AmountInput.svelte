@@ -2,7 +2,8 @@
 	import { untrack } from 'svelte';
 	import { Coin, Network, type CoinOnNetwork } from '../sendswap/utils/sendOptions';
 	import CoinNetworkIcon from './CoinNetworkIcon.svelte';
-	import { CoinAmount } from './CoinAmount';
+	import { CoinAmount, formatUsd } from './CoinAmount';
+	import { usdPerUnit } from './convert';
 	import PillButton from '$lib/PillButton.svelte';
 	import { DollarSign } from '@lucide/svelte';
 	import NumberInput from '$lib/zag/NumberInput.svelte';
@@ -16,6 +17,7 @@
 		coinOpts,
 		expressIn,
 		maxAmount,
+		balanceAmount,
 		minAmount,
 		onAmountChange,
 		styleType = 'normal',
@@ -24,13 +26,19 @@
 		hideNetwork = false,
 		hideUsd = false,
 		id = $bindable(''),
-		disabled = false
+		disabled = false,
+		emptyWhenZero = false
 	}: {
 		coinAmount: CoinAmount<Coin>;
 		connectedCoinAmount?: CoinAmount<Coin>;
 		coinOpts: CoinOnNetwork[];
 		expressIn?: Coin;
 		maxAmount?: CoinAmount<Coin>;
+		/** What the "Balance:" line shows, when that is not the same as the most
+		 *  the user may enter — a pool deposit caps Max below the balance to
+		 *  leave HBD for the call's RC, and the balance itself is unchanged.
+		 *  Defaults to `maxAmount`, so every other caller is unaffected. */
+		balanceAmount?: CoinAmount<Coin>;
 		minAmount?: CoinAmount<Coin>;
 		onAmountChange?: (amount: CoinAmount<Coin>) => void;
 		styleType?: 'normal' | 'big' | 'simple';
@@ -40,11 +48,20 @@
 		hideUsd?: boolean;
 		id?: string;
 		disabled?: boolean;
+		/** Show the empty placeholder, not "0", when the caller sets the
+		 *  amount to zero. Off by default, so other callers are unchanged. */
+		emptyWhenZero?: boolean;
 	} = $props();
 
 	let inputAmt: string = $state(coinAmount?.amount !== 0 ? coinAmount.toAmountString() : '');
 
-	let inUsd = $state('0');
+	/** USD value of the typed amount, from the unrounded price: converting to
+	 *  USD (2 places) showed "$0.00" for any custom-token amount under a cent
+	 *  (17.12 drive). 0 = no amount or no price. */
+	let inUsd = $state(0);
+	const usdText = $derived(
+		inUsd > 0 && inUsd < 0.01 ? '< $0.01' : inUsd > 0 ? formatUsd(inUsd) : ''
+	);
 	let error = $state('');
 	const initialFirstOption = untrack(() => coinOpts[0]);
 	let selected = $state.raw(initialFirstOption ?? { coin: Coin.unk, network: Network.unknown });
@@ -82,7 +99,7 @@
 		const modAmt = untrack(() => lastModification.amount);
 		if (extAmt !== modAmt) {
 			externalSync = true;
-			inputAmt = ext.toAmountString();
+			inputAmt = emptyWhenZero && extAmt === 0 ? '' : ext.toAmountString();
 			lastModification = ext;
 		}
 	});
@@ -140,6 +157,14 @@
 		})();
 	});
 
+	/** Names the field for a screen reader: the asset chip beside it is the
+	 *  visible label, but it is not associated with the input. */
+	const amountLabel = $derived(
+		selected?.coin?.label && selected.coin.value !== Coin.unk.value
+			? `Amount in ${selected.coin.label}`
+			: 'Amount'
+	);
+
 	let showMax = $derived(
 		!disabled &&
 			maxAmount !== undefined &&
@@ -150,7 +175,9 @@
 
 	let showUsd = $derived(
 		!hideUsd &&
-		!(connectedCoinAmount?.coin.value === Coin.usd.value || selected.coin.value === Coin.usd.value)
+			!(
+				connectedCoinAmount?.coin.value === Coin.usd.value || selected.coin.value === Coin.usd.value
+			)
 	);
 
 	$effect(() => {
@@ -239,13 +266,16 @@
 			lastModification = new CoinAmount(inputAmt, selected.coin);
 			onAmountChange?.(lastModification);
 			if (!inputAmt) {
-				inUsd = '0';
+				inUsd = 0;
 				return;
 			}
-			new CoinAmount(inputAmt, selected.coin)
-				.convertTo(Coin.usd, Network.lightning)
-				.then((amount) => {
-					inUsd = amount.toAmountString(true);
+			const amount = new CoinAmount(inputAmt, selected.coin).toNumber();
+			usdPerUnit(selected.coin)
+				.then((price) => {
+					inUsd = amount * price;
+				})
+				.catch(() => {
+					inUsd = 0;
 				});
 		});
 	});
@@ -272,14 +302,22 @@
 				? getHbdAssetName()
 				: selected.coin.unit
 	);
+	/** The amount the "Balance:" line reports, which is the cap unless the
+	 *  caller distinguishes them. */
+	const shownBalance = $derived(balanceAmount ?? maxAmount);
 	// Balance string with display unit (e.g. TESTS/TBD) for hive/hbd
 	const balanceDisplay = $derived(
-		maxAmount && selected.coin.value === maxAmount.coin.value
+		shownBalance && selected.coin.value === shownBalance.coin.value
 			? (() => {
-					const n = Math.abs(maxAmount.amount) / 10 ** maxAmount.coin.decimalPlaces;
+					// At most 8 places, rounded down: an ETH balance printed all 18
+					// ("0.017525370000000000 ETH" on the withdraw form, 17.12 drive).
+					const dp = shownBalance.coin.decimalPlaces;
+					const shown = Math.min(dp, 8);
+					const n = Math.floor(Math.abs(shownBalance.amount) / 10 ** (dp - shown)) / 10 ** shown;
 					const formatter = new Intl.NumberFormat(undefined, {
 						useGrouping: true,
-						minimumFractionDigits: maxAmount.coin.decimalPlaces
+						minimumFractionDigits: shown,
+						maximumFractionDigits: shown
 					});
 					return `${formatter.format(n)} ${displayUnit}`;
 				})()
@@ -303,11 +341,11 @@
 	<div class="normal-wrapper">
 		<label for={id}>
 			<span>
-				{#if maxAmount !== undefined && selected.coin.value === maxAmount.coin.value}
+				{#if shownBalance !== undefined && selected.coin.value === shownBalance.coin.value}
 					<span style="white-space: nowrap;">
 						Balance:
 						<span class="balance-amount">
-							{balanceDisplay || maxAmount!.toPrettyString()}
+							{balanceDisplay || shownBalance!.toPrettyString()}
 						</span>
 					</span>
 				{/if}
@@ -321,7 +359,15 @@
 			{/if}
 			{#key [selected, debouncedMax, min]}
 				{#if quiet}
-					<NumberInput bind:amount={inputAmt} bind:inputId={id} {max} {decimals} {min} {disabled} />
+					<NumberInput
+						bind:amount={inputAmt}
+						bind:inputId={id}
+						{max}
+						{decimals}
+						{min}
+						{disabled}
+						ariaLabel={amountLabel}
+					/>
 				{:else}
 					<NumberInput
 						bind:amount={inputAmt}
@@ -331,6 +377,7 @@
 						{decimals}
 						{min}
 						{disabled}
+						ariaLabel={amountLabel}
 					/>
 				{/if}
 			{/key}
@@ -371,11 +418,11 @@
 				<span class="error">
 					{error}
 				</span>
-			{:else if showUsd && coinOpts && inputAmt !== '0'}
+			{:else if showUsd && coinOpts && inputAmt !== '0' && (usdText || !inputAmt || selected.coin.value == Coin.unk.value)}
 				<span class="approx-usd">
 					Approx. USD value:
 					{#if selected.coin.value != Coin.unk.value}
-						${inUsd}
+						{usdText || formatUsd(0)}
 					{:else}
 						Unknown
 					{/if}
@@ -388,8 +435,8 @@
 		{#key [selected, debouncedMax, min]}
 			<NumberInput bind:amount={inputAmt} bind:inputId={id} {max} {decimals} {min} {disabled} />
 		{/key}
-		{#if showUsd && inputAmt && inputAmt !== '0'}
-			<span class="simple-usd">≈ ${inUsd}</span>
+		{#if showUsd && inputAmt && inputAmt !== '0' && usdText}
+			<span class="simple-usd">{usdText.startsWith('<') ? usdText : `≈ ${usdText}`}</span>
 		{/if}
 	</div>
 {:else}
@@ -437,8 +484,8 @@
 			font-weight: 400;
 		}
 		.amount-input {
-			border: 1px solid rgba(255, 255, 255, 0.08);
-			background: rgba(0, 0, 0, 0.25);
+			border: 1px solid var(--dash-card-border);
+			background: var(--dash-swap-field-bg);
 			color: var(--dash-text-primary);
 			border-radius: 12px;
 			display: flex;
@@ -459,7 +506,7 @@
 
 			hr {
 				height: 1.5rem;
-				border-right: 1px solid rgba(255, 255, 255, 0.08);
+				border-right: 1px solid var(--dash-card-border);
 			}
 
 			.max-button-wrapper {

@@ -24,7 +24,12 @@ import { CoinAmount } from '$lib/currency/CoinAmount';
 import { toChainUnits } from '$lib/currency/chainAmount';
 import { Coin } from '$lib/sendswap/utils/sendOptions';
 import { ETH_CHAIN_ID, USDC_TOKEN_ADDRESS } from '$lib/constants';
-import { CREATE2_DEPLOYER, MAGI_DEPOSIT_CREATION_CODE } from './magiDepositCode';
+import {
+	CREATE2_DEPLOYER,
+	MAGI_DEPOSIT_CREATION_CODE,
+	MAGI_DEPOSIT_V2_CREATION_CODE
+} from './magiDepositCode';
+import { MAX_DEPOSIT_RECIPIENT_BYTES, MAX_DEPOSIT_RECIPIENT_BYTES_V2 } from './evmSwapDeposit';
 
 export const MAGI_DEPOSIT_ABI = parseAbi([
 	'function deposit(string recipient) payable',
@@ -199,15 +204,36 @@ export function watchBrowserWallets(
  * vault as constructor argument). Code at this address can only be MagiDeposit.
  */
 export function magiDepositAddressFor(vault: string): Hex {
+	return depositAddressFor(vault, MAGI_DEPOSIT_CREATION_CODE);
+}
+
+/** MagiDepositV2's address for `vault`, derived the same way from its own code. */
+export function magiDepositV2AddressFor(vault: string): Hex {
+	return depositAddressFor(vault, MAGI_DEPOSIT_V2_CREATION_CODE);
+}
+
+function depositAddressFor(vault: string, creationCode: Hex): Hex {
 	return getContractAddress({
 		opcode: 'CREATE2',
 		from: CREATE2_DEPLOYER,
 		salt: toHex(0, { size: 32 }),
 		bytecode: concat([
-			MAGI_DEPOSIT_CREATION_CODE,
+			creationCode,
 			encodeAbiParameters([{ type: 'address' }], [getAddress(vault)])
 		])
 	});
+}
+
+/**
+ * How many bytes `contract` takes as a recipient when it is one of the
+ * bridge's deposit contracts for `vault`: MagiDeposit 128, MagiDepositV2 256.
+ * Null for any other address (a wrong or tampered answer), which is refused.
+ */
+export function depositRecipientCapFor(vault: string, contract: string): number | null {
+	const c = getAddress(contract);
+	if (magiDepositAddressFor(vault) === c) return MAX_DEPOSIT_RECIPIENT_BYTES;
+	if (magiDepositV2AddressFor(vault) === c) return MAX_DEPOSIT_RECIPIENT_BYTES_V2;
+	return null;
 }
 
 type WalletErr = { code?: number; message?: string };
@@ -231,15 +257,46 @@ function stopOnRefusal(err: unknown): void {
  * A refusal in the picker stops; any other error (a wallet without the
  * picker answers it in its own way) falls back to the plain connect.
  */
-export async function chooseAccount(wallet: Eip1193): Promise<Hex> {
-	try {
-		await wallet.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] });
-	} catch (err) {
-		stopOnRefusal(err);
+/** How a send should treat the wallet it was handed. */
+export type WalletSendOptions = {
+	/**
+	 * Open the wallet's account picker before signing. True for a wallet in
+	 * this browser, where the user may want a different account than the one
+	 * it happens to be on; false over WalletConnect, where the pairing already
+	 * settled which account signs.
+	 */
+	pickAccount?: boolean;
+};
+
+export async function chooseAccount(
+	wallet: Eip1193,
+	/**
+	 * Whether to open the wallet's account picker first.
+	 *
+	 * False for a wallet reached over WalletConnect: the account was settled
+	 * when the user approved the pairing, and the session names it. Asking
+	 * again puts a SECOND prompt on their phone for a choice they have already
+	 * made — which is exactly what it did.
+	 */
+	{ pick = true }: { pick?: boolean } = {}
+): Promise<Hex> {
+	if (pick) {
+		try {
+			await wallet.request({
+				method: 'wallet_requestPermissions',
+				params: [{ eth_accounts: {} }]
+			});
+		} catch (err) {
+			stopOnRefusal(err);
+		}
 	}
 	let accounts: string[];
 	try {
-		accounts = (await wallet.request({ method: 'eth_requestAccounts' })) as string[];
+		// `eth_accounts` over WalletConnect is answered from the session, with
+		// no round trip to the phone at all.
+		accounts = (await wallet.request({
+			method: pick ? 'eth_requestAccounts' : 'eth_accounts'
+		})) as string[];
 	} catch (err) {
 		stopOnRefusal(err);
 		throw err;
@@ -247,6 +304,38 @@ export async function chooseAccount(wallet: Eip1193): Promise<Hex> {
 	const from = accounts?.[0];
 	if (!from) throw new Error('The wallet shared no account.');
 	return getAddress(from);
+}
+
+/**
+ * The chain the wallet is on, as a number.
+ *
+ * `eth_chainId` is a hex string from an injected wallet and a NUMBER from
+ * WalletConnect's provider, which answers it locally with `parseInt` instead
+ * of passing it to the wallet. Calling `.toLowerCase()` on the answer — which
+ * this did — throws "(intermediate value).toLowerCase is not a function" the
+ * moment a phone signs. Compare as numbers and both are the same question.
+ */
+function asChainId(value: unknown): number | null {
+	if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+	if (typeof value === 'bigint') return Number(value);
+	if (typeof value === 'string' && value.trim()) {
+		const n = Number(value.trim());
+		return Number.isFinite(n) ? n : null;
+	}
+	return null;
+}
+
+/** Put the wallet on the bridge's chain, or say why it could not be. */
+async function requireChain(wallet: Eip1193): Promise<void> {
+	const chainHex = toHex(ETH_CHAIN_ID);
+	const onChain = async () =>
+		asChainId(await wallet.request({ method: 'eth_chainId' })) === ETH_CHAIN_ID;
+	if (await onChain()) return;
+	await wallet.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: chainHex }] });
+	if (!(await onChain()))
+		throw new Error(
+			`The wallet is not on ${ETH_CHAIN_ID === 1 ? 'Ethereum' : 'Sepolia'}; switch it there and try again.`
+		);
 }
 
 const hexInt = (v: unknown) => BigInt((v as string) || '0x0');
@@ -331,26 +420,27 @@ export async function sendMagiDepositFromBrowserWallet(
 	depositContract: string,
 	vault: string,
 	recipient: string,
-	wallet: Eip1193
+	wallet: Eip1193,
+	opts: WalletSendOptions = {}
 ): Promise<Hex> {
 	const contract = getAddress(depositContract);
-	// Only ever the MagiDeposit the bridge derives for its own vault: any other
-	// address (a wrong or tampered answer) is refused before the wallet opens.
-	if (magiDepositAddressFor(vault) !== contract)
+	// Only ever a MagiDeposit the bridge derives for its own vault (v1 or V2):
+	// any other address (a wrong or tampered answer) is refused before the
+	// wallet opens.
+	const cap = depositRecipientCapFor(vault, contract);
+	if (cap === null)
 		throw new Error(
 			`The deposit contract ${contract} is not the bridge's MagiDeposit for its vault ${getAddress(vault)}, so nothing was sent.`
 		);
-	const from = await chooseAccount(wallet);
-	const chainHex = toHex(ETH_CHAIN_ID);
-	const onChain = async () =>
-		((await wallet.request({ method: 'eth_chainId' })) as string).toLowerCase() === chainHex;
-	if (!(await onChain())) {
-		await wallet.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: chainHex }] });
-		if (!(await onChain()))
-			throw new Error(
-				`The wallet is not on ${ETH_CHAIN_ID === 1 ? 'Ethereum' : 'Sepolia'}; switch it there and try again.`
-			);
-	}
+	// Over the contract's bound the deposit reverts (BadRecipient): say why
+	// before the wallet opens rather than after a failed estimate.
+	const recipientBytes = new TextEncoder().encode(recipient).length;
+	if (recipientBytes > cap)
+		throw new Error(
+			`The swap instructions are ${recipientBytes} bytes and this deposit contract takes ${cap}, so nothing was sent. Try again in a moment.`
+		);
+	const from = await chooseAccount(wallet, { pick: opts.pickAccount ?? true });
+	await requireChain(wallet);
 	// depositAddress() names the active vault's MagiDeposit whether or not it is
 	// deployed (CREATE2; after a key rotation nobody has deployed the new one
 	// yet). A deposit() call to an address with no code succeeds on Ethereum,
@@ -450,4 +540,69 @@ export async function sendMagiDepositFromBrowserWallet(
 		}
 	}
 	return last;
+}
+
+/**
+ * A swap paid with native ETH, signed by a wallet installed in this browser.
+ *
+ * The same transaction `sendBridgeDepositFromWallet` sends through Reown — a
+ * plain transfer to the bridge vault whose `data` is the UTF-8 of the swap
+ * instruction (`buildEvmSwapInstruction`, channel `calldata`) — but asked of an
+ * EIP-1193 provider directly, so a Hive login can pay from Ethereum without the
+ * wallet becoming the login. The caller wraps it in `withSideWallet`.
+ *
+ * It is NOT a `MagiDeposit.deposit(recipient)` call: that calldata is
+ * ABI-encoded and the bridge would read it as one meaningless instruction, so
+ * the ETH would be credited unrouted instead of swapped (evmSwapDeposit.ts).
+ * USDC is the other way round — it has no calldata channel at all and goes
+ * through `sendMagiDepositFromBrowserWallet` with the instruction in
+ * depositToken's `recipient`.
+ *
+ * Everything a signature could be wasted on is checked first, as the deposit
+ * path does: the wallet is on Ethereum, the chosen account holds the ETH and
+ * its gas, and the transfer simulates.
+ */
+export async function sendVaultSwapFromBrowserWallet(
+	amount: CoinAmount<Coin>,
+	vault: string,
+	instruction: string,
+	wallet: Eip1193,
+	opts: WalletSendOptions = {}
+): Promise<Hex> {
+	if (amount.coin.value !== Coin.eth.value)
+		throw new Error(`${amount.coin.label} cannot carry a swap in an Ethereum transfer`);
+	const swap = instruction.trim();
+	if (!swap) throw new Error('The swap has no instructions, so nothing was sent.');
+	const to = getAddress(vault);
+	const from = await chooseAccount(wallet, { pick: opts.pickAccount ?? true });
+	await requireChain(wallet);
+	const want = BigInt(toChainUnits(amount));
+	const tx: WalletTx = { to, value: toHex(want), data: toHex(swap) };
+	const eth = hexInt(await wallet.request({ method: 'eth_getBalance', params: [from, 'latest'] }));
+	// Before the signature, not after: a transfer the account cannot cover
+	// fails in the wallet, and one that leaves nothing for the gas cannot be
+	// sent at all. The amount is the user's whole position in this swap, so a
+	// wrong account here is worse than a refused send.
+	if (eth < want)
+		throw new Error(
+			`The wallet account ${from} holds ${formatEther(eth)} ETH, less than the ${formatEther(want)} ETH to swap, so nothing was sent. Pick an account that holds it.`
+		);
+	const gas = await estimate(wallet, from, tx);
+	const gasPrice = hexInt(await wallet.request({ method: 'eth_gasPrice' }));
+	const needEth = (gas * gasPrice * 12n) / 10n + want;
+	if (eth < needEth)
+		throw new Error(
+			`The wallet account ${from} holds ${formatEther(eth)} ETH; the swap plus its gas needs about ${formatEther(needEth)} ETH, so nothing was sent.`
+		);
+	const hash = (await wallet.request({
+		method: 'eth_sendTransaction',
+		params: [{ from, ...tx }]
+	})) as Hex;
+	const r = await waitForReceipt(wallet, from, hash);
+	if (r === '0x0') throw new Error(`The swap transaction reverted (${hash}).`);
+	if (r === 'replaced')
+		throw new Error(
+			`The wallet replaced the swap transaction ${hash} (sped up or cancelled in the wallet). If the replacement went through the swap runs as usual; check the wallet's activity.`
+		);
+	return hash;
 }

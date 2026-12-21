@@ -1,4 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
+
+const verify = vi.hoisted(() =>
+	vi.fn(async (_instruction: string, address: string, _network: string) => address)
+);
+vi.mock('./depositAddress', () => ({ verifiedBtcDepositAddress: verify }));
 import {
 	buildBtcSwapInstruction,
 	checkBtcRefundAddress,
@@ -13,6 +18,9 @@ import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 import { BTC_MAINNET_CAIP } from '$lib/auth/btcCaip';
 
 const BTC_ADDR = 'bc1qf87mytrp3dj9sm2y2yensj3g454n3p6k2t6sr5';
+/** AFFILIATE-HBD-1: the OsaSwap fee every swap paid with Bitcoin names; the BTC
+ *  contract passes it on to the router, which takes it once at the HBD point. */
+const FEE = { beneficiary: 'hive:altera.app', ref_bps: '25' };
 
 /** The instruction the QuickSwap card builds for a Hive-settled output (QuickSwap.svelte requestSwap). */
 function quickSwapInstruction(receiver: string, toAsset: string) {
@@ -25,7 +33,8 @@ function quickSwapInstruction(receiver: string, toAsset: string) {
 	return new URLSearchParams({
 		swap_to: normalized,
 		swap_asset_out: toAsset,
-		destination_chain: chainMap[toAsset] ?? 'MAGI'
+		destination_chain: chainMap[toAsset] ?? 'MAGI',
+		...FEE
 	}).toString();
 }
 
@@ -66,7 +75,7 @@ describe('buildBtcSwapInstruction', () => {
 			senderRefunds: false
 		});
 		expect(r.ok && r.instruction).toBe(
-			'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE'
+			'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE&beneficiary=hive%3Aaltera.app&ref_bps=25'
 		);
 	});
 
@@ -82,7 +91,7 @@ describe('buildBtcSwapInstruction', () => {
 		expect(r).toEqual({
 			ok: true,
 			recipient: did,
-			instruction: new URLSearchParams({ swap_to: did, swap_asset_out: 'hbd' }).toString()
+			instruction: new URLSearchParams({ swap_to: did, swap_asset_out: 'hbd', ...FEE }).toString()
 		});
 	});
 
@@ -103,7 +112,9 @@ describe('buildBtcSwapInstruction', () => {
 			refundsActive: false,
 			senderRefunds: false
 		});
-		expect(b.ok && b.instruction).toBe('swap_to=hive%3Ainnopay&swap_asset_out=hive');
+		expect(b.ok && b.instruction).toBe(
+			'swap_to=hive%3Ainnopay&swap_asset_out=hive&beneficiary=hive%3Aaltera.app&ref_bps=25'
+		);
 	});
 
 	it('refuses a non-Hive receiver for a Hive payout', () => {
@@ -154,11 +165,21 @@ describe('requestBtcSwapDepositAddress', () => {
 		const fetchImpl = vi.fn().mockResolvedValue(okResponse({ address: 'bc1qdeposit', raw: 'x' }));
 		const address = await requestBtcSwapDepositAddress('swap_to=hive%3Aa', 'mainnet', fetchImpl);
 		expect(address).toBe('bc1qdeposit');
+		expect(verify).toHaveBeenCalledWith('swap_to=hive%3Aa', 'bc1qdeposit', 'mainnet');
 		expect(fetchImpl).toHaveBeenCalledWith('/api/mapping-bot', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ instruction: 'swap_to=hive%3Aa', network: 'mainnet' })
 		});
+	});
+
+	it("an address that is not the BTC contract's own for the instruction is never returned", async () => {
+		const fetchImpl = vi.fn().mockResolvedValue(okResponse({ address: 'bc1qattacker', raw: 'x' }));
+		verify.mockRejectedValueOnce(new Error("not the Bitcoin contract's address"));
+		await expect(
+			requestBtcSwapDepositAddress('deposit_to=hive:alice', 'mainnet', fetchImpl)
+		).rejects.toThrow("not the Bitcoin contract's address");
+		expect(verify).toHaveBeenLastCalledWith('deposit_to=hive:alice', 'bc1qattacker', 'mainnet');
 	});
 
 	it('throws the proxy status and text on an error', async () => {
@@ -193,7 +214,7 @@ describe('deposit-swap refunds (refund_to, min_amount_out, minimum)', () => {
 			senderRefunds: false
 		});
 		expect(r.ok && r.instruction).toBe(
-			'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE'
+			'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE&beneficiary=hive%3Aaltera.app&ref_bps=25'
 		);
 	});
 
@@ -206,7 +227,7 @@ describe('deposit-swap refunds (refund_to, min_amount_out, minimum)', () => {
 			senderRefunds: false
 		});
 		expect(btc.ok && btc.instruction).toBe(
-			'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE&refund_to=bc1qf87mytrp3dj9sm2y2yensj3g454n3p6k2t6sr5&min_amount_out=7900'
+			'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE&refund_to=bc1qf87mytrp3dj9sm2y2yensj3g454n3p6k2t6sr5&min_amount_out=7881&beneficiary=hive%3Aaltera.app&ref_bps=25'
 		);
 		const hive = buildBtcSwapInstruction({
 			...base,
@@ -216,7 +237,7 @@ describe('deposit-swap refunds (refund_to, min_amount_out, minimum)', () => {
 			senderRefunds: false
 		});
 		expect(hive.ok && hive.instruction).toBe(
-			'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE&refund_to=hive%3Asender&min_amount_out=7900'
+			'swap_to=hive%3Ainnopay&swap_asset_out=hbd&destination_chain=HIVE&refund_to=hive%3Asender&min_amount_out=7881&beneficiary=hive%3Aaltera.app&ref_bps=25'
 		);
 	});
 
@@ -373,7 +394,7 @@ describe('swaps paid with Bitcoin into Ethereum wallets (sender refunds)', () =>
 	it('pays an Ethereum address as its identity, with the gas limit for ETH', () => {
 		const r = buildBtcSwapInstruction({ ...eth, payoutGasLimit: 25_200 });
 		expect(r.ok && r.instruction).toBe(
-			'swap_to=did%3Apkh%3Aeip155%3A1%3A0x00000000000000000000000000000000000000e2&swap_asset_out=eth&destination_chain=ETH&payout_gas_limit=25200&min_amount_out=1000000000000000'
+			'swap_to=did%3Apkh%3Aeip155%3A1%3A0x00000000000000000000000000000000000000e2&swap_asset_out=eth&destination_chain=ETH&payout_gas_limit=25200&min_amount_out=997500000000000&beneficiary=hive%3Aaltera.app&ref_bps=25'
 		);
 	});
 	it('USDC carries no gas limit; only ETH or USDC on Ethereum', () => {

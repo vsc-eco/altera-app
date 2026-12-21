@@ -210,7 +210,14 @@ async function markRouterRegistered(
 	);
 	return candidates.map((c) => {
 		const reg = regs.get(c.poolContractId);
-		if (!reg?.registered) {
+		if (reg?.missing === 'unreadable') {
+			// Not a statement about the token: the router read failed, so this
+			// token is withheld without knowing anything about its pool.
+			console.warn(
+				`Could not read the DEX router, so custom token ${c.binding.symbol.toUpperCase()} ` +
+					`is being withheld. Nothing is known to be wrong with its pool.`
+			);
+		} else if (!reg?.registered) {
 			console.warn(
 				`Custom token ${c.binding.symbol.toUpperCase()} is not routable on the DEX router ` +
 					`(${reg?.missing ?? 'unknown'}). Its pool exists, but swaps and liquidity ops ` +
@@ -294,6 +301,121 @@ export function fetchPoolTokens(): Promise<CustomToken[]> {
  *  operation that goes through the router. */
 export async function fetchCustomTokens(): Promise<CustomToken[]> {
 	return (await fetchPoolTokens()).filter((t) => t.routerRegistered);
+}
+
+/**
+ * Every token a TRANSFER can move — which is a much wider set than either list
+ * above.
+ *
+ * Sending a token is a `transfer` call on its own contract. It does not touch
+ * the DEX, so it needs neither a pool nor a router registration: gating the
+ * send picker on `fetchCustomTokens` meant a holding the reader could plainly
+ * see in their wallet simply was not offered, with nothing on screen saying
+ * why. A paused contract IS excluded — every transfer on it aborts.
+ *
+ * `heldContractIds` resolves the one genuinely ambiguous case. Symbols are not
+ * unique (mainnet has two `LASSECASH` contracts) while the send flow keys a
+ * coin by symbol, so one contract has to win. Preferring a contract the reader
+ * actually holds means the entry they are shown is the one their balance is
+ * in; without it the pool-bound contract wins by default and the other one's
+ * holding is unreachable. Never throws.
+ */
+export async function fetchTransferableTokens(
+	heldContractIds?: ReadonlySet<string>
+): Promise<CustomToken[]> {
+	const [pooled, registry] = await Promise.all([fetchPoolTokens(), fetchTokenRegistry()]);
+	const byContract = new Map<string, CustomToken>(pooled.map((t) => [t.contractId, t]));
+	for (const entry of registry) {
+		if (byContract.has(entry.contractId) || entry.paused) continue;
+		byContract.set(entry.contractId, {
+			symbol: entry.symbol,
+			label: entry.label,
+			name: entry.name,
+			decimals: entry.decimals,
+			contractId: entry.contractId,
+			// No pool, so nothing to quote against and nothing for the router to
+			// route: transfer-only. `routerRegistered` false keeps it out of
+			// every swap path that reads this shape.
+			poolContractId: '',
+			routerRegistered: false
+		});
+	}
+
+	const bySymbol = new Map<string, CustomToken>();
+	for (const token of byContract.values()) {
+		const incumbent = bySymbol.get(token.symbol);
+		if (!incumbent) {
+			bySymbol.set(token.symbol, token);
+			continue;
+		}
+		const held = (c: CustomToken) => heldContractIds?.has(c.contractId) === true;
+		// Held beats not-held; among equals, pool-backed beats transfer-only.
+		const better =
+			held(token) !== held(incumbent)
+				? held(token)
+				: !!token.poolContractId && !incumbent.poolContractId;
+		if (better) bySymbol.set(token.symbol, token);
+	}
+
+	return [...bySymbol.values()].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** One token contract as the indexer's registry knows it. */
+export type TokenRegistryEntry = {
+	contractId: string;
+	/** Lowercase symbol — matches `Coin.value`. */
+	symbol: string;
+	/** Upper-case symbol, for display. */
+	label: string;
+	name: string;
+	decimals: number;
+	/** The owner has paused the contract: every transfer on it aborts. Shown
+	 *  (a paused token is still held) but refused as a transfer source. */
+	paused: boolean;
+};
+
+let registryInFlight: Promise<TokenRegistryEntry[]> | null = null;
+let registryCache: TokenRegistryEntry[] | null = null;
+
+/**
+ * EVERY magi_token contract the indexer knows, pool-backed or not, keyed by
+ * CONTRACT — which is what a transaction gives you. `fetchPoolTokens` cannot
+ * answer this: it starts from pools, so a token with no pool is missing, and
+ * two contracts can share a symbol (mainnet has two LASSECASH), so the symbol
+ * alone cannot say which one a call was addressed to.
+ *
+ * Never throws; an empty result is not cached, so the next caller retries.
+ */
+export async function fetchTokenRegistry(): Promise<TokenRegistryEntry[]> {
+	if (registryCache) return registryCache;
+	if (!registryInFlight) {
+		registryInFlight = (async () => {
+			try {
+				const overview = await fetchTokenOverview();
+				const rows: TokenRegistryEntry[] = [];
+				for (const [contractId, row] of overview) {
+					const symbol = (row.symbol ?? '').toLowerCase();
+					if (!symbol) continue;
+					rows.push({
+						contractId,
+						symbol,
+						label: symbol.toUpperCase(),
+						name: row.name ?? symbol.toUpperCase(),
+						decimals: Number(row.decimals ?? 0) || 0,
+						paused: row.paused === true
+					});
+				}
+				if (rows.length) registryCache = rows;
+				return rows;
+			} catch (err) {
+				console.error('Failed to fetch the token registry', err);
+				return [];
+			} finally {
+				registryInFlight = null;
+			}
+		})();
+	}
+	return registryInFlight;
 }
 
 /** Decimals by lowercase symbol, for formatting pool amounts. Custom tokens

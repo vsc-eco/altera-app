@@ -1,0 +1,63 @@
+name: Deploy dev.alterawallet.com
+
+# Every push to develop rebuilds the dev site; "Run workflow" redeploys on
+# demand. The server pulls develop itself, so this job cannot ship anything
+# that isn't already on the branch.
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+# One dev deploy at a time. A push landing mid-deploy queues behind it rather
+# than cancelling it; the queued run then builds the newer develop. The server
+# refuses a second concurrent deploy outright, so queueing is what keeps a
+# fast run of pushes from turning into failed runs.
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Deliberately NOT a gate, unlike prod: dev exists to look at work in
+  # progress, and a red unit test is not a reason to leave the site on an old
+  # commit. The real protection is server-side — a build that fails never
+  # touches the running build, and a restart that fails its health check rolls
+  # back. Run this job first and add `needs: test` below to make it a gate.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+
+  deploy:
+    # Forks that carry this file must never try to reach the server.
+    if: github.repository == 'vsc-eco/altera-app'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Deploy over SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # The key is pinned server-side to a forced command that accepts only
+          # deploy, status, deploy-dev or status-dev — so the worst this job can
+          # do is deploy a branch the server chose to track.
+          ssh -p "${PORT:-22}" -i ~/.ssh/deploy_key -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
+            "altera-deploy@$HOST" deploy-dev

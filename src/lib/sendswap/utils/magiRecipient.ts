@@ -88,8 +88,8 @@ export function magiRecipient(raw: string, btcTestnet = false): MagiRecipient {
  * Ethereum. That is what happened on 2026-12-05: a mainnet HIVE -> ETH swap
  * carried `recipient: did:pkh:eip155:1:0x42d6…` and no `destination_chain`,
  * so 0.00388 ETH landed on Magi, under the bridge's 0.01 minimum withdrawal
- * and therefore not withdrawable at all. The settlement toggle is persisted
- * (`swap-dest-network`), so a single earlier click on "Keep on Magi" makes
+ * and therefore not withdrawable at all. The settlement toggle was persisted
+ * then (`swap-dest-network`), so a single earlier click on "Keep on Magi" made
  * every later session open on it — nothing about typing an Ethereum address
  * says otherwise.
  *

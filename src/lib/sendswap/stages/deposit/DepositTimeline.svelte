@@ -21,12 +21,15 @@
 	column (DepositSidebar.svelte) — this component is the flow only.
 -->
 <script lang="ts">
+	import { PageHeader } from '$lib/ui';
 	import RadioGroup from '$lib/zag/RadioGroup.svelte';
 	import Tooltip from '$lib/components/Tooltip.svelte';
 	import * as steps from '@zag-js/steps';
 	import { useMachine, normalizeProps } from '@zag-js/svelte';
 	import { getAuth } from '$lib/auth/store';
-	import { untrack, type ComponentProps } from 'svelte';
+	import { onMount, untrack, type ComponentProps } from 'svelte';
+	import { page } from '$app/state';
+	import { coinParamFor } from '$lib/redesign/assetActions';
 	import { Check, Clock, Info, Receipt, Search } from '@lucide/svelte';
 
 	// ─── Real deposit wiring ─────────────────────────────────────────────────
@@ -41,6 +44,7 @@
 	import { EVM_BRIDGE_ENABLED } from '$lib/constants';
 	import type NavButtons from '$lib/sendswap/components/NavButtons.svelte';
 	import { CoinAmount } from '$lib/currency/CoinAmount';
+	import { BTC_DEPOSIT_TIME_SENTENCE } from '$lib/sendswap/utils/getNetwork';
 
 	// Props contract matches DepositFlow.svelte so the StepsMachine wiring is
 	// a one-line swap. onHomePage / customButtons MUST stay $bindable — the
@@ -73,7 +77,7 @@
 	//   step 2 = where the funds physically come FROM (network / rail)
 	//   step 3 = sign-and-send details
 	const stepDefs = [
-		{ id: 'asset', label: 'I want to receive' },
+		{ id: 'asset', label: 'Asset to deposit' },
 		{ id: 'source', label: 'From' },
 		{ id: 'send', label: 'Send' }
 	] as const;
@@ -108,7 +112,16 @@
 	// Top-level assets the user can deposit. SATS is intentionally NOT here
 	// — it's just sub-units of BTC, not a separate asset; the BTC card
 	// covers it via the source components inside step 3.
-	const ASSETS = [
+	// `note` explains a disabled chip (a greyed option with no reason reads as
+	// broken). Every asset is live now, so none carries one — the field stays
+	// so the next one can.
+	const ASSETS: Array<{
+		value: string;
+		label: string;
+		icon: string;
+		disabled: boolean;
+		note?: string;
+	}> = [
 		{ value: Coin.hive.value, label: 'HIVE', icon: '/hive/hive.svg', disabled: false },
 		{ value: Coin.hbd.value, label: 'HBD', icon: '/hive/hbd.svg', disabled: false },
 		{ value: Coin.btc.value, label: 'BTC', icon: '/btc/btc.svg', disabled: false },
@@ -156,9 +169,10 @@
 			value: 'btc_mainnet',
 			label: 'Bitcoin Mainnet',
 			icon: '/btc/btc.svg',
-			eta: '≈ 10 min',
+			eta: '≈ 1 hour',
 			fee: 'network fee varies',
-			blurb: 'Send BTC to a bridge-managed deposit address. Settles after 1 confirmation.',
+			// About 6 blocks, not 1 (getNetwork.ts BTC_DEPOSIT_TIME_SENTENCE, FX-11).
+			blurb: `Send BTC to your vault deposit address. ${BTC_DEPOSIT_TIME_SENTENCE}`,
 			supports: [Coin.btc.value]
 		},
 		{
@@ -254,6 +268,19 @@
 		}
 	});
 
+	/**
+	 * `/deposit?coin=…` — the wallet's Assets rows link straight to the asset
+	 * the reader clicked. Written through `assetRadio` rather than calling
+	 * `pickAsset` directly so the RadioGroup shows the chip as chosen; the
+	 * effect above routes it on. Once, at mount: later edits are the user's.
+	 */
+	onMount(() => {
+		const requested = coinParamFor('deposit', page.url.searchParams.get('coin'));
+		if (requested && ASSETS.some((a) => a.value === requested && !a.disabled)) {
+			assetRadio = requested;
+		}
+	});
+
 	// ─── Legacy parity for the parent contract ───────────────────────────
 	// onHomePage drives the parent's NavButtons (Review) visibility — same
 	// condition DepositFlow / the legacy DepositOptions used.
@@ -337,10 +364,13 @@
 <div class="page" class:bare={secondaryMenu}>
 	<div class="main">
 		{#if !secondaryMenu}
-			<header class="page-head">
-				<h2>Deposit</h2>
-				<p class="lead">Add funds to your Magi balance.</p>
-			</header>
+			<PageHeader
+				titleAs="h2"
+				spacing="page"
+				title="Deposit"
+				subtitle="Add funds to your Magi balance."
+				hint="Pick what you want to end up with, then where it is coming from. If the two differ, Magi swaps for you on arrival."
+			/>
 		{/if}
 
 		<!-- Timeline (Zag steps machine drives indicator state only) -->
@@ -363,7 +393,7 @@
 									items={ASSETS.map((a) => ({
 										value: a.value,
 										component: AssetChip,
-										props: { icon: a.icon, label: a.label },
+										props: { icon: a.icon, label: a.label, note: a.note },
 										disabled: a.disabled
 									}))}
 									bind:value={assetRadio}
@@ -372,7 +402,8 @@
 									class="other-asset-btn"
 									type="button"
 									disabled
-									aria-label="Search for another asset"
+									title="Searching for other assets is not available yet"
+									aria-label="Search for another asset - not available yet"
 								>
 									<Search size={14} />
 									<span>Other</span>
@@ -456,8 +487,8 @@
 <style lang="scss">
 	$accent: #6f6af8;
 	$accent-soft: rgba(111, 106, 248, 0.16);
-	$border: rgba(255, 255, 255, 0.09);
-	$border-strong: rgba(255, 255, 255, 0.16);
+	$border: var(--dash-card-border);
+	$border-strong: var(--dash-card-border-highlight);
 	$surface: rgba(255, 255, 255, 0.035);
 
 	.page {
@@ -471,18 +502,6 @@
 	   padding so the sub-picker owns the full surface. */
 	.page.bare {
 		padding: 0;
-	}
-
-	.page-head {
-		margin-bottom: 2rem;
-	}
-	.page-head h2 {
-		margin: 0 0 0.25rem;
-		font-size: 1.85rem;
-	}
-	.lead {
-		color: var(--dash-text-secondary);
-		margin: 0;
 	}
 
 	/* ─── Timeline ──────────────────────────────────────────────────────── */

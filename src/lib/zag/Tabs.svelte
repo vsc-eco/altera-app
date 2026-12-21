@@ -48,7 +48,7 @@
 <style lang="scss">
 	[data-part='list'] {
 		display: flex;
-		border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+		border-bottom: 1px solid var(--dash-card-border);
 	}
 
 	[data-part='trigger'] {
@@ -75,11 +75,11 @@
 			transition: transform 0.05s;
 
 			&:hover {
-				background-color: rgba(255, 255, 255, 0.06);
+				background-color: var(--dash-chip-hover);
 				color: var(--dash-text-primary);
 			}
 			&:active {
-				background-color: rgba(255, 255, 255, 0.08);
+				background-color: var(--dash-chip-hover);
 				color: var(--dash-text-primary);
 				transform: scale(0.99);
 			}

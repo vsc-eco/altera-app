@@ -12,12 +12,14 @@
 	(showing a truncated id) but with no friendly label.
 -->
 <script lang="ts">
+	import { Spinner } from '$lib/ui';
 	import Card from '$lib/cards/Card.svelte';
+	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import Countdown from './Countdown.svelte';
 	import { loadPendingUpdates, type LoadResult } from './loader';
 	import { tsToUnixSec, type ContractUpdateView } from './types';
 	import { proposerTxUrl, codeIpfsUrl, contractExplorerUrl } from './auditLinks';
-	import { ExternalLink, FileCode2, Loader2, ShieldAlert, User } from '@lucide/svelte';
+	import { ExternalLink, FileCode2, ShieldAlert, User } from '@lucide/svelte';
 
 	type SectionState = { source: 'loading' } | LoadResult;
 	let state = $state<SectionState>({ source: 'loading' });
@@ -79,118 +81,120 @@
 	}
 </script>
 
-<Card>
-	<div class="card-inner" class:dormant={isDormant}>
-	<header class="head">
-		<div>
-			<h3>
-				<ShieldAlert size={18} />
-				Contract updates
-			</h3>
-			<p class="lead">
-				System-contract code changes (pools, bridge, gateway, …) are time-locked. Audit the new code
-				before it activates.
-			</p>
-		</div>
-		{#if isMock}
-			<div
-				class="mock-badge"
-				title={`Backend not yet returning data (${mockReason}). Showing mock fixtures until go-vsc-node PR #210 is live on the configured VSC node.`}
-			>
-				MOCK DATA · PR #210
+<OsaGlow>
+	<Card>
+		<div class="card-inner" class:dormant={isDormant}>
+		<header class="head">
+			<div>
+				<h3>
+					<ShieldAlert size={18} />
+					Contract updates
+				</h3>
+				<p class="lead">
+					System-contract code changes (pools, bridge, gateway, …) are time-locked. Audit the new code
+					before it activates.
+				</p>
 			</div>
-		{:else if isDormant}
-			<div class="dormant-badge" title="This node doesn't serve contract updates yet. The section activates automatically when the backend (go-vsc-node PR #210) deploys.">
-				AWAITING BACKEND
-			</div>
-		{/if}
-	</header>
-
-	<section>
-		<h4 class="section-heading">
-			<span>Pending</span>
-			{#if pending.length > 0}
-				<span class="count pending">{pending.length}</span>
-			{:else}
-				<span class="count">0</span>
+			{#if isMock}
+				<div
+					class="mock-badge"
+					title={`Backend not yet returning data (${mockReason}). Showing mock fixtures until go-vsc-node PR #210 is live on the configured VSC node.`}
+				>
+					MOCK DATA · PR #210
+				</div>
+			{:else if isDormant}
+				<div class="dormant-badge" title="This node doesn't serve contract updates yet. The section activates automatically when the backend (go-vsc-node PR #210) deploys.">
+					AWAITING BACKEND
+				</div>
 			{/if}
-		</h4>
+		</header>
 
-		{#if state.source === 'loading'}
-			<p class="empty loading">
-				<Loader2 size={14} class="spin" />
-				Loading pending updates…
-			</p>
-		{:else if isDormant}
-			<p class="empty dormant-note">
-				Contract-update tracking isn&rsquo;t available on this node yet. It will turn on automatically
-				once the backend is wired up — no action needed.
-			</p>
-		{:else if pending.length === 0}
-			<p class="empty">No pending contract updates.</p>
-		{:else}
-			<ul class="list">
-				<!-- Keyed on the queued VERSION, not the contract: a contract can
-				     have several updates pending at once (mainnet queued
-				     vsc1BdZFXb8… twice, six seconds apart), and a duplicate key
-				     makes Svelte throw each_key_duplicate mid-render — the count
-				     updates while the list stays stuck on "Loading…". -->
-				{#each pending as u (`${u.id}-${u.creation_height}`)}
-					<li class="row pending-row">
-						<a class="row-main" href={`/witness-assistant/contract-update/${u.id}`}>
-							<div class="row-head">
-								<span class="kind kind-{categoryFor(u)}">
-									{u.metadata?.category ?? 'contract'}
-								</span>
-								<strong class="title">{titleFor(u)}</strong>
+		<section>
+			<h4 class="section-heading">
+				<span>Pending</span>
+				{#if pending.length > 0}
+					<span class="count pending">{pending.length}</span>
+				{:else}
+					<span class="count">0</span>
+				{/if}
+			</h4>
+
+			{#if state.source === 'loading'}
+				<p class="empty loading">
+					<Spinner size={14} inline label="Loading" />
+					Loading pending updates…
+				</p>
+			{:else if isDormant}
+				<p class="empty dormant-note">
+					Contract-update tracking isn&rsquo;t available on this node yet. It will turn on automatically
+					once the backend is wired up - no action needed.
+				</p>
+			{:else if pending.length === 0}
+				<p class="empty">No pending contract updates.</p>
+			{:else}
+				<ul class="list">
+					<!-- Keyed on the queued VERSION, not the contract: a contract can
+					     have several updates pending at once (mainnet queued
+					     vsc1BdZFXb8… twice, six seconds apart), and a duplicate key
+					     makes Svelte throw each_key_duplicate mid-render — the count
+					     updates while the list stays stuck on "Loading…". -->
+					{#each pending as u (`${u.id}-${u.creation_height}`)}
+						<li class="row pending-row">
+							<a class="row-main" href={`/witness-assistant/contract-update/${u.id}`}>
+								<div class="row-head">
+									<span class="kind kind-{categoryFor(u)}">
+										{u.metadata?.category ?? 'contract'}
+									</span>
+									<strong class="title">{titleFor(u)}</strong>
+								</div>
+								<div class="row-meta">
+									<span class="proposer">
+										<User size={12} />
+										proposed by <strong>{u.proposer}</strong>
+									</span>
+									<span class="dot">·</span>
+									<span>owner <code>{u.owner}</code></span>
+									<span class="dot">·</span>
+									<span>at block #{u.creation_height.toLocaleString()}</span>
+								</div>
+							</a>
+							<div class="row-countdown">
+								<span class="cd-label">Activates in</span>
+								<Countdown targetUnixSec={tsToUnixSec(u.activation_ts)} />
+								<span class="cd-sub">block #{u.activation_height.toLocaleString()}</span>
 							</div>
-							<div class="row-meta">
-								<span class="proposer">
-									<User size={12} />
-									proposed by <strong>{u.proposer}</strong>
-								</span>
-								<span class="dot">·</span>
-								<span>owner <code>{u.owner}</code></span>
-								<span class="dot">·</span>
-								<span>at block #{u.creation_height.toLocaleString()}</span>
+							<div class="row-links">
+								<a
+									href={proposerTxUrl(u.proposer)}
+									target="_blank"
+									rel="noopener"
+									title="Proposer account on explorer"
+								>
+									<ExternalLink size={14} />
+									<span>Proposer</span>
+								</a>
+								<a href={codeIpfsUrl(u.code)} target="_blank" rel="noopener" title="New code on IPFS">
+									<FileCode2 size={14} />
+									<span>New code</span>
+								</a>
+								<a
+									href={contractExplorerUrl(u.id)}
+									target="_blank"
+									rel="noopener"
+									title="Contract on the VSC explorer"
+								>
+									<ExternalLink size={14} />
+									<span>Explorer</span>
+								</a>
 							</div>
-						</a>
-						<div class="row-countdown">
-							<span class="cd-label">Activates in</span>
-							<Countdown targetUnixSec={tsToUnixSec(u.activation_ts)} />
-							<span class="cd-sub">block #{u.activation_height.toLocaleString()}</span>
-						</div>
-						<div class="row-links">
-							<a
-								href={proposerTxUrl(u.proposer)}
-								target="_blank"
-								rel="noopener"
-								title="Proposer account on explorer"
-							>
-								<ExternalLink size={14} />
-								<span>Proposer</span>
-							</a>
-							<a href={codeIpfsUrl(u.code)} target="_blank" rel="noopener" title="New code on IPFS">
-								<FileCode2 size={14} />
-								<span>New code</span>
-							</a>
-							<a
-								href={contractExplorerUrl(u.id)}
-								target="_blank"
-								rel="noopener"
-								title="Contract on the VSC explorer"
-							>
-								<ExternalLink size={14} />
-								<span>Explorer</span>
-							</a>
-						</div>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</section>
-	</div>
-</Card>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
+		</div>
+	</Card>
+</OsaGlow>
 
 <style lang="scss">
 	/* Dormant state: backend not wired (PR #210 not on this node). Grayed
@@ -211,7 +215,7 @@
 		font-weight: 700;
 		letter-spacing: 0.06em;
 		color: var(--dash-text-secondary);
-		background: rgba(255, 255, 255, 0.04);
+		background: var(--dash-chip);
 		white-space: nowrap;
 		cursor: help;
 	}
@@ -274,7 +278,7 @@
 		height: 1.25rem;
 		padding: 0 0.4rem;
 		border-radius: 999px;
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 		font-size: 0.7rem;
 		font-weight: 700;
 		letter-spacing: 0;
@@ -298,8 +302,8 @@
 		gap: 0.6rem;
 		padding: 0.85rem 1rem;
 		border-radius: 12px;
-		border: 1px solid rgba(255, 255, 255, 0.08);
-		background: rgba(255, 255, 255, 0.03);
+		border: 1px solid var(--dash-card-border);
+		background: var(--dash-chip);
 	}
 	.row.pending-row {
 		grid-template-columns: 1fr auto;
@@ -339,7 +343,7 @@
 		letter-spacing: 0.06em;
 		padding: 0.18rem 0.5rem;
 		border-radius: 4px;
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-secondary);
 	}
 	.kind.kind-pool {
@@ -363,7 +367,7 @@
 		color: #ffc48a;
 	}
 	.kind.kind-other {
-		background: rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-secondary);
 	}
 
@@ -383,7 +387,7 @@
 	.row-meta code {
 		font-family: 'Noto Sans Mono', monospace;
 		font-size: 0.78em;
-		background: rgba(255, 255, 255, 0.06);
+		background: var(--dash-chip-hover);
 		padding: 0.05rem 0.3rem;
 		border-radius: 4px;
 		color: var(--dash-text-primary);
@@ -426,7 +430,7 @@
 		font-size: 0.78rem;
 		padding: 0.3rem 0.55rem;
 		border-radius: 6px;
-		background: rgba(255, 255, 255, 0.06);
+		background: var(--dash-chip-hover);
 		color: var(--dash-text-primary);
 		text-decoration: none;
 		transition: background-color 150ms ease;
@@ -446,17 +450,6 @@
 		align-items: center;
 		gap: 0.4rem;
 		font-style: normal;
-	}
-	:global(.spin) {
-		animation: spin 1s linear infinite;
-	}
-	@keyframes spin {
-		from {
-			transform: rotate(0deg);
-		}
-		to {
-			transform: rotate(360deg);
-		}
 	}
 
 	@media (max-width: 600px) {

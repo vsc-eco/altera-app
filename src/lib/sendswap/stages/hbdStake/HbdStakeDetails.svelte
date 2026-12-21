@@ -8,6 +8,7 @@
 	Hive Mainnet first — the same source concept the deposit flow uses.
 -->
 <script lang="ts">
+	import { PageHeader } from '$lib/ui';
 	import RadioGroup from '$lib/zag/RadioGroup.svelte';
 	import Tooltip from '$lib/components/Tooltip.svelte';
 	import * as steps from '@zag-js/steps';
@@ -77,7 +78,7 @@
 			icon: '/hive/hbd.svg',
 			eta: 'earning starts immediately',
 			fee: 'no fee',
-			blurb: `Move HBD into sHBD savings — it stays transferable while earning ${aprLabel} APR.`
+			blurb: `Move HBD into sHBD savings - it stays transferable while earning ${aprLabel} APR.`
 		},
 		{
 			value: 'unstake',
@@ -116,7 +117,7 @@
 			icon: '/hive/hive.svg',
 			eta: 'instant',
 			fee: 'no fee',
-			blurb: 'Deposit HBD from your Hive wallet first, then stake it — one signature.'
+			blurb: 'Deposit HBD from your Hive wallet first, then stake it - one signature.'
 		}
 	];
 	const UNSTAKE_SOURCE: FromDef = {
@@ -276,10 +277,13 @@
 
 <div class="page">
 	<div class="main">
-		<header class="page-head">
-			<h2>Staking</h2>
-			<p class="lead">Stake HBD to earn {aprLabel} APR, or unstake it back to your balance.</p>
-		</header>
+		<PageHeader
+			titleAs="h2"
+			spacing="page"
+			title="Staking"
+			subtitle="Stake HBD to earn {aprLabel} APR, or unstake it back to your balance."
+			hint="Staked HBD becomes sHBD, which stays transferable while it earns. The interest is the Hive savings rate, paid out by the gateway roughly every 30 days."
+		/>
 
 		<!-- Timeline (Zag steps machine drives indicator state only) -->
 		<div {...stepsApi.getRootProps()} class="timeline">
@@ -398,8 +402,8 @@
 <style lang="scss">
 	$accent: #6f6af8;
 	$accent-soft: rgba(111, 106, 248, 0.16);
-	$border: rgba(255, 255, 255, 0.09);
-	$border-strong: rgba(255, 255, 255, 0.16);
+	$border: var(--dash-card-border);
+	$border-strong: var(--dash-card-border-highlight);
 	$surface: rgba(255, 255, 255, 0.035);
 
 	.page {
@@ -407,18 +411,6 @@
 		flex-direction: column;
 		/* Inset so the active step indicator's glow ring isn't clipped. */
 		padding: 0.5rem 0.75rem;
-	}
-
-	.page-head {
-		margin-bottom: 2rem;
-	}
-	.page-head h2 {
-		margin: 0 0 0.25rem;
-		font-size: 1.85rem;
-	}
-	.lead {
-		color: var(--dash-text-secondary);
-		margin: 0;
 	}
 
 	/* ─── Timeline (mirrors DepositTimeline) ─────────────────────────────── */

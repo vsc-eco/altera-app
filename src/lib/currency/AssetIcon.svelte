@@ -52,9 +52,12 @@
 		top: -2px;
 		left: -2px;
 		border-radius: 50%;
-		background: rgba(0, 0, 0, 0.55);
+		/* magi.svg is multi-colour artwork with white in it, so the disc behind
+		   it stays dark in both themes — a translucent black went grey over a
+		   light card and swallowed the mark. */
+		background: #13131a;
 		padding: 1px;
 		box-sizing: content-box;
-		border: 1px solid rgba(255, 255, 255, 0.15);
+		border: 1px solid var(--dash-card-border);
 	}
 </style>

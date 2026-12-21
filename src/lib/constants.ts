@@ -2,7 +2,9 @@ import { isVscTestnet } from '../client';
 
 export const vscGateway = 'vsc.gateway';
 export const v4vApp = 'v4v.app';
-export const numberFormatLanguage = 'en-US';
+/** The one locale every formatter uses. Defined in $lib/calc so the math
+ *  module can format without importing anything. */
+export { NUMBER_LOCALE as numberFormatLanguage } from './calc';
 
 // BTC mapping contract — single source of truth for every map/unmap/approve/
 // balance-lookup call across the app. Network-switched via isVscTestnet().
@@ -34,6 +36,37 @@ export const EVM_MIN_ETH_DEPOSIT_WEI = 1_000_000_000_000_000;
  *  MinETHWithdrawal, 0.01 ETH); a smaller unmapETH is refused. */
 export const EVM_MIN_ETH_WITHDRAWAL_WEI = 10_000_000_000_000_000;
 
+/**
+ * Smallest BTC deposit the bridge credits, in sats (btc-mapping-contract
+ * MinDepositSats). Lives here beside the EVM pair rather than in
+ * `btcBrowserWallet`, which still re-exports it, so that a module deciding
+ * limits does not have to pull in browser-wallet detection.
+ *
+ * ⚠️ The contract's floor is NOT unconditional: it is gated on the vault
+ * having a superseded generation (mapping.go), so before the first rotation a
+ * sub-minimum deposit above Bitcoin's own ~546-sat dust limit IS credited
+ * (devnet-observed, 2026-09-06). The app holds the line at 1,000 anyway: which
+ * side of a rotation a deposit lands on is not knowable when it is signed, and
+ * the penalty for being wrong is an uncredited deposit sitting in the vault.
+ */
+export const BTC_MIN_DEPOSIT_SATS = 1000;
+
+/**
+ * Smallest BTC withdrawal (unmap) the contract will build, in sats.
+ *
+ * 547, not 546: btc-mapping-contract's HandleUnmap refuses `amount <=
+ * dustThreshold` where `dustThreshold` is Bitcoin's own 546-sat dust limit, so
+ * 546 exactly is rejected and 547 is the smallest it accepts. Stating the
+ * first ALLOWED value, rather than the rejected threshold, lets every caller
+ * use one comparison ("at least this") across assets — the EVM bridge's
+ * minimums are `amount < min` refusals, which already means that.
+ *
+ * The same threshold is applied a second time to the amount less the network
+ * fee when the fee is deducted from it ("amount too small to cover fees"),
+ * which depends on a fee estimate and so is checked separately.
+ */
+export const BTC_MIN_UNMAP_SATS = 547;
+
 function vscExplorerBase(): string {
 	return isVscTestnet() ? 'https://magi-test.techcoderx.com' : 'https://vsc.techcoderx.com';
 }
@@ -51,8 +84,11 @@ export function getVscExplorerTxUrl(txId: string): string {
 }
 
 /** VSC explorer home (shows the live block feed). Testnet-aware. */
-export function getVscExplorerUrl(): string {
-	return vscExplorerBase();
+/** The explorer's block list — where "Live blocks" on the witness page goes.
+ *  Built off `vscExplorerBase()` rather than hardcoded, so a testnet build
+ *  links to magi-test's block list instead of mainnet's. */
+export function getVscBlocksUrl(): string {
+	return `${vscExplorerBase()}/blocks`;
 }
 
 /** Hive L1 transaction on hivehub (e.g. governance vote/apply custom_json txs,

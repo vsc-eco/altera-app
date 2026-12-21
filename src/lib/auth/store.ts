@@ -43,7 +43,22 @@ export function cleanUpAccountData() {
 
 export function cleanUpLogout() {
 	cleanUpAccountData();
-	goto('/login');
+	/**
+	 * Logging out lands on the swap screen.
+	 *
+	 * It used to land on `/login`, which asks you to connect — the opposite of
+	 * what someone who just logged out asked for. That made sense when every
+	 * page needed an account; `/` is the public front door (see
+	 * `publicRoutes.ts`), reads perfectly well logged out, and has a Connect
+	 * pill for whenever they do want back in. `/login` has since been deleted
+	 * outright.
+	 *
+	 * A navigation is still needed rather than staying put: the logout may
+	 * have happened on a guarded page, and leaving them there would just have
+	 * the route guard bounce them to `/` anyway.
+	 */
+	// eslint-disable-next-line svelte/no-navigation-without-resolve -- static route; resolve() not exported in this kit version
+	goto('/');
 }
 
 export const getAuth = () => {
@@ -65,3 +80,11 @@ export const authStore = derived([_hiveAuthStore, _reownAuthStore], ([$hive, $re
 });
 
 export const loginRetry = writable<'idle' | 'retry' | 'cooldown' | 'logout'>('idle');
+
+/**
+ * Why the last wallet connection did not result in a login, for the connect UI
+ * to show. A rejected wallet used to log only to the console and drop back to
+ * signed-out, which is indistinguishable from nothing having happened.
+ * Cleared when a connection is started.
+ */
+export const loginError = writable<string | undefined>(undefined);

@@ -1,4 +1,5 @@
 import { Aioha, KeyTypes, Providers } from '@aioha/aioha';
+import { get } from 'svelte/store';
 import { DOMAIN } from '../url';
 import { browser } from '$app/environment';
 import { _hiveAuthStore, cleanUpAccountData, cleanUpLogout, loginRetry } from '../store';
@@ -30,15 +31,32 @@ async function getProfilePicUrl(username: string) {
 let aioha: Aioha;
 
 if (browser) {
+	/**
+	 * Fill in the profile picture once it has been fetched.
+	 *
+	 * The guard here is against the CURRENT store, not the value this
+	 * subscription captured. The fetch is async, so logging out while it is in
+	 * flight used to resolve afterwards and re-publish the OLD authenticated
+	 * value — logging the UI straight back in. It was invisible while logout
+	 * landed on `/login`, which has no shell; now that it lands on `/` the
+	 * header sat there still showing the account that had just left.
+	 *
+	 * The result is also written as a fresh object rather than by mutating the
+	 * captured one, so a stale closure cannot reach into live state.
+	 */
 	_hiveAuthStore.subscribe((value) => {
-		if (value.value) {
-			getProfilePicUrl(value.value.address).then((pp) => {
-				if (value.value != undefined && pp && value.value.profilePicUrl == undefined) {
-					value.value.profilePicUrl = pp;
-					_hiveAuthStore.set(value);
-				}
+		const username = value.value?.address;
+		if (!username) return;
+		getProfilePicUrl(username).then((pp) => {
+			if (!pp) return;
+			const current = get(_hiveAuthStore);
+			// Logged out, switched account, or already filled in since.
+			if (current.value?.address !== username || current.value.profilePicUrl) return;
+			_hiveAuthStore.set({
+				...current,
+				value: { ...current.value, profilePicUrl: pp }
 			});
-		}
+		});
 	});
 
 	try {
@@ -49,7 +67,7 @@ if (browser) {
 		aioha = new Aioha(hiveApiUrl);
 		aioha.setup({
 			hiveauth: {
-				name: "Magi's Altera",
+				name: "Magi's OsaSwap",
 				description: 'Magi/Hive exchange',
 				icon: 'https://avatars.githubusercontent.com/u/133249767'
 			},
@@ -172,8 +190,38 @@ export async function login(
 		default:
 			aiohaProvider = Providers.Custom;
 	}
+	/**
+	 * A stale entry in aioha's multi-account list blocks logging back in.
+	 *
+	 * aioha keeps `aiohaOtherLogins` in localStorage, and its `logout()` — the
+	 * one `hiveLogout` calls — does not clear it; only `logoutAll()` does, and
+	 * that is wired to the Switch-user panel's "Log out all". So after
+	 * switching away from an account and then logging out, that account still
+	 * sits in the list, `loadAuth()` restores the list on the next page load,
+	 * and `loginCheck()` rejects a fresh login for that name with 4901
+	 * "Already logged in" — over a page that is plainly logged out.
+	 *
+	 * The reader is stuck there: the Switch-user panel opens from the account
+	 * menu, which only renders while connected, so the one piece of UI that
+	 * could clear the entry is unreachable exactly when it is in the way.
+	 *
+	 * The parked entry is DROPPED rather than adopted. `switchUser` would
+	 * restore it without any wallet interaction at all — verified: it succeeds
+	 * in a browser with no Keychain extension installed, because the provider's
+	 * `loadLogin` only rehydrates stored state and never re-authenticates. On a
+	 * wallet that would mean anyone who can open the browser and type a
+	 * username gets in after a logout, so the only safe reading of "log in" on
+	 * a logged-out page is a real one, through the wallet, below.
+	 *
+	 * Only when logged OUT: multi-account switching while connected still goes
+	 * through the panel and `switchUser`, and is untouched.
+	 */
+	if (!aioha.isLoggedIn() && aioha.getOtherLogins()[username]) {
+		aioha.removeOtherLogin(username);
+	}
+
 	const login = await aioha.login(aiohaProvider, username, {
-		msg: `Sign into Altera`,
+		msg: `Sign into OsaSwap`,
 		hiveauth: {
 			cbWait: (payload) => {
 				displayQr(payload);

@@ -1,4 +1,5 @@
 import { fetchAccountRc } from './rcSizing';
+import { APPROVE_RC_LIMIT } from '$lib/calc';
 import { SimulateContractCallsStore } from '$houdini';
 import { queryOnce } from '$lib/queryOnce';
 import type { CustomJsonOperation } from '@hiveio/dhive';
@@ -7,69 +8,77 @@ import { CoinAmount } from '$lib/currency/CoinAmount';
 import { vscNetworkId, DEX_ROUTER_CONTRACT_ID } from '../../../../client';
 import { BTC_MAPPING_CONTRACT_ID, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants';
 import { toChainUnits } from '$lib/currency/chainAmount';
+import { isNativeAsset } from '$lib/pools/assets';
 import { getCryptoPrices } from '$lib/sendswap/v4v/api-types/cryptoprices';
 
 export const ALTERA_FEE_BENEFICIARY = 'hive:altera.app';
 export const ALTERA_FEE_BPS = 25;
-export const ALTERA_FEE_USD_THRESHOLD = 0;
-/**
- * Master switch for the Altera exchange fee.
- * Set to true to start charging ALTERA_FEE_BPS on qualifying swaps
- * and show the amber fee badge in the UI.
- * Set to false → fee is not charged and the UI shows "Free" (green).
- */
-export const ALTERA_FEE_ACTIVE = false;
 
 /**
- * Returns the exchange fee percentage to display in the UI for a given swap pair.
- *
- * - HIVE/HBD → BTC: ALTERA_FEE_ACTIVE ? ALTERA_FEE_BPS/100 : 0  (amber when >0, green "Free" when 0)
- * - BTC → HIVE/HBD: always 0  ("Free" — Altera never charges on BTC purchases)
- * - HIVE ↔ HBD:     null       (row hidden — no Altera fee applies)
- *
- * To change the fee rate: update ALTERA_FEE_BPS.
- * To enable/disable:      flip ALTERA_FEE_ACTIVE.
+ * Master switch for the OsaSwap exchange fee. ON (owner 12-16: "turn on
+ * 0.25%"). Checked by mainnet dry run of the live router the same day: the
+ * pool takes 25 bps of the final output once, two hops included, pays it to
+ * the beneficiary, and checks min_amount_out after it.
  */
-export function getAlteraFeePct(assetIn: string, assetOut: string): number | null {
-	const aIn = assetIn.toLowerCase();
-	const aOut = assetOut.toLowerCase();
-	const effectivePct = ALTERA_FEE_ACTIVE ? ALTERA_FEE_BPS / 100 : 0;
-	if (aOut === 'btc') return effectivePct;
-	if (aIn === 'btc') return 0; // BTC → HIVE/HBD always free
-	return null; // HIVE ↔ HBD — no Altera fee
+export const ALTERA_FEE_ACTIVE = true;
+
+/**
+ * Does this swap pay the OsaSwap fee?
+ *
+ * **Every swap does, while the fee is active.** Any input asset, any output
+ * asset, any destination, and any source: a swap OsaSwap signs as a router
+ * call, and a swap a bridge starts (BTC paid on Bitcoin, ETH or USDC paid on
+ * Ethereum). The bridges pass `beneficiary`/`ref_bps` on from the deposit's
+ * own instruction since AFFILIATE-HBD-1 (btc-mapping buildSwapInstruction,
+ * evm-mapping routeDeposit), so those swaps used to be exempt and no longer
+ * are. No minimum and no cap.
+ *
+ * Charged ONCE per swap, by the router, at the HBD point (AFFILIATE-HBD-1,
+ * Chainflip's broker fee): off the input when it is HBD, off the HBD between
+ * the two hops of a route through HBD, off the output when it is HBD (the
+ * pool's referral). OsaSwap only names the fee; it never takes it itself.
+ *
+ * Takes no source on purpose: five places used to hold their own copy of a
+ * fee rule and they had drifted apart.
+ */
+export function swapPaysAlteraFee(): boolean {
+	return ALTERA_FEE_ACTIVE;
+}
+
+/** The fee as a percentage, for display: 0 while the switch is off. */
+export function alteraFeePct(): number {
+	return swapPaysAlteraFee() ? ALTERA_FEE_BPS / 100 : 0;
 }
 
 /**
- * Altera charges a UI usage fee on swaps that leave the Hive/Magi ecosystem
- * to a non-HIVE, non-HBD mainnet target when the input value is at least
- * $100 USD. Prices come from the same v4v feed the UI already uses.
+ * Take the fee off an output amount in smallest units.
+ *
+ * The contract checks `min_amount_out` AFTER the fee comes off, so the same
+ * reduction has to be applied to the minimum we send and to the figures the
+ * card shows — otherwise the card promises 0.25% more than the swap can pay.
+ *
+ * UNCONDITIONAL on purpose: whether the fee applies is `swapPaysAlteraFee()`,
+ * and the caller asks that separately. `buildRouterInstruction` is TOLD
+ * whether the fee applies, as a parameter, so a version of this that also
+ * re-read the global switch quietly stopped scaling for it.
  */
-export async function qualifiesForAlteraFee(
-	amountIn: CoinAmount<Coin>,
-	assetOut: Coin,
-	destinationChain?: string
-): Promise<boolean> {
-	if (!destinationChain || destinationChain === 'MAGI') return false;
-	if (assetOut.value === Coin.hive.value || assetOut.value === Coin.hbd.value) return false;
+export function applyAlteraFee(amountSmallestUnits: number): number {
+	return amountSmallestUnits - Math.floor((amountSmallestUnits * ALTERA_FEE_BPS) / 10000);
+}
 
-	const prices = await getCryptoPrices();
-	let usdPerUnit: number;
-	switch (amountIn.coin.value) {
-		case Coin.hive.value:
-			usdPerUnit = prices.hive.usd;
-			break;
-		case Coin.hbd.value:
-			usdPerUnit = prices.hive_dollar.usd;
-			break;
-		case Coin.btc.value:
-			usdPerUnit = prices.bitcoin.usd;
-			break;
-		default:
-			return false;
-	}
-	if (!Number.isFinite(usdPerUnit) || usdPerUnit <= 0) return false;
-	const usdValue = amountIn.toNumber() * usdPerUnit;
-	return usdValue >= ALTERA_FEE_USD_THRESHOLD;
+/**
+ * The same reduction for the bigint amounts the swap quote works in.
+ *
+ * The contract's own arithmetic (dex main.go:385-393): the FEE is floored and
+ * taken off, `out - floor(out * bps / 10000)`. Flooring the remainder instead,
+ * `floor(out * 9975 / 10000)`, read 1 unit under what arrives whenever the fee
+ * has a fraction (mainnet dry runs 12-16: 30,382 -> 30,307 HIVE units, the old
+ * formula 30,306; 5,121,604 -> 5,108,800 USDC units, old 5,108,799), and the
+ * card's expected output disagreed with Review's by that unit. It is
+ * non-decreasing in `out`, so as a minimum it holds exactly where the swap does.
+ */
+export function applyAlteraFeeBig(amountSmallestUnits: bigint): bigint {
+	return amountSmallestUnits - (amountSmallestUnits * BigInt(ALTERA_FEE_BPS)) / 10000n;
 }
 
 /**
@@ -79,9 +88,20 @@ export async function qualifiesForAlteraFee(
  */
 export const SWAP_CONTRACT_ID = DEX_ROUTER_CONTRACT_ID;
 
-/** rc_limit of a swap kept on Magi signed by a Hive wallet (see getHiveSwapOp). */
-export const SWAP_ONE_HOP_RC_LIMIT = 1400;
-export const SWAP_TWO_HOP_RC_LIMIT = 2400;
+/** rc_limit of a swap signed by a Hive wallet (see getHiveSwapOp), kept on
+ *  Magi or paid out on Hive: 1.5x the most each kind used in the 12-17
+ *  mainnet dry runs (every pair, each way, kept on Magi, paid out on Hive, and
+ *  with the Hive wallet's return address). One that runs out is charged its
+ *  whole limit.
+ *  One hop: BTC->HBD paid out on Hive 975 (HBD->ETH from the Hive wallet
+ *  952), so 1,500; the 1,400 before left the first 1.44x.
+ *  Two hops: STARPRO->LASSECASH 2,112, so 3,200; the 2,400 before left a
+ *  custom-to-custom swap 14% headroom. */
+export const SWAP_ONE_HOP_RC_LIMIT = 1500;
+export const SWAP_TWO_HOP_RC_LIMIT = 3200;
+/** One hop through a custom token's pool: LASSECASH->HBD paid out on Hive
+ *  1,176 (1,103 kept on Magi; HBD->LASSECASH 1,090), 1.5x of it. */
+export const SWAP_CUSTOM_ONE_HOP_RC_LIMIT = 1800;
 /** RC on top for a swap paid from the Hive wallet (return_address on HIVE). */
 export const HIVE_RETURN_EXTRA_RC = 600;
 
@@ -177,7 +197,7 @@ export function getTokenApproveOp(
 			amount: String(rawAmount),
 			...(asset ? { asset } : {})
 		}),
-		rc_limit: 1000,
+		rc_limit: APPROVE_RC_LIMIT,
 		intents: [] as Array<{ type: string; args: Record<string, string> }>
 	};
 	return [
@@ -220,7 +240,20 @@ export function hiveSwapRcLimit(
 	assetOut: Coin,
 	destinationChain?: string,
 	payoutRcLimit?: number,
-	returnToHive?: boolean
+	returnToHive?: boolean,
+	/**
+	 * The limit sized against an HBD input already on the Magi ledger
+	 * (`hbdSwapRcLimit`), applied as a CEILING over the route's own.
+	 *
+	 * The route constants are caps chosen for gas, and the node reserves
+	 * `rc_limit` minus the free RC allowance out of the caller's HBD before it
+	 * honours the input's `transfer.allow` intent — so on an account whose
+	 * allowance is spent, a cap the swap cannot afford fails `insufficient
+	 * balance` with the HBD plainly in the ledger. Left out (a HIVE input, a
+	 * mapped input, or a node that could not say), the route's own limit
+	 * stands, exactly as before.
+	 */
+	hbdRcLimit?: number
 ): number {
 	if ((destinationChain === 'BTC' || destinationChain === 'ETH') && payoutRcLimit != null) {
 		return payoutRcLimit;
@@ -251,8 +284,13 @@ export function hiveSwapRcLimit(
 		? 10000
 		: twoHop
 			? SWAP_TWO_HOP_RC_LIMIT
-			: SWAP_ONE_HOP_RC_LIMIT;
+			: !isNativeAsset(assetIn.value) || !isNativeAsset(assetOut.value)
+				? SWAP_CUSTOM_ONE_HOP_RC_LIMIT
+				: SWAP_ONE_HOP_RC_LIMIT;
 	if (returnToHive && assetIn.value === Coin.hive.value) rcLimit += HIVE_RETURN_EXTRA_RC;
+	// Never above what the HBD input leaves payable. A sized limit only ever
+	// lowers the route's cap, so a swap with RC headroom is unchanged.
+	if (hbdRcLimit != null) rcLimit = Math.min(rcLimit, hbdRcLimit);
 	return rcLimit;
 }
 
@@ -402,30 +440,29 @@ export async function getHiveSwapOp(
 	 *  HIVE), never staying in the Magi balance. */
 	returnToHive?: boolean,
 	/** An ETH payout's gas limit sized for its recipient (ethPayoutGasLimit). */
-	payoutGasLimit?: number | null
+	payoutGasLimit?: number | null,
+	/** For an HBD input drawn from the Magi balance: size it with
+	 *  `hbdSwapRcLimit` (rcSizing.ts re-exports it). See `hiveSwapRcLimit`. */
+	hbdRcLimit?: number
 ): Promise<CustomJsonOperation> {
 	if (!hasQuoteMinimum(minAmountOut)) throw new Error(SWAP_NEEDS_QUOTE_MESSAGE);
 	const caller = `hive:${username}`;
 	const isNative = assetIn.value === Coin.hive.value || assetIn.value === Coin.hbd.value;
 
-	// Gated by ALTERA_FEE_ACTIVE — set that to true (and restore the real call below)
-	// to re-enable. Note: refBps is a nil check on the contract, not a zero check,
-	// so we cannot disable by setting BPS to 0; we must omit the field entirely.
-	// const feeQualifies = await qualifiesForAlteraFee(amount, assetOut, destinationChain);
-	const feeQualifies =
-		ALTERA_FEE_ACTIVE && (await qualifiesForAlteraFee(amount, assetOut, destinationChain));
-	// Contract validates min_amount_out AFTER the referral/altera deduction.
-	// Scale the caller's pre-fee min down by the same bps so slippage
-	// tolerance is measured against what the user actually receives.
+	// `ref_bps` is a nil check on the contract, not a zero check, so the fee is
+	// disabled by omitting the field entirely rather than sending 0.
+	const feeQualifies = swapPaysAlteraFee();
+	// The contract validates min_amount_out AFTER the fee comes off, so scale
+	// the caller's pre-fee minimum by the same bps: slippage tolerance is then
+	// measured against what the user actually receives. In BigInt, never
+	// Number — an ETH minimum has 18 places and a Number is exact only to 2^53.
 	const minBig =
 		typeof minAmountOut === 'string' && /^\d+$/.test(minAmountOut)
 			? BigInt(minAmountOut)
 			: minAmountOut !== undefined && Number(minAmountOut) > 0
 				? BigInt(Math.trunc(Number(minAmountOut)))
 				: 0n;
-	const finalMinAmountOut = feeQualifies
-		? (minBig * BigInt(10000 - ALTERA_FEE_BPS)) / 10000n
-		: minBig;
+	const finalMinAmountOut = feeQualifies ? applyAlteraFeeBig(minBig) : minBig;
 
 	// A swap kept on Magi, sized by its route (mainnet dry runs 11-21): one hop
 	// used at most 896 RC (BTC->HBD), two hops through HBD at most 1,550
@@ -434,7 +471,14 @@ export async function getHiveSwapOp(
 	// once the free RC is spent (measured: 2,000 left 20.193 of 22.193 HBD
 	// swappable, 3,000 only 19.193), so the limit stays low where HBD goes in:
 	// an HBD input is always one hop (1,400, below the 2,000 it had).
-	const rcLimit = hiveSwapRcLimit(assetIn, assetOut, destinationChain, payoutRcLimit, returnToHive);
+	const rcLimit = hiveSwapRcLimit(
+		assetIn,
+		assetOut,
+		destinationChain,
+		payoutRcLimit,
+		returnToHive,
+		hbdRcLimit
+	);
 	const payload: Record<string, string | number> = {
 		type: 'swap',
 		version: '1.0.0',

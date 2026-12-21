@@ -21,7 +21,7 @@
 	import { getUsernameFromAuth } from '$lib/getAccountName';
 	import { assetCard, type AssetObject } from '$lib/sendswap/components/info/SendSnippets.svelte';
 	import AmountInput from '$lib/currency/AmountInput.svelte';
-	import { CoinAmount } from '$lib/currency/CoinAmount';
+	import { CoinAmount, formatUsdCost } from '$lib/currency/CoinAmount';
 	import { usdPerUnit } from '$lib/currency/convert';
 	import Tooltip from '$lib/components/Tooltip.svelte';
 	import Dialog from '$lib/zag/Dialog.svelte';
@@ -61,7 +61,7 @@
 	import {
 		getHiveSwapOp,
 		getBtcApproveOp,
-		getAlteraFeePct,
+		alteraFeePct,
 		hasQuoteMinimum,
 		hivePaidSwapRcShortfall,
 		SWAP_NEEDS_QUOTE_MESSAGE
@@ -151,8 +151,19 @@
 		const defaultFrom = isReownBtc ? btcFromOption : isHive ? hiveFromOption : btcFromOption;
 		const defaultTo = isReownBtc ? hiveToOption : isHive ? btcToOption : hiveToOption;
 
-		const fromOpt = isReownBtc ? btcFromOption : (findFromOpt(stored?.fromCoin) ?? defaultFrom);
-		const toOpt = isReownBtc ? hiveToOption : (findToOpt(stored?.toCoin) ?? defaultTo);
+		// A saved source this login cannot pay from is not restored (owner,
+		// 17.12): a Hive login that once picked BTC opens on HIVE again.
+		const storedFrom = findFromOpt(stored?.fromCoin);
+		const fromOpt = isReownBtc
+			? btcFromOption
+			: storedFrom && isFromTokenAllowed(storedFrom.coin.value)
+				? storedFrom
+				: defaultFrom;
+		const storedTo = isReownBtc ? hiveToOption : (findToOpt(stored?.toCoin) ?? defaultTo);
+		// The source fell back to the default and now matches the saved target
+		// (BTC -> HIVE saved, HIVE restored): take the default target instead.
+		const toOpt =
+			storedTo && fromOpt && storedTo.coin.value === fromOpt.coin.value ? defaultTo : storedTo;
 		const fromNet = fromOpt ? nativeNetworkFor(fromOpt.coin.value) : undefined;
 		const toNet = toOpt ? nativeNetworkFor(toOpt.coin.value) : undefined;
 
@@ -188,43 +199,8 @@
 		}
 	});
 
-	/**
-	 * Track the last value we auto-filled into toUsername from the
-	 * connected wallet. We only overwrite toUsername when its current
-	 * value matches what we last wrote — that way a user-typed value is
-	 * never clobbered, but a previously-auto-filled value gets cleared
-	 * once the target chain no longer matches the wallet's chain.
-	 */
-	let lastAutofilledReceiver = $state<string | null>(null);
-
-	$effect(() => {
-		if (!auth.value) return;
-		const provider = auth.value.provider;
-		const toValue = txState.to?.coin.value;
-
-		const walletMatchesTo =
-			(provider === 'aioha' && (toValue === Coin.hive.value || toValue === Coin.hbd.value)) ||
-			(provider === 'reown' && toValue === Coin.btc.value);
-
-		const walletReceiver = getUsernameFromAuth(auth) ?? auth.value.address ?? '';
-
-		// Reads of and writes to toUsername must stay untracked — otherwise
-		// writing re-fires the effect and we hit effect_update_depth_exceeded.
-		untrack(() => {
-			const current = txState.toUsername;
-			if (walletMatchesTo && walletReceiver) {
-				if (!current || current === lastAutofilledReceiver) {
-					if (current !== walletReceiver) {
-						txState.toUsername = walletReceiver;
-					}
-					lastAutofilledReceiver = walletReceiver;
-				}
-			} else if (current === lastAutofilledReceiver && current) {
-				txState.toUsername = '';
-				lastAutofilledReceiver = null;
-			}
-		});
-	});
+	// The receiver is never filled in from the login: the field opens empty
+	// and the swap waits for an address (owner, 17.12).
 
 	let { assetOptions, networkOptions } = $state<ReturnType<typeof solveNetworkConstraints>>({
 		assetOptions: [],
@@ -382,14 +358,6 @@
 		);
 	});
 
-	function formatUsd(amount: number): string {
-		return amount.toLocaleString(undefined, {
-			useGrouping: true,
-			minimumFractionDigits: 2,
-			maximumFractionDigits: 2
-		});
-	}
-
 	/**
 	 * Formats a coin amount for the Rate row — always decimal notation, no scientific
 	 * notation, trailing zeros stripped, thousands separator on the integer part only.
@@ -411,9 +379,7 @@
 		return `${formatted} ${amt.getDisplayUnit()}`;
 	}
 
-	let exchangeFeePct = $derived(
-		getAlteraFeePct(txState.from?.coin.value ?? '', txState.to?.coin.value ?? '')
-	);
+	let exchangeFeePct = $derived(alteraFeePct());
 
 	/**
 	 * Total swap fee across all hops in USD: the protocol tier AND the slip
@@ -899,22 +865,28 @@
 		// the user can actually pay from on its native chain. Aioha = Hive L1 →
 		// HIVE/HBD; reown BTC (Leather/Xverse via BitcoinAdapter) → BTC.
 		//
-		// BTC is offered to EVERY login, which it was not before. Paying with BTC
-		// does not need a Bitcoin wallet login: the mapping bot issues a deposit
-		// address and the user pays it from any wallet or exchange, by hand or by
-		// scanning the QR. Only SENDING it from the app needs the login
-		// (btcWalletLogin below). A failed swap goes back to the address that sent
-		// the BTC — proven by the bot, not taken from the login — so a Hive or EVM
-		// login costs nothing here. Showing BTC as "Not supported by your wallet"
-		// hid a route that works.
-		const btc = new Set([Coin.btc.value]);
-		if (provider === 'aioha') return new Set([Coin.hive.value, Coin.hbd.value, ...btc]);
-		if (provider === 'reown') return btc;
+		// The owner's rule (17.12): the asset paid must be in the connected
+		// wallet. BTC is paid by a Bitcoin wallet login only, not by a Hive or EVM
+		// login paying a deposit address by hand; the picker says which wallet to
+		// connect (`blockedReason`).
+		if (provider === 'aioha') return new Set([Coin.hive.value, Coin.hbd.value]);
+		if (provider === 'reown' && did.startsWith('did:pkh:bip122:')) {
+			return new Set([Coin.btc.value]);
+		}
 		return new Set<string>();
 	});
 
 	function isFromTokenAllowed(value: string): boolean {
 		return fromAllowedValues.has(value);
+	}
+
+	/** What a refused source needs, for the picker's tooltip. */
+	function blockedReason(value: string): string {
+		if (value === Coin.btc.value) return 'Connect a Bitcoin wallet to swap BTC';
+		if (value === Coin.hive.value || value === Coin.hbd.value) {
+			return `Connect a Hive wallet to swap ${value.toUpperCase()}`;
+		}
+		return 'Not supported by your wallet';
 	}
 
 	/**
@@ -1143,7 +1115,7 @@
 		swapStatus = '';
 
 		if (!auth.value) {
-			setError('Connect your wallet first');
+			setError('Connect a wallet to swap.');
 			return false;
 		}
 		if (!txState.from || !txState.to) {
@@ -1194,27 +1166,15 @@
 			return false;
 		}
 		if (exceedsPoolDepth) {
-			setError('Amount exceeds 50% of pool depth — reduce the amount to continue');
+			setError('Amount exceeds 50% of pool depth - reduce the amount to continue');
 			return false;
 		}
 
 		const fromCoinDef = txState.from.coin;
-		const provider = auth.value.provider;
-		const did = auth.value.did ?? '';
-		const isHiveAsset =
-			fromCoinDef.value === Coin.hive.value || fromCoinDef.value === Coin.hbd.value;
-		const isBtcAsset = fromCoinDef.value === Coin.btc.value;
-		// Reown now supports both EVM (eip155) and Bitcoin (bip122) via
-		// the AppKit BitcoinAdapter; the resolved DID tells us which.
-		const isReownBtc = provider === 'reown' && did.startsWith('did:pkh:bip122:');
-		const isReownEvm = provider === 'reown' && did.startsWith('did:pkh:eip155:');
-
-		if (provider === 'reown' && isHiveAsset) {
-			setError('HIVE/HBD requires a Hive wallet — connect via Hive Keychain or HiveAuth');
-			return false;
-		}
-		if (isReownEvm && isBtcAsset) {
-			setError('Your EVM wallet cannot sign BTC — connect a Bitcoin wallet instead');
+		// A source the login cannot pay from (a wallet login and HIVE/HBD, an
+		// EVM or Hive login and BTC): say which wallet to connect.
+		if (!isFromTokenAllowed(fromCoinDef.value)) {
+			setError(blockedReason(fromCoinDef.value));
 			return false;
 		}
 		return true;
@@ -1333,6 +1293,46 @@
 			});
 			// Keep this on screen: the user must know the BTC went out, or they
 			// pay again (sorin 11-14: the message was cleared at once).
+			swapStatus = `Bitcoin sent (transaction ${txHash}). The swap runs once it is confirmed on Bitcoin. Do not send again.`;
+			btcDepositToggle(false);
+		} catch (err) {
+			swapStatus = '';
+			btcDepositError = err instanceof Error ? err.message : String(err);
+		} finally {
+			btcSending = false;
+		}
+	}
+
+	/**
+	 * The same send, from a Bitcoin wallet that is NOT the login.
+	 *
+	 * The deposit address can be paid from anywhere, so a Hive user with
+	 * Leather or Xverse in this browser was being told to copy it and pay by
+	 * hand. The wallet is connected for this transfer and disconnected after;
+	 * the login does not change (bitcoin/sideBtcWallet.ts).
+	 */
+	async function sendBtcViaSideWallet() {
+		if (!btcDepositAddress || btcSending) return;
+		btcDepositError = null;
+		btcSending = true;
+		swapError = false;
+		swapStatus = 'Choose a Bitcoin wallet…';
+		try {
+			const { sendBtcFromSideWallet } = await import(
+				'$lib/magiTransactions/bitcoin/sideBtcWallet'
+			);
+			const satsAmount = new CoinAmount(txState.fromAmount ?? '0', Coin.btc).amount;
+			const txHash = await sendBtcFromSideWallet({
+				amountSats: satsAmount,
+				recipient: btcDepositAddress,
+				onStage: (stage) => {
+					swapStatus =
+						stage === 'connecting'
+							? 'Choose a Bitcoin wallet…'
+							: 'Waiting for Bitcoin wallet approval…';
+				}
+			});
+			// As above: this has to stay on screen, or the user pays twice.
 			swapStatus = `Bitcoin sent (transaction ${txHash}). The swap runs once it is confirmed on Bitcoin. Do not send again.`;
 			btcDepositToggle(false);
 		} catch (err) {
@@ -1513,7 +1513,7 @@
 				const txOps: CallContractTransaction[] = prepared.ops;
 
 				if (!wagmiConfig) {
-					setError('Connect an EVM wallet first');
+					setError(`Connect an EVM wallet to swap ${coinDisplayLabel(fromCoinDef)}.`);
 					return;
 				}
 				const client = createClient(caller);
@@ -1810,7 +1810,7 @@
 				<div class="detail-row">
 					<span class="detail-label">Rate</span>
 					<span class="detail-value"
-						>{fromInTo ? `1 ${txState.from.coin.label} ≈ ${fromInTo}` : '—'}</span
+						>{fromInTo ? `1 ${txState.from.coin.label} ≈ ${fromInTo}` : '-'}</span
 					>
 				</div>
 				<div class="detail-row">
@@ -1822,16 +1822,16 @@
 					</span>
 					<span class="detail-value">
 						{#if totalSwapFeeUsd !== null}
-							≈ ${formatUsd(totalSwapFeeUsd)}
+							≈ {formatUsdCost(totalSwapFeeUsd)}
 						{:else}
-							—
+							-
 						{/if}
 					</span>
 				</div>
 				{#if exchangeFeePct !== null}
 					<div class="detail-row">
 						<span class="detail-label"
-							>Exchange fee <span class="detail-sublabel">(Altera)</span></span
+							>Exchange fee <span class="detail-sublabel">(OsaSwap)</span></span
 						>
 						<span
 							class="detail-value"
@@ -1860,7 +1860,7 @@
 							{formatFee(swapResult.minAmountOut, txState.to.coin.decimalPlaces)}
 							{txState.to.coin.unit}
 						{:else}
-							—
+							-
 						{/if}
 					</span>
 				</div>
@@ -1874,7 +1874,7 @@
 							class:bad={priceImpactPct >= 10}>{priceImpactPct.toFixed(2)}%</span
 						>
 					{:else}
-						<span class="detail-value">—</span>
+						<span class="detail-value">-</span>
 					{/if}
 				</div>
 			</div>
@@ -1899,7 +1899,7 @@
 					: 'Amount exceeds your wallet balance.'}
 			</p>
 		{:else if exceedsPoolDepth}
-			<p class="swap-status error">Amount exceeds 50% of pool depth — reduce the amount.</p>
+			<p class="swap-status error">Amount exceeds 50% of pool depth - reduce the amount.</p>
 		{/if}
 	</div>
 	<!-- end .swap-middle -->
@@ -1986,8 +1986,9 @@
 				</div>
 
 				<div class="btc-deposit-actions">
-					<!-- Only a Bitcoin wallet login can send it from here; every other
-					     login pays the address above by hand or by scanning the QR. -->
+					<!-- Either the login's own Bitcoin wallet, or one connected for
+					     this transfer alone. Paying the address by hand stays beside
+					     it: it can be paid from a phone or an exchange too. -->
 					{#if btcWalletLogin}
 						<PillButton
 							styleType="invert submit"
@@ -1996,12 +1997,17 @@
 						>
 							Send with connected wallet
 						</PillButton>
+					{:else}
+						<PillButton
+							styleType="invert submit"
+							onclick={sendBtcViaSideWallet}
+							disabled={swapLoading || btcSending}
+						>
+							Send with a Bitcoin wallet
+						</PillButton>
 					{/if}
-					<PillButton
-						styleType={btcWalletLogin ? 'outline' : 'invert submit'}
-						onclick={() => btcDepositToggle(false)}
-					>
-						{btcWalletLogin ? "I'll send manually" : 'Done'}
+					<PillButton styleType="outline" onclick={() => btcDepositToggle(false)}>
+						I'll send manually
 					</PillButton>
 				</div>
 				{#if swapStatus}
@@ -2033,15 +2039,11 @@
 					>
 						<img src={token.icon} alt={token.label} class="chip-icon" />
 						<span>{coinDisplayLabel(token)}</span>
-						<!-- A chip can be both the current FROM/TO *and* blocked as a FROM pick
-						     (e.g. BTC is your TO but can't be a source on a Hive wallet). Show the
-						     role badge whenever selected, and the tooltip independently when blocked,
-						     so the role label isn't suppressed on a dimmed chip. -->
-						{#if isSelected}
-							<span class="chip-role-badge">{isFrom ? 'FROM' : 'TO'}</span>
-						{/if}
+						<!-- No FROM/TO badge on a chip (owner 17.12: it popped up above
+						     the tokens and confused; which side is being picked is
+						     obvious). A blocked source still gets its tooltip. -->
 						{#if walletBlocked}
-							<Tooltip>Not supported by your wallet</Tooltip>
+							<Tooltip>{blockedReason(token.value)}</Tooltip>
 						{/if}
 					</button>
 				{/each}
@@ -2160,8 +2162,8 @@
 
 	/* Fields */
 	.swap-field {
-		background: rgba(0, 0, 0, 0.25);
-		border: 1px solid rgba(255, 255, 255, 0.06);
+		background: var(--dash-swap-field-bg);
+		border: 1px solid var(--dash-card-border);
 		border-radius: 16px;
 		padding: 0.875rem 1rem;
 	}
@@ -2184,8 +2186,8 @@
 		margin-right: 0.5rem;
 		padding: 0.2rem 0.55rem;
 		border-radius: 1rem;
-		background: rgba(255, 255, 255, 0.04);
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		background: var(--dash-chip);
+		border: 1px solid var(--dash-card-border);
 		color: var(--dash-text-muted);
 		font-size: 0.65rem;
 		font-weight: 600;
@@ -2309,8 +2311,8 @@
 	.receiver-input-wrap {
 		display: flex;
 		align-items: center;
-		background: rgba(0, 0, 0, 0.25);
-		border: 1px solid rgba(255, 255, 255, 0.06);
+		background: var(--dash-swap-field-bg);
+		border: 1px solid var(--dash-card-border);
 		border-radius: 16px;
 		padding: 0.875rem 1rem;
 	}
@@ -2425,7 +2427,7 @@
 		gap: 0.5rem;
 		padding: 0.25rem 0 0.5rem;
 		img {
-			background: rgba(255, 255, 255, 0.04);
+			background: var(--dash-chip);
 			border: 1px solid var(--dash-card-border);
 			border-radius: 16px;
 			padding: 0.75rem;
@@ -2463,7 +2465,7 @@
 		align-items: center;
 		gap: 0.375rem;
 		padding: 0.375rem 0.625rem;
-		background: rgba(255, 255, 255, 0.05);
+		background: var(--dash-chip);
 		border: 1px solid rgba(111, 106, 248, 0.35);
 		border-radius: 2rem;
 		color: white;
@@ -2500,7 +2502,7 @@
 		justify-content: space-evenly;
 		gap: 0.375rem;
 		padding: 0.75rem 0 0.25rem;
-		border-top: 1px solid rgba(255, 255, 255, 0.04);
+		border-top: 1px solid var(--dash-card-border);
 		margin-top: 0.5rem;
 	}
 	.detail-row {
@@ -2636,23 +2638,6 @@
 		&.muted {
 			position: relative;
 			border-color: var(--dash-accent-purple);
-		}
-		.chip-role-badge {
-			position: absolute;
-			top: -0.4rem;
-			left: 50%;
-			transform: translateX(-50%);
-			font-size: 0.5rem;
-			font-weight: 700;
-			letter-spacing: 0.04em;
-			text-transform: uppercase;
-			color: #fff;
-			background: var(--dash-accent-purple, #6f6af8);
-			border-radius: 4px;
-			padding: 0.15rem 0.3rem 0.1rem;
-			line-height: 1;
-			pointer-events: none;
-			z-index: 1;
 		}
 		.chip-icon {
 			width: 1.25rem;

@@ -111,7 +111,7 @@
 		align-items: center;
 		gap: 0.75rem;
 		padding: 0.75rem 1rem;
-		background: #1a1a2e;
+		background: var(--dash-card-opaque);
 		border: 1px solid rgba(111, 106, 248, 0.4);
 		border-radius: 14px;
 		box-shadow:
@@ -206,7 +206,7 @@
 		cursor: pointer;
 		transition: background-color 0.15s;
 		&:hover {
-			background: rgba(255, 255, 255, 0.08);
+			background: var(--dash-card-bg-hover);
 			color: var(--dash-text-primary, #e8e8f0);
 		}
 	}

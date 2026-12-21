@@ -14,14 +14,15 @@ import { isVscTestnet } from '../../../client';
 import { BTC_MAPPING_CONTRACT_ID, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants';
 import { toChainUnits } from '$lib/currency/chainAmount';
 import { isEvmBridgeCoin } from '../evmBridge';
+import { isNativeAsset } from '$lib/pools/assets';
 import { CoinAmount } from '$lib/currency/CoinAmount';
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 import {
-	ALTERA_FEE_ACTIVE,
+	swapPaysAlteraFee,
+	applyAlteraFeeBig,
 	ALTERA_FEE_BENEFICIARY,
 	ALTERA_FEE_BPS,
 	hasQuoteMinimum,
-	qualifiesForAlteraFee,
 	SWAP_CONTRACT_ID,
 	SWAP_NEEDS_QUOTE_MESSAGE
 } from '../hive/vscOperations/swap';
@@ -40,6 +41,7 @@ import {
 	evmSwapRcLimit,
 	EVM_APPROVE_RC_LIMIT,
 	EVM_SWAP_MIN_RC,
+	EVM_CUSTOM_SWAP_MIN_RC,
 	EVM_TWO_HOP_SWAP_MIN_RC
 } from './evmSwap';
 
@@ -50,7 +52,7 @@ export type WalletRouterSwap = {
 	toCoin: Coin;
 	/** The input, in the input asset. */
 	amount: CoinAmount<Coin>;
-	/** The quote's smallest accepted output before any Altera fee, smallest units. */
+	/** The quote's smallest accepted output before any OsaSwap fee, smallest units. */
 	minAmountOut?: string;
 	/** 'HIVE' or 'BTC' to settle the output there; absent keeps it on Magi. */
 	destinationChain?: string;
@@ -76,12 +78,10 @@ export function walletRouterSwapInstruction(
 	feeQualifies: boolean
 ): Record<string, string | number> {
 	const storeMin = swap.minAmountOut || undefined;
-	// The contract checks min_amount_out after the Altera fee comes off, so
+	// The contract checks min_amount_out after the OsaSwap fee comes off, so
 	// scale the quote's pre-fee minimum down by the same bps.
 	const min =
-		feeQualifies && storeMin
-			? ((BigInt(storeMin) * BigInt(10000 - ALTERA_FEE_BPS)) / 10000n).toString()
-			: (storeMin ?? '0');
+		feeQualifies && storeMin ? applyAlteraFeeBig(BigInt(storeMin)).toString() : (storeMin ?? '0');
 	const instruction: Record<string, string | number> = {
 		type: 'swap',
 		version: '1.0.0',
@@ -134,7 +134,11 @@ export function buildWalletRouterSwapOps(
 		isNativeIn ? 0 : EVM_APPROVE_RC_LIMIT,
 		swap.destinationChain === 'BTC' || ethPayout,
 		ethPayout ? EVM_PAYOUT_SWAP_MIN_RC : ctx.btcPayoutMinRc,
-		twoHop ? EVM_TWO_HOP_SWAP_MIN_RC : EVM_SWAP_MIN_RC
+		twoHop
+			? EVM_TWO_HOP_SWAP_MIN_RC
+			: !isNativeAsset(swap.fromCoin.value) || !isNativeAsset(swap.toCoin.value)
+				? EVM_CUSTOM_SWAP_MIN_RC
+				: EVM_SWAP_MIN_RC
 	);
 	if (!sizing.ok) {
 		return {
@@ -171,16 +175,14 @@ export function buildWalletRouterSwapOps(
 }
 
 /**
- * buildWalletRouterSwapOps with the Altera fee check and the account's RC
+ * buildWalletRouterSwapOps with the OsaSwap fee check and the account's RC
  * looked up. `fallbackRc` is used when the node cannot be asked.
  */
 export async function prepareWalletRouterSwap(
 	swap: WalletRouterSwap,
 	fallbackRc?: number
 ): Promise<WalletRouterSwapOps> {
-	const feeQualifies =
-		ALTERA_FEE_ACTIVE &&
-		(await qualifiesForAlteraFee(swap.amount, swap.toCoin, swap.destinationChain || undefined));
+	const feeQualifies = swapPaysAlteraFee();
 	const availableRc = (await fetchAccountRc(swap.caller)) ?? fallbackRc ?? 0;
 	if (
 		swap.destinationChain === 'ETH' &&

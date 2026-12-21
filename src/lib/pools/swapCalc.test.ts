@@ -655,17 +655,51 @@ describe('swap-fee rule (THORChain: max(full slip fee, protocol tier))', () => {
 
 	// ── SLIP-FEE ACTIVATION (00-README-ORDER-AND-SLIP-FEE-ACTIVATION.md step 3) ──
 
-	it("ships as 'both', so one quote holds whichever rule the swap meets", () => {
-		expect(SLIP_FEE_RULE).toBe('both');
+	it("ships as 'on': mainnet and testnet are past their parity heights", () => {
+		expect(SLIP_FEE_RULE).toBe('on');
 		for (const amt of [1_000n, x, 400_000n]) {
-			const off = calculateSwap(amt, X, Y, 100, 'off');
 			const on = calculateSwap(amt, X, Y, 100, 'on');
-			const both = calculateSwap(amt, X, Y, 100, 'both');
-			// The fee quoted is the worse of the two, so min_amount_out is a floor
-			// the chain clears under either rule across the activation height.
-			expect(both.totalFee).toBe(off.totalFee > on.totalFee ? off.totalFee : on.totalFee);
-			expect(both.minAmountOut).toBeLessThanOrEqual(off.minAmountOut);
-			expect(both.minAmountOut).toBeLessThanOrEqual(on.minAmountOut);
+			const byDefault = calculateSwap(amt, X, Y, 100);
+			expect(byDefault.totalFee).toBe(on.totalFee);
+			expect(byDefault.minAmountOut).toBe(on.minAmountOut);
+		}
+	});
+
+	// Where the old rule's fee is the higher one (a swap small against its
+	// pool), 'both' quoted below what the chain pays under 'on'. The gap is the
+	// old rule's slip leg, x^2*Y/(x+X)^2 / 16: at most about 1 bp of the output.
+	it("the default quote is 'on' on a small swap where the two rules differ", () => {
+		const P = 1_000_000_000n;
+		const small = 1_000_000n; // 0.1% of the pool
+		const on = calculateSwap(small, P, P, 100, 'on');
+		const both = calculateSwap(small, P, P, 100, 'both');
+		expect(both.expectedOutput).toBeLessThan(on.expectedOutput);
+		expect(calculateSwap(small, P, P, 100).expectedOutput).toBe(on.expectedOutput);
+		expect(calculateSwap(small, P, P, 100).minAmountOut).toBe(on.minAmountOut);
+	});
+
+	// SWAP-QUOTE-BOTH-RULES-1: three mainnet HBD -> HIVE swaps after Hive
+	// 112,096,000 (dex router vsc1Brvi4YZHLkocYNAFd7Gf1JpsPjzNnv4i45, pool
+	// hbd/hive). Pre-swap reserves are the previous swap's pool_state (same
+	// total_lp, nothing in between). The chain paid the 'on' quote to within one
+	// base unit. The 'off' quote (stabilizer at its cap, m = 2) is 629-639 units
+	// above what the two 10 HBD swaps paid; on the 4 HBD swap it happens to land
+	// on the same number, so only the first two tell the rules apart.
+	it('quotes what mainnet paid after the parity height, to one base unit', () => {
+		const swaps: [string, bigint, bigint, bigint, bigint][] = [
+			// tx, amount_in (HBD), HBD reserve, HIVE reserve, HIVE paid
+			['9a02c713 @112349380', 10_000n, 2_399_012n, 66_033_559n, 272_973n],
+			['fb19cd09 @112349350', 10_000n, 2_389_035n, 66_309_093n, 275_247n],
+			['0e726e63 @112348380', 4_000n, 2_375_850n, 66_676_516n, 111_880n]
+		];
+		for (const [, amt, hbd, hive, paid] of swaps) {
+			const quote = calculateSwap(amt, hbd, hive, 0).expectedOutput;
+			expect(quote - paid).toBeGreaterThanOrEqual(0n);
+			expect(quote - paid).toBeLessThanOrEqual(1n);
+		}
+		for (const [, amt, hbd, hive, paid] of swaps.slice(0, 2)) {
+			const old = calculateSwap(amt, hbd, hive, 0, 'off').expectedOutput;
+			expect(old - paid).toBeGreaterThan(600n);
 		}
 	});
 

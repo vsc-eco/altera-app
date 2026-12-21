@@ -142,6 +142,12 @@
 		if (from && from.network.value === Network.magi.value) {
 			if (loadSwapAdvanced()) return;
 			const coin = from.coin.value;
+			// A custom token is not in the static catalog and exists only on
+			// Magi, so there is no own chain to move it to — and since it is
+			// pickable with Advanced off (SwapOptions `isCustomToken`), a
+			// logged-out pick must survive the login that follows it instead of
+			// being replaced by whatever the wallet happens to hold.
+			if (!getFromOption(coin)) return;
 			const net =
 				coin === Coin.eth.value || coin === Coin.usdc.value
 					? Network.ethMainnet

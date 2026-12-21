@@ -7,9 +7,17 @@
  * flagged in November. Anything that needs an account (adding liquidity,
  * swapping) asks for one in place through the connect dialog instead.
  *
+ * `/preferences` is public for a different reason (owner 21.12): every setting
+ * on it — theme, network preset, which GraphQL/Hive servers to talk to — is
+ * stored in this browser and read before any account exists. The cog that
+ * opens it is in the header logged out as well, so the guard made a live-looking
+ * button bounce you back to `/` with the connect dialog on top, for a page
+ * that never asks who you are. A visitor who needs to point the app at the
+ * testnet has to do it BEFORE signing in, which is exactly when it was shut.
+ *
  * The `(authed)` guard reads this list, so a page is public here or nowhere.
  */
-export const PUBLIC_ROUTES = ['/', '/pools'] as const;
+export const PUBLIC_ROUTES = ['/', '/pools', '/preferences'] as const;
 
 export function isPublicRoute(pathname: string): boolean {
 	return (PUBLIC_ROUTES as readonly string[]).includes(pathname);

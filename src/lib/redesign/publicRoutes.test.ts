@@ -9,6 +9,13 @@ describe('isPublicRoute', () => {
 		expect(isPublicRoute('/login')).toBe(false);
 	});
 
+	it('lets a logged-out visitor open Preferences', () => {
+		// Theme, network preset and the server URLs are all browser-local and
+		// read before any account exists — and the cog that opens the page is
+		// in the header logged out too (owner 21.12).
+		expect(isPublicRoute('/preferences')).toBe(true);
+	});
+
 	it('keeps everything that shows an account behind the guard', () => {
 		for (const p of [
 			'/portfolio',
@@ -17,8 +24,7 @@ describe('isPublicRoute', () => {
 			'/deposit',
 			'/withdraw',
 			'/stake',
-			'/dashboard',
-			'/preferences'
+			'/dashboard'
 		]) {
 			expect(isPublicRoute(p)).toBe(false);
 		}

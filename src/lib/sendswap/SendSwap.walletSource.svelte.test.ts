@@ -133,6 +133,24 @@ describe('the swap page opens on the connected wallet’s own asset', () => {
 		expect(pair().from).toBe('eth/eth_mainnet');
 	});
 
+	it('a custom token picked before the login survives it', async () => {
+		// Custom tokens are pickable with Advanced off (owner 21.12), and
+		// logged out is exactly when one gets picked — so the login that
+		// follows must not replace it with whatever the wallet holds. It is not
+		// in the static catalog and has no chain but Magi, so there is nothing
+		// to move it to anyway.
+		const { auth, st, pair } = open({ status: 'pending' });
+		const { Network } = await import('$lib/sendswap/utils/sendOptions');
+		st.from = {
+			coin: { value: 'tkn', label: 'TKN', unit: 'TKN', icon: '', decimalPlaces: 3 },
+			network: Network.magi
+		};
+		flushSync();
+		auth.value = hive as unknown as Record<string, unknown>;
+		flushSync();
+		expect(pair().from).toBe('tkn/magi');
+	});
+
 	it('a pick made after the login is not undone', async () => {
 		const { st, pair } = open(hive);
 		const { Coin, Network } = await import('$lib/sendswap/utils/sendOptions');

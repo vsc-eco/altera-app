@@ -2104,13 +2104,26 @@
 	let toggle = $state<(open?: boolean) => void>(() => {});
 	let currentlyOpen: 'from' | 'to' = $state('from');
 
-	/** Everything the chip row offers for the half being picked: the native
-	 *  catalog and the custom tokens in one list, searched and gated the same
-	 *  way. Both dialog steps that show the row render exactly this. */
-	const pickerAssetObjs: AssetObject[] = $derived([
-		...(currentlyOpen === 'from' ? fromAssetObjs : toAssetObjs),
-		...customAssetObjs
-	]);
+	/** The native catalog for the half being picked, searched and gated by what
+	 *  it can actually be taken on. */
+	const nativeChips: AssetObject[] = $derived(
+		getFilteredTokens(currentlyOpen === 'from' ? fromAssetObjs : toAssetObjs).filter(pickable)
+	);
+
+	/** The Magi-only tokens, in their own section under the native ones (owner
+	 *  21.12). Deliberately NOT run through `pickable`: that asks which chains
+	 *  the card is offering right now, and Magi is one Advanced opens, so gating
+	 *  on it would hide the whole section from exactly the reader who has not
+	 *  found Advanced yet. They are listed either way and the pick turns the
+	 *  switch on (`selectToken`). */
+	const magiTokenObjs: AssetObject[] = $derived(getFilteredTokens(customAssetObjs));
+
+	/** Signed in, the section is a list with a balance on each row rather than a
+	 *  row of chips (owner 21.12): a custom token is far less familiar than
+	 *  HIVE or BTC, and "how much of this do I hold" is the question a reader
+	 *  opens it with. Signed out there is no balance to show and no room earned,
+	 *  so it stays chips. */
+	const magiTokensAsList = $derived(auth?.status === 'authenticated');
 
 	// ── Multi-step dialog state ──
 	// Custom tokens are listed in the chip row with everything else (owner
@@ -2543,6 +2556,14 @@
 	}
 
 	function selectToken(token: AssetObject) {
+		// A custom token exists only on Magi, and Magi is a chain Advanced opens:
+		// so picking one turns Advanced on instead of the tap doing nothing
+		// (owner 21.12). It has to happen before any network is resolved —
+		// `selectableNetworks` and `destNetworks` both read `advanced`, and off
+		// they hand back an empty list. Through `setAdvanced`, so it is
+		// remembered like any other change of the switch.
+		if (!advanced && customTokens.some((t) => t.symbol === token.value)) setAdvanced(true);
+
 		// If the user picks the token already in the OTHER slot, swap tokens.
 		const otherValue = currentlyOpen === 'from' ? txState.to?.coin.value : txState.from?.coin.value;
 
@@ -2633,27 +2654,68 @@
 	</div>
 {/snippet}
 
+{#snippet tokenPicker(activeValue?: string)}
+	{@render tokenChips(nativeChips, activeValue)}
+	<!-- Custom tokens sit under the native ones rather than mixed in with them
+	     (owner 21.12): they are Magi-only, far less familiar, and the heading
+	     says so once instead of every chip having to. -->
+	{#if magiTokenObjs.length > 0}
+		<span class="dialog-section-label">Magi tokens</span>
+		{#if magiTokensAsList}
+			<div class="network-cards">
+				{#each magiTokenObjs as token (token.value)}
+					{@const meta = customTokens.find((t) => t.symbol === token.value)}
+					<button
+						class="network-card"
+						class:in-use={token.value === activeValue}
+						onclick={() => selectToken(token)}
+					>
+						<img src={token.icon} alt="" class="network-card-icon" />
+						<div class="network-card-info">
+							<span class="network-card-name">{token.label}</span>
+							{#if meta && meta.name !== token.label}
+								<span class="network-card-sub sm-caption">{meta.name}</span>
+							{/if}
+						</div>
+						<div class="network-card-balance">
+							<!-- Magi always has a readable figure, so this never falls back;
+							     the `?? '0'` is here so the type cannot print "undefined"
+							     if this list ever shows a mainnet. -->
+							<span class="balance-amount"
+								>{getNetworkBalance(token.value, Network.magi.value) ?? '0'}</span
+							>
+							<span class="balance-label sm-caption">available</span>
+						</div>
+					</button>
+				{/each}
+			</div>
+		{:else}
+			{@render tokenChips(magiTokenObjs, activeValue)}
+		{/if}
+	{/if}
+{/snippet}
+
 <Dialog bind:open={dialogOpen} bind:toggle back={dialogBack}>
 	{#snippet title()}Select a token{/snippet}
 	{#snippet content()}
 		{#if dialogStep === 'tokens'}
 			<!-- Step 1: Select a token -->
-			{@const generalChips = getFilteredTokens(pickerAssetObjs).filter(pickable)}
-			<div class="dialog-content">
+			<div class="dialog-content token-step">
 				<div class="token-search-wrapper">
 					<Search size={16} />
 					<input bind:value={tokenSearch} placeholder="Search tokens..." />
 				</div>
-				{@render tokenChips(generalChips)}
-				<span class="dialog-section-label">ALL ASSETS</span>
-				<p class="dialog-hint">Select a token to see your available balances</p>
+				<!-- The "ALL ASSETS" heading and the hint under it are gone (owner
+				     21.12): nothing was ever listed below them on this step — the
+				     balances they pointed at are on the chain step — so on a phone
+				     they labelled an empty box that ran to the navigation bar. -->
+				{@render tokenPicker()}
 			</div>
 		{:else if (dialogStep === 'source' || dialogStep === 'dest') && tempCoinOpt}
 			<!-- Step 2: which chain. Paid FROM on the source side, settled ON on
 			     the destination side — the same question asked of both halves,
 			     so the chain is never something only Advanced can reach. -->
 			{@const isDest = dialogStep === 'dest'}
-			{@const generalChips = getFilteredTokens(pickerAssetObjs).filter(pickable)}
 			<div class="dialog-content">
 				<!-- The search box vanished on this step, so switching to a
 				     different asset meant going Back first — and the chips
@@ -2662,8 +2724,8 @@
 					<Search size={16} />
 					<input bind:value={tokenSearch} placeholder="Search tokens..." />
 				</div>
-				{@render tokenChips(generalChips, tempCoinOpt.coin.value)}
-				<span class="dialog-section-label">{isDest ? 'SETTLES ON' : 'ALL ASSETS'}</span>
+				{@render tokenPicker(tempCoinOpt.coin.value)}
+				<span class="dialog-section-label">{isDest ? 'SETTLES ON' : 'PAID FROM'}</span>
 				<div class="network-cards">
 					{#each isDest ? destNetworks(tempCoinOpt) : selectableNetworks(tempCoinOpt) as net (net.value)}
 						{@const magi = net.value === Network.magi.value}
@@ -3488,6 +3550,20 @@
 		}
 	}
 
+	/* The global `.dialog-content` makes every dialog a full-height sheet under
+	   36rem (base.scss). That is right for the chain step, which lists cards and
+	   can need the room — but the token step ends with the chip row, so on a
+	   phone it drew a half-empty box down to the navigation bar (owner 21.12).
+	   Here it sizes to its content and scrolls only if the row ever outgrows
+	   the screen. */
+	.token-step {
+		@media screen and (max-width: 36rem) {
+			height: auto;
+			max-height: calc(100vh - 3.5rem);
+			overflow-y: auto;
+		}
+	}
+
 	.dialog-section-label {
 		display: block;
 		margin-top: 1.25rem;
@@ -3497,12 +3573,6 @@
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		color: var(--dash-text-muted);
-	}
-	.dialog-hint {
-		color: var(--dash-text-muted);
-		font-size: var(--text-sm);
-		text-align: center;
-		margin: 1rem 0 0;
 	}
 	.token-chip.active {
 		border-color: var(--dash-accent-purple);
@@ -3562,6 +3632,12 @@
 		}
 		.network-card-name {
 			font-weight: 500;
+		}
+		.network-card-sub {
+			color: var(--dash-text-muted);
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
 		}
 		.network-card-balance {
 			display: flex;

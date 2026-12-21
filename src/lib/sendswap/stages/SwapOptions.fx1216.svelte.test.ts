@@ -211,6 +211,8 @@ const openPicker = (i: 0 | 1) =>
 	fireEvent.click(document.querySelectorAll('.token-selector-btn')[i] as HTMLElement);
 const chipLabels = () =>
 	[...document.querySelectorAll('.token-chip')].map((b) => (b.textContent ?? '').trim());
+const sectionLabels = () =>
+	[...document.querySelectorAll('.dialog-section-label')].map((n) => (n.textContent ?? '').trim());
 const networkCards = () =>
 	[...document.querySelectorAll('.network-card-name')].map((n) => (n.textContent ?? '').trim());
 
@@ -236,7 +238,7 @@ describe('FX-6: Magi is behind Advanced', () => {
 		expect(advancedBox().checked).toBe(false);
 	});
 
-	it('Advanced off: the From picker offers no Magi card and no custom token', async () => {
+	it('Advanced off: the From picker offers no Magi card, but lists Magi tokens', async () => {
 		mount(
 			{ coin: Coin.btc, network: Network.btcMainnet },
 			{ coin: Coin.hive, network: Network.hiveMainnet }
@@ -244,48 +246,107 @@ describe('FX-6: Magi is behind Advanced', () => {
 		await new Promise((r) => setTimeout(r, 300));
 		await openPicker(0);
 		await waitFor(() => expect(chipLabels().length).toBeGreaterThan(0));
-		// A custom token lives only on Magi, so with Advanced off it has no
-		// network to be paid from and drops out of the row entirely. There is
-		// no "Custom" category chip to hold it any more (owner 21.12).
-		expect(chipLabels()).not.toContain('TKN');
+		// The section is listed either way (owner 21.12): gating it on Advanced
+		// would hide it from exactly the reader who has not found Advanced yet.
+		await waitFor(() => expect(sectionLabels()).toContain('Magi tokens'));
+		expect(body()).toContain('TKN');
+		// There is no "Custom" category chip to drill into any more.
 		expect(chipLabels().some((l) => /^Custom$/.test(l))).toBe(false);
 		// BTC is the current source and has more than one chain only with Magi.
 		expect(networkCards()).not.toContain('Magi Network');
 	});
 
-	it('Advanced on: the same picker offers Magi and TKN as a chip of its own', async () => {
+	it('signed in: the Magi tokens section is a list with balances, not chips', async () => {
 		mount(
 			{ coin: Coin.btc, network: Network.btcMainnet },
 			{ coin: Coin.hive, network: Network.hiveMainnet }
 		);
-		await ensureAdvanced();
+		await new Promise((r) => setTimeout(r, 300));
 		await openPicker(0);
-		await waitFor(() => expect(networkCards()).toContain('Magi Network'));
-		// Listed beside the native assets, not behind a category chip to open.
-		await waitFor(() => expect(chipLabels()).toContain('TKN'));
-		expect(chipLabels().some((l) => /^Custom$/.test(l))).toBe(false);
+		await waitFor(() => expect(sectionLabels()).toContain('Magi tokens'));
+		// The row carries the token's full name and what the reader holds of it.
+		await waitFor(() => expect(networkCards()).toContain('TKN'));
+		expect(body()).toContain('Test token');
+		expect(body()).toContain('available');
+		expect(chipLabels()).not.toContain('TKN');
 	});
 
-	it('Advanced on: a custom token is picked straight from the chip row', async () => {
+	it('signed out: the same section falls back to chips', async () => {
+		h.auth = { status: 'unauthenticated', value: {} as Record<string, unknown> };
 		mount(
 			{ coin: Coin.btc, network: Network.btcMainnet },
 			{ coin: Coin.hive, network: Network.hiveMainnet }
 		);
-		await ensureAdvanced();
+		await new Promise((r) => setTimeout(r, 300));
 		await openPicker(0);
+		await waitFor(() => expect(sectionLabels()).toContain('Magi tokens'));
+		// No balance to show, so the list earns no room.
 		await waitFor(() => expect(chipLabels()).toContain('TKN'));
-		const tkn = [...document.querySelectorAll('.token-chip')].find(
-			(b) => (b.textContent ?? '').trim() === 'TKN'
+		expect(networkCards()).not.toContain('TKN');
+	});
+
+	it('picking a Magi token with Advanced off switches Advanced on', async () => {
+		mount(
+			{ coin: Coin.btc, network: Network.btcMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet }
+		);
+		await new Promise((r) => setTimeout(r, 300));
+		expect(advancedBox().checked).toBe(false);
+		await openPicker(0);
+		await waitFor(() => expect(networkCards()).toContain('TKN'));
+		const tkn = [...document.querySelectorAll('.network-card')].find((b) =>
+			/TKN/.test(b.textContent ?? '')
 		) as HTMLElement;
 		await fireEvent.click(tkn);
-		// Magi is its only network, so the chain step is skipped and the pick
-		// lands in one tap — no drill-in, no second list.
+		// TKN exists only on Magi, so the card follows the pick rather than
+		// letting the tap do nothing: Advanced comes on, Magi is its one chain
+		// so the chain step is skipped, and the switch is remembered.
 		await waitFor(() =>
 			expect((h.state as InstanceType<typeof SwapTxState>).from?.coin.value).toBe('tkn')
 		);
 		expect((h.state as InstanceType<typeof SwapTxState>).from?.network.value).toBe(
 			Network.magi.value
 		);
+		await waitFor(() => expect(advancedBox().checked).toBe(true));
+		expect(localStorage.getItem('altera-swap-advanced')).toBe('true');
+	});
+
+	it('picking a Magi token as the OUTPUT switches Advanced on too', async () => {
+		mount(
+			{ coin: Coin.btc, network: Network.btcMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet }
+		);
+		await new Promise((r) => setTimeout(r, 300));
+		expect(advancedBox().checked).toBe(false);
+		await openPicker(1);
+		await waitFor(() => expect(networkCards()).toContain('TKN'));
+		const tkn = [...document.querySelectorAll('.network-card')].find((b) =>
+			/TKN/.test(b.textContent ?? '')
+		) as HTMLElement;
+		await fireEvent.click(tkn);
+		await waitFor(() =>
+			expect((h.state as InstanceType<typeof SwapTxState>).to?.coin.value).toBe('tkn')
+		);
+		expect((h.state as InstanceType<typeof SwapTxState>).to?.network.value).toBe(
+			Network.magi.value
+		);
+		await waitFor(() => expect(advancedBox().checked).toBe(true));
+	});
+
+	it('the token step carries no ALL ASSETS heading and no hint', async () => {
+		mount(
+			{ coin: Coin.btc, network: Network.btcMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet }
+		);
+		await new Promise((r) => setTimeout(r, 300));
+		await openPicker(0);
+		await waitFor(() => expect(chipLabels().length).toBeGreaterThan(0));
+		// Nothing was ever listed under them on this step, so on a phone they
+		// labelled an empty box down to the navigation bar (owner 21.12).
+		expect(sectionLabels()).not.toContain('ALL ASSETS');
+		expect(body()).not.toContain('Select a token to see your available balances');
+		// And the step sizes to its content instead of the full-height sheet.
+		expect(document.querySelector('.dialog-content.token-step')).not.toBeNull();
 	});
 
 	it('Advanced off: the To picker settles HIVE on Hive only', async () => {

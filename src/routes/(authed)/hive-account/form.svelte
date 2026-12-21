@@ -128,8 +128,12 @@
 		{/if}
 	{/each}
 	<br />
-	<PillButton theme="primary" styleType="invert" onclick={() => {}} disabled={!!status}
-		>Update</PillButton
+	<PillButton
+		type="submit"
+		theme="primary"
+		styleType="invert"
+		onclick={() => {}}
+		disabled={!!status}>Update</PillButton
 	>
 	<span class="status">{status}</span>
 </form>

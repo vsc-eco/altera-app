@@ -3734,6 +3734,26 @@
 			align-items: baseline;
 			gap: 0.375rem;
 		}
+		/* One line means the row's min-content width is now the symbol, the
+		   name, the balance and "available" laid end to end — and the global
+		   `.dialog-content` carries `min-width: min-content` (base.scss), so a
+		   row that cannot shrink makes the whole dialog wider than the phone it
+		   is on. Verified: LASSECASH at 336984.21113934 pushed "available" off
+		   the right edge at 390px.
+
+		   `min-width: 0` lets the name ellipsis instead of setting a floor, and
+		   under 30rem the two things a glance does not need — the token's full
+		   name and the word "available" — give up their room to the symbol and
+		   the figure, which are the row. */
+		.network-card-sub {
+			min-width: 0;
+		}
+		@media screen and (max-width: 30rem) {
+			.network-card-sub,
+			.balance-label {
+				display: none;
+			}
+		}
 	}
 
 	/* ── Status & Waiting ── */

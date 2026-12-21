@@ -1,8 +1,8 @@
 // Canonical public origin. The same build is served on several hostnames
-// (alterawallet.com, altera.okinoko.io, dev hosts); canonical links, the
+// (osaswap.com, alterawallet.com, altera.okinoko.io, dev hosts); canonical links, the
 // sitemap and structured data always point here so search engines
 // consolidate them onto one domain.
-export const SITE_URL = 'https://alterawallet.com';
+export const SITE_URL = 'https://osaswap.com';
 
 export const SITE_NAME = 'OsaSwap';
 export const SITE_TITLE = 'OsaSwap - Swap native assets, no wrapped tokens, no custodian';

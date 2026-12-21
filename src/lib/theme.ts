@@ -11,11 +11,16 @@
  * UI at all. And `getInitialTheme()` returned a hard-coded 'dark', so even on
  * an old-shell page the choice was forgotten on the next load.
  *
- * So: one `mode` the reader picks (System, Light, Dark), one `panelStyle`
+ * So: one `mode` the reader picks (Light or Dark), one `panelStyle`
  * (Glass or Flat) that applies to BOTH appearances, and one subscriber that
  * keeps BOTH the `html` class and the redesign's class in step. The old key
  * (`theme`) is kept so an existing choice survives, and `alt-theme` is read
  * once to carry a developer's glass/flat/light pick over.
+ *
+ * There used to be a third mode, System, that followed the device. It made
+ * the header button a three-step cycle: from Dark, the first click went to
+ * System, which on most devices is dark again, so switching to Light took two
+ * clicks. It is gone; a stored 'system' now reads as Dark, the default.
  *
  * The panel style used to be a dark-only setting (`darkStyle`), and Light was
  * a third palette with no style of its own. It is a style of either
@@ -28,14 +33,15 @@
  * `--dash-pop-*` tokens in colors.scss.
  */
 import { browser } from '$app/environment';
-import { derived, get, writable, type Readable } from 'svelte/store';
+import { derived, writable, type Readable } from 'svelte/store';
 
 /** What the reader picked. */
-export type ThemeMode = 'system' | 'light' | 'dark';
+export type ThemeMode = 'light' | 'dark';
 /** How panels are drawn. Glass is the frosted default; flat is opaque. */
 export type PanelStyle = 'glass' | 'flat';
-/** What `mode` resolves to once the system preference is known. */
-export type Appearance = 'light' | 'dark';
+/** Light or dark. The same values as `ThemeMode`, kept as its own name for
+ *  the palette helpers below. */
+export type Appearance = ThemeMode;
 /** The class the redesigned shell wears: one per appearance × panel style. */
 export type AltTheme = 'glass' | 'flat' | 'light' | 'light-flat';
 
@@ -46,24 +52,17 @@ const PANEL_STYLE_KEY = 'alt-dark-style';
 const LEGACY_ALT_KEY = 'alt-theme';
 
 export const THEME_MODES: { value: ThemeMode; label: string; hint: string }[] = [
-	{ value: 'system', label: 'System', hint: 'Follow the device setting' },
 	{ value: 'light', label: 'Light', hint: 'Always light' },
 	{ value: 'dark', label: 'Dark', hint: 'Always dark' }
 ];
 
 /**
- * The next mode in the header toggle's cycle.
- *
- * It cycles rather than flipping light/dark because the setting has three
- * values: a two-state toggle would strand anyone on System with no way back
- * except the preferences page. `THEME_MODES` is the order, so the button and
- * the picker can never disagree about what comes next.
+ * What the header button switches to: the other one of Light and Dark, so
+ * one click always changes what the reader sees. An unknown value
+ * (hand-edited storage) lands on Dark, the default.
  */
 export function nextThemeMode(mode: ThemeMode): ThemeMode {
-	const order = THEME_MODES.map((m) => m.value);
-	const i = order.indexOf(mode);
-	// An unknown value (hand-edited storage) resolves to the first mode.
-	return order[(i + 1) % order.length];
+	return mode === 'dark' ? 'light' : 'dark';
 }
 
 export const PANEL_STYLES: { value: PanelStyle; label: string; hint: string }[] = [
@@ -99,13 +98,20 @@ export function migrateLegacyAltTheme(raw: string | null): {
 	return {};
 }
 
+/**
+ * Pure: the mode a page load starts in, from what storage holds.
+ *
+ * Dark when nothing is stored, and for a stored 'system' (no longer offered):
+ * Dark is the default. Most readers on System got there by one click of the
+ * old three-step button and were seeing dark anyway.
+ */
+export function modeFromStorage(stored: string | null, legacyAlt: string | null): ThemeMode {
+	if (stored === 'light' || stored === 'dark') return stored;
+	return migrateLegacyAltTheme(legacyAlt).mode ?? 'dark';
+}
+
 function readMode(): ThemeMode {
-	const stored = lsGet(MODE_KEY);
-	if (stored === 'system' || stored === 'light' || stored === 'dark') return stored;
-	// Dark, not system, when nothing is stored: the app has always rendered
-	// dark, and defaulting to the OS would repaint every light-mode visitor's
-	// wallet white on an upgrade they did not ask for.
-	return migrateLegacyAltTheme(lsGet(LEGACY_ALT_KEY)).mode ?? 'dark';
+	return modeFromStorage(lsGet(MODE_KEY), lsGet(LEGACY_ALT_KEY));
 }
 
 function readPanelStyle(): PanelStyle {
@@ -117,36 +123,14 @@ function readPanelStyle(): PanelStyle {
 export const themeMode = writable<ThemeMode>(readMode());
 export const panelStyle = writable<PanelStyle>(readPanelStyle());
 
-/**
- * Whether the device asks for dark. A store rather than a one-off read so
- * "System" keeps up when the OS flips at sunset without a reload.
- */
-export const systemPrefersDark = writable<boolean>(
-	browser ? (window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true) : true
-);
-
-if (browser) {
-	const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
-	mq?.addEventListener?.('change', (e) => systemPrefersDark.set(e.matches));
-}
-
-/** Pure: what a mode means once the system preference is known. */
-export function resolveAppearance(mode: ThemeMode, prefersDark: boolean): Appearance {
-	if (mode === 'system') return prefersDark ? 'dark' : 'light';
-	return mode;
-}
-
 /** Pure: which redesign palette an appearance + panel style selects. */
 export function altThemeFor(appearance: Appearance, style: PanelStyle): AltTheme {
 	if (appearance === 'light') return style === 'flat' ? 'light-flat' : 'light';
 	return style;
 }
 
-/** Light or dark, after System has been resolved. */
-export const appearance: Readable<Appearance> = derived(
-	[themeMode, systemPrefersDark],
-	([mode, prefersDark]) => resolveAppearance(mode, prefersDark)
-);
+/** Light or dark: the mode itself, now that there is no System to resolve. */
+export const appearance: Readable<Appearance> = derived(themeMode, (mode) => mode);
 
 /** The redesigned shell's palette. `AltShell` turns this into its class. */
 export const altTheme: Readable<AltTheme> = derived([appearance, panelStyle], ([appear, style]) =>
@@ -206,13 +190,10 @@ function applyAltClass(theme: AltTheme) {
 if (browser) {
 	themeMode.subscribe((mode) => {
 		lsSet(MODE_KEY, mode);
-		applyRootClass(resolveAppearance(mode, get(systemPrefersDark)));
+		applyRootClass(mode);
 	});
 	panelStyle.subscribe((style) => lsSet(PANEL_STYLE_KEY, style));
 	// Never unsubscribed on purpose: the page's lights are a module-level
 	// concern, and `altTheme` is derived from stores that live as long.
 	altTheme.subscribe(applyAltClass);
-	systemPrefersDark.subscribe((prefersDark) =>
-		applyRootClass(resolveAppearance(get(themeMode), prefersDark))
-	);
 }

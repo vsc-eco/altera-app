@@ -2,16 +2,14 @@
 	/**
 	 * The theme control, as one button in the header.
 	 *
-	 * Preferences has the full three-way picker; this is the same setting with
-	 * no page visit. It CYCLES rather than toggling, because the setting has
-	 * three values and a two-state toggle would quietly strand anyone on
-	 * System — the icon is the current mode, so what the button says and what
-	 * the setting is can never drift.
+	 * The same Light/Dark setting as the picker in Preferences, with no page
+	 * visit. Each click flips it, and the icon is the current mode, so what
+	 * the button says and what the setting is can never drift.
 	 */
-	import { Monitor, Moon, Sun } from '@lucide/svelte';
+	import { Moon, Sun } from '@lucide/svelte';
 	import { THEME_MODES, nextThemeMode, themeMode, type ThemeMode } from '$lib/theme';
 
-	const ICON = { system: Monitor, light: Sun, dark: Moon } as const;
+	const ICON = { light: Sun, dark: Moon } as const;
 	const labelOf = (m: ThemeMode) => THEME_MODES.find((t) => t.value === m)?.label ?? m;
 
 	const next = $derived(nextThemeMode($themeMode));

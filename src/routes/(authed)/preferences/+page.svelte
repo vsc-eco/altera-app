@@ -22,7 +22,7 @@
 	import { portal } from '@zag-js/svelte';
 	import { Card, LabelHint, Notice, PageHeader, Segmented, type SegmentedItem } from '$lib/ui';
 	import PillButton from '$lib/PillButton.svelte';
-	import { Laptop, Moon, Sun } from '@lucide/svelte';
+	import { Moon, Sun } from '@lucide/svelte';
 	import {
 		PANEL_STYLES,
 		THEME_MODES,
@@ -54,7 +54,7 @@
 	// ─── Appearance ─────────────────────────────────────────────────────────
 	// Applies on click: nothing downstream was built from it, so there is
 	// nothing to reload and a theme you have to Save is a theme you cannot try.
-	const MODE_ICON = { system: Laptop, light: Sun, dark: Moon };
+	const MODE_ICON = { light: Sun, dark: Moon };
 	const themeItems: SegmentedItem[] = THEME_MODES.map((m) => ({
 		value: m.value,
 		label: m.label,

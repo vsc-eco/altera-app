@@ -5,28 +5,34 @@ import {
 	altThemeClass,
 	altThemeFor,
 	migrateLegacyAltTheme,
+	modeFromStorage,
 	nextThemeMode,
-	resolveAppearance,
 	type ThemeMode
 } from './theme';
 
-describe('resolveAppearance', () => {
-	it('takes an explicit choice at its word, whatever the device says', () => {
-		for (const prefersDark of [true, false]) {
-			expect(resolveAppearance('light', prefersDark)).toBe('light');
-			expect(resolveAppearance('dark', prefersDark)).toBe('dark');
-		}
+describe('modeFromStorage: the mode a page load starts in', () => {
+	it('keeps a stored Light or Dark', () => {
+		expect(modeFromStorage('light', null)).toBe('light');
+		expect(modeFromStorage('dark', null)).toBe('dark');
 	});
 
-	it('follows the device on System', () => {
-		expect(resolveAppearance('system', true)).toBe('dark');
-		expect(resolveAppearance('system', false)).toBe('light');
+	it('starts in Dark when nothing is stored', () => {
+		expect(modeFromStorage(null, null)).toBe('dark');
 	});
 
-	it('resolves every mode the control offers', () => {
-		for (const mode of THEME_MODES) {
-			expect(['light', 'dark']).toContain(resolveAppearance(mode.value, true));
-		}
+	it("reads the retired 'system' as Dark, the default", () => {
+		expect(modeFromStorage('system', null)).toBe('dark');
+	});
+
+	it('lands on Dark for anything else in storage', () => {
+		for (const raw of ['', 'neon', 'DARK']) expect(modeFromStorage(raw, null)).toBe('dark');
+	});
+
+	it('still carries a legacy alt-theme light over when no mode is stored', () => {
+		expect(modeFromStorage(null, 'light')).toBe('light');
+		expect(modeFromStorage('system', 'light')).toBe('light');
+		// A stored mode wins over the legacy key.
+		expect(modeFromStorage('dark', 'light')).toBe('dark');
 	});
 });
 
@@ -68,13 +74,11 @@ describe('altThemeFor: which redesign palette an appearance selects', () => {
 	it('covers every mode × style pair', () => {
 		for (const mode of THEME_MODES) {
 			for (const style of PANEL_STYLES) {
-				for (const prefersDark of [true, false]) {
-					const theme = altThemeFor(resolveAppearance(mode.value, prefersDark), style.value);
-					expect(['glass', 'flat', 'light', 'light-flat']).toContain(theme);
-					// Every class it names has to be one redesign.scss actually keys on.
-					for (const cls of altThemeClass(theme).split(' ').filter(Boolean)) {
-						expect(['alt-flat', 'alt-light']).toContain(cls);
-					}
+				const theme = altThemeFor(mode.value, style.value);
+				expect(['glass', 'flat', 'light', 'light-flat']).toContain(theme);
+				// Every class it names has to be one redesign.scss actually keys on.
+				for (const cls of altThemeClass(theme).split(' ').filter(Boolean)) {
+					expect(['alt-flat', 'alt-light']).toContain(cls);
 				}
 			}
 		}
@@ -101,8 +105,8 @@ describe('migrateLegacyAltTheme', () => {
 });
 
 describe('the control offers what the code understands', () => {
-	it('lists exactly the three modes', () => {
-		expect(THEME_MODES.map((m) => m.value)).toEqual<ThemeMode[]>(['system', 'light', 'dark']);
+	it('lists exactly Light and Dark, with no System', () => {
+		expect(THEME_MODES.map((m) => m.value)).toEqual<ThemeMode[]>(['light', 'dark']);
 	});
 
 	it('explains every option it offers', () => {
@@ -114,17 +118,16 @@ describe('the control offers what the code understands', () => {
 });
 
 describe('nextThemeMode', () => {
-	it('visits every mode and returns to where it started', () => {
-		const seen: ThemeMode[] = [];
-		let mode: ThemeMode = 'system';
-		for (let i = 0; i < THEME_MODES.length; i++) {
-			seen.push(mode);
-			mode = nextThemeMode(mode);
-		}
-		expect(seen).toEqual(THEME_MODES.map((m) => m.value));
-		// Back to the start: the header button can reach every mode, so nobody
-		// who lands on System has to visit preferences to get out of it.
-		expect(mode).toBe('system');
+	it('flips with ONE click: dark to light, light to dark', () => {
+		// The bug: the button cycled System -> Light -> Dark, so from Dark the
+		// first click went to System, which looks dark on most devices, and
+		// reaching Light took a second click.
+		expect(nextThemeMode('dark')).toBe('light');
+		expect(nextThemeMode('light')).toBe('dark');
+	});
+
+	it('every click changes what the reader sees', () => {
+		for (const mode of THEME_MODES) expect(nextThemeMode(mode.value)).not.toBe(mode.value);
 	});
 
 	it('never leaves the reader on a mode the picker does not offer', () => {

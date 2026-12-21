@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://alterawallet.com/sitemap.xml
+Sitemap: https://osaswap.com/sitemap.xml

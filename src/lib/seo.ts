@@ -167,6 +167,50 @@ export function socialCard(pathname: string): SocialCard {
 	return DEFAULT_CARD;
 }
 
+/**
+ * Hosts a card may be served from.
+ *
+ * The card URLs used to be pinned to `SITE_URL`, which is right for a
+ * canonical link and wrong for an image: dev.osaswap.com advertised
+ * `https://osaswap.com/og/default.png`, and production is a release behind
+ * dev, so the file 404'd and the embed came through with a title, a
+ * description and no picture at all (owner 21.12 — and it will do the same
+ * for every link shared from a host before production catches up).
+ *
+ * So the card points at the host that served the page. The list is a list
+ * because `Host` is attacker-controlled: an unrecognised one falls back to
+ * `SITE_URL` rather than letting a request name where our own image lives.
+ */
+const CARD_HOSTS = [
+	/^(.+\.)?osaswap\.com$/,
+	/^(.+\.)?alterawallet\.com$/,
+	/^(.+\.)?okinoko\.io$/,
+	/^(.+\.)?magi\.eco$/,
+	/^localhost$/,
+	/^127\.0\.0\.1$/
+];
+
+/**
+ * The origin to build a card's URLs from: the one that served the page when
+ * we recognise it, else the canonical site.
+ *
+ * Read from the forwarded headers rather than `url.origin`, because both
+ * production and dev sit behind Cloudflare and adapter-node's own view of the
+ * origin depends on an `ORIGIN` env var this repo does not set.
+ */
+export function cardOrigin(url: URL, headers: Headers): string {
+	const forwarded = headers.get('x-forwarded-host') ?? headers.get('host') ?? url.host;
+	if (!forwarded || !/^[a-z0-9.:[\]-]+$/i.test(forwarded)) return SITE_URL;
+	const hostname = forwarded.split(':')[0].toLowerCase();
+	if (!CARD_HOSTS.some((h) => h.test(hostname))) return SITE_URL;
+	// Only the first value: a forwarded header can carry a list.
+	const proto = (headers.get('x-forwarded-proto') ?? url.protocol.replace(':', ''))
+		.split(',')[0]
+		.trim()
+		.toLowerCase();
+	return `${proto === 'http' ? 'http' : 'https'}://${forwarded}`;
+}
+
 const escapeAttr = (v: string) =>
 	v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -175,10 +219,10 @@ export const SOCIAL_END = '<!-- social:end -->';
 
 /** The og/twitter block for a path, markers included so the result can be
  *  swapped again and so the shell is readable in view-source. */
-export function socialTags(pathname: string): string {
+export function socialTags(pathname: string, origin: string = SITE_URL): string {
 	const card = socialCard(pathname);
-	const url = `${SITE_URL}${pathname === '/' ? '/' : pathname}`;
-	const image = `${SITE_URL}/${card.image}`;
+	const url = `${origin}${pathname === '/' ? '/' : pathname}`;
+	const image = `${origin}/${card.image}`;
 	const tag = (attr: 'property' | 'name', key: string, value: string) =>
 		`\t\t<meta ${attr}="${key}" content="${escapeAttr(value)}" />`;
 	return [
@@ -203,10 +247,12 @@ export function socialTags(pathname: string): string {
 /** Swap the shell's default block for this path's. Returns the html untouched
  *  when the markers are not both in it — `transformPageChunk` can be handed a
  *  piece of the document rather than all of it. */
-export function withSocialTags(html: string, pathname: string): string {
+export function withSocialTags(html: string, pathname: string, origin?: string): string {
 	const start = html.indexOf(SOCIAL_START);
 	const end = html.indexOf(SOCIAL_END);
 	if (start === -1 || end === -1 || end < start) return html;
 	const lineStart = html.lastIndexOf('\n', start) + 1;
-	return html.slice(0, lineStart) + socialTags(pathname) + html.slice(end + SOCIAL_END.length);
+	return (
+		html.slice(0, lineStart) + socialTags(pathname, origin) + html.slice(end + SOCIAL_END.length)
+	);
 }

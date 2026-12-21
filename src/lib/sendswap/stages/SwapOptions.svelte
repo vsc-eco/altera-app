@@ -2704,7 +2704,9 @@
 	{#if magiTokenObjs.length > 0}
 		<span class="dialog-section-label">Magi tokens</span>
 		{#if magiTokensAsList}
-			<div class="network-cards">
+			<!-- Pill-sized rows (owner 21.12): this is the chip row continued, not
+			     a second kind of control, so it matches the chips above it. -->
+			<div class="network-cards compact">
 				{#each magiTokenObjs as token (token.value)}
 					{@const meta = customTokens.find((t) => t.symbol === token.value)}
 					<button
@@ -3693,6 +3695,44 @@
 		.balance-amount {
 			font-family: 'Noto Sans Mono Variable', monospace;
 			font-weight: 400;
+		}
+	}
+
+	/* The Magi tokens read as the chip row continued (owner 21.12): a pill's
+	   height, radius and type size, with the token's name and its balance each
+	   folded onto one line instead of stacked. Three or four rows at the old
+	   size pushed the dialog to twice the height of what it was listing.
+
+	   The chain cards keep the roomier shape: there the card IS the decision,
+	   there are only ever two or three, and the balance beside each is what the
+	   choice turns on. */
+	.network-cards.compact {
+		gap: 0.5rem;
+		.network-card {
+			gap: 0.5rem;
+			padding: 0.5rem 0.875rem;
+			border-radius: 2rem;
+			font-size: var(--text-sm);
+			/* The chip's own hover, so the two rows of the same control do not
+			   light up differently. `--dash-swap-field-bg` and `--dash-surface`
+			   are the same value under the osaswap theme, so the resting state
+			   already matches. */
+			&:hover {
+				background: var(--dash-card-border);
+			}
+		}
+		.network-card-icon {
+			width: 1.25rem;
+			height: 1.25rem;
+		}
+		/* Side by side, so a row is one line tall. `min-width: 0` already on
+		   `.network-card-info` lets the token's full name ellipsis away before
+		   it can push the balance off the end. */
+		.network-card-info,
+		.network-card-balance {
+			flex-direction: row;
+			align-items: baseline;
+			gap: 0.375rem;
 		}
 	}
 

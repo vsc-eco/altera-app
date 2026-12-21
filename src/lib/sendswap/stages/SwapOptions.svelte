@@ -2111,12 +2111,15 @@
 	);
 
 	/** The Magi-only tokens, in their own section under the native ones (owner
-	 *  21.12). Deliberately NOT run through `pickable`: that asks which chains
-	 *  the card is offering right now, and Magi is one Advanced opens, so gating
-	 *  on it would hide the whole section from exactly the reader who has not
-	 *  found Advanced yet. They are listed either way and the pick turns the
-	 *  switch on (`selectToken`). */
-	const magiTokenObjs: AssetObject[] = $derived(getFilteredTokens(customAssetObjs));
+	 *  21.12). Gated by `pickable` like the native row: they exist only on
+	 *  Magi, so with Advanced off there is no chain to take them on and the
+	 *  whole section drops out. Picking one deliberately does NOT turn Advanced
+	 *  on (owner 21.12, reversing the auto-switch) — so it must not be offered
+	 *  while the switch is off, or the tap would open a chain step with nothing
+	 *  in it. */
+	const magiTokenObjs: AssetObject[] = $derived(
+		getFilteredTokens(customAssetObjs).filter(pickable)
+	);
 
 	/** Signed in, the section is a list with a balance on each row rather than a
 	 *  row of chips (owner 21.12): a custom token is far less familiar than
@@ -2556,13 +2559,11 @@
 	}
 
 	function selectToken(token: AssetObject) {
-		// A custom token exists only on Magi, and Magi is a chain Advanced opens:
-		// so picking one turns Advanced on instead of the tap doing nothing
-		// (owner 21.12). It has to happen before any network is resolved —
-		// `selectableNetworks` and `destNetworks` both read `advanced`, and off
-		// they hand back an empty list. Through `setAdvanced`, so it is
-		// remembered like any other change of the switch.
-		if (!advanced && customTokens.some((t) => t.symbol === token.value)) setAdvanced(true);
+		// Picking a custom token does not touch Advanced (owner 21.12): the
+		// switch is the reader's, and a pick that silently flips it also opens
+		// Magi as a settlement chain, which is not what was asked for. The
+		// section is only offered with Advanced already on — see
+		// `magiTokenObjs`.
 
 		// If the user picks the token already in the OTHER slot, swap tokens.
 		const otherValue = currentlyOpen === 'from' ? txState.to?.coin.value : txState.from?.coin.value;

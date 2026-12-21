@@ -13,6 +13,7 @@ import {
 	ALL_CARDS,
 	DEFAULT_CARD,
 	SITE_URL,
+	cardOrigin,
 	SOCIAL_END,
 	SOCIAL_START,
 	socialCard,
@@ -62,6 +63,13 @@ describe('socialCard', () => {
 });
 
 describe('socialTags', () => {
+	it('builds its URLs from the origin it is given', () => {
+		const tags = socialTags('/pools', 'https://dev.osaswap.com');
+		expect(tags).toContain('content="https://dev.osaswap.com/og/pools.png"');
+		expect(tags).toContain('content="https://dev.osaswap.com/pools"');
+		expect(tags).not.toContain('osaswap.com/og/default.png');
+	});
+
 	it('names the page it was asked for, with absolute URLs', () => {
 		const tags = socialTags('/stake');
 		expect(tags).toContain(`content="${SITE_URL}/stake"`);
@@ -77,6 +85,54 @@ describe('socialTags', () => {
 		// None of today's copy needs it; the guard is what keeps that true.
 		const tags = socialTags('/');
 		expect(tags).not.toMatch(/content="[^"]*"[^/>]*"/);
+	});
+});
+
+describe('cardOrigin', () => {
+	const req = (h: Record<string, string>) => new Headers(h);
+	const url = new URL('https://whatever.example/');
+
+	it('is the host that served the page', () => {
+		// The bug this exists for: dev advertised production's copy of the
+		// image, production was a release behind, the file 404'd and the embed
+		// came through with no picture (owner 21.12).
+		expect(cardOrigin(url, req({ host: 'dev.osaswap.com', 'x-forwarded-proto': 'https' }))).toBe(
+			'https://dev.osaswap.com'
+		);
+		expect(cardOrigin(url, req({ host: 'osaswap.com', 'x-forwarded-proto': 'https' }))).toBe(
+			'https://osaswap.com'
+		);
+		expect(cardOrigin(url, req({ host: 'dev.alterawallet.com' }))).toBe(
+			'https://dev.alterawallet.com'
+		);
+	});
+
+	it('prefers x-forwarded-host, and takes only the first forwarded value', () => {
+		const h = req({
+			host: 'internal:3000',
+			'x-forwarded-host': 'osaswap.com',
+			'x-forwarded-proto': 'https, http'
+		});
+		expect(cardOrigin(url, h)).toBe('https://osaswap.com');
+	});
+
+	it("refuses a host we do not serve, because Host is the caller's to set", () => {
+		// Otherwise a request could name where our own image lives.
+		expect(cardOrigin(url, req({ host: 'evil.example' }))).toBe(SITE_URL);
+		expect(cardOrigin(url, req({ host: 'osaswap.com.evil.example' }))).toBe(SITE_URL);
+		expect(cardOrigin(url, req({ host: 'notosaswap.com' }))).toBe(SITE_URL);
+		expect(cardOrigin(url, req({ host: 'a b c' }))).toBe(SITE_URL);
+		expect(cardOrigin(url, req({}))).toBe(SITE_URL);
+	});
+
+	it('keeps http only where http is what was spoken', () => {
+		expect(cardOrigin(url, req({ host: 'localhost:5173', 'x-forwarded-proto': 'http' }))).toBe(
+			'http://localhost:5173'
+		);
+		// Anything that is not plainly http is treated as https.
+		expect(cardOrigin(url, req({ host: 'osaswap.com', 'x-forwarded-proto': 'javascript' }))).toBe(
+			'https://osaswap.com'
+		);
 	});
 });
 

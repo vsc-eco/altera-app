@@ -1,5 +1,5 @@
 import type { Handle } from '@sveltejs/kit';
-import { isIndexablePath, withSocialTags } from '$lib/seo';
+import { cardOrigin, isIndexablePath, withSocialTags } from '$lib/seo';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const oldDomain = 'altera.vsc.eco';
@@ -25,8 +25,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// here: `(authed)/+layout.ts` sets `ssr = false`, so no route renders on
 	// the server and no `<svelte:head>` ever reaches the HTML a crawler reads.
 	// This shell does, on every request, rendered or not.
+	// ...and from the host that served it, not from the canonical domain: dev
+	// is a release ahead of production, so a card pinned to osaswap.com 404s
+	// for every link shared from dev (owner 21.12).
+	const origin = cardOrigin(event.url, event.request.headers);
 	const response = await resolve(event, {
-		transformPageChunk: ({ html }) => withSocialTags(html, event.url.pathname)
+		transformPageChunk: ({ html }) => withSocialTags(html, event.url.pathname, origin)
 	});
 
 	// SEO: only the landing pages should be indexed. App pages behind the

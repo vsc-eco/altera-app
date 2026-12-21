@@ -133,7 +133,12 @@
 			<input type="checkbox" id="deposit-checkbox" bind:checked={shouldDeposit} />
 			First Deposit HIVE into VSC
 		</label>
-		<PillButton disabled={!!status} styleType="invert" theme="primary" onclick={() => {}}
+		<PillButton
+			type="submit"
+			disabled={!!status}
+			styleType="invert"
+			theme="primary"
+			onclick={() => {}}
 			>{#if shouldDeposit}Deposit and{/if} Stake</PillButton
 		>
 		<span class="status">{status}</span>

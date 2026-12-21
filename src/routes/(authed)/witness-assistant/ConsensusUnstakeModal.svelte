@@ -191,6 +191,7 @@
 			/>
 		</div>
 		<PillButton
+			type="submit"
 			disabled={!!status || !!blockedReason}
 			styleType="invert"
 			theme="primary"

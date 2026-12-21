@@ -2693,11 +2693,14 @@
 	</div>
 {/snippet}
 
-{#snippet tokenPicker(activeValue?: string)}
-	{@render tokenChips(nativeChips, activeValue)}
-	<!-- Custom tokens sit under the native ones rather than mixed in with them
-	     (owner 21.12): they are Magi-only, far less familiar, and the heading
-	     says so once instead of every chip having to. -->
+<!-- Custom tokens sit under the native ones rather than mixed in with them
+     (owner 21.12): they are Magi-only, far less familiar, and the heading says
+     so once instead of every chip having to. Rendered by the caller rather than
+     folded into one picker snippet, because the chain step puts its own section
+     BETWEEN the two (owner 21.12): the chains belong to the asset highlighted
+     in the chip row, and a Magi-tokens list standing between them read as the
+     answer to a question the chips had just asked. -->
+{#snippet magiTokenSection(activeValue?: string)}
 	{#if magiTokenObjs.length > 0}
 		<span class="dialog-section-label">Magi tokens</span>
 		{#if magiTokensAsList}
@@ -2748,7 +2751,8 @@
 				     21.12): nothing was ever listed below them on this step — the
 				     balances they pointed at are on the chain step — so on a phone
 				     they labelled an empty box that ran to the navigation bar. -->
-				{@render tokenPicker()}
+				{@render tokenChips(nativeChips)}
+				{@render magiTokenSection()}
 			</div>
 		{:else if (dialogStep === 'source' || dialogStep === 'dest') && tempCoinOpt}
 			<!-- Step 2: which chain. Paid FROM on the source side, settled ON on
@@ -2763,7 +2767,7 @@
 					<Search size={16} />
 					<input bind:value={tokenSearch} placeholder="Search tokens..." />
 				</div>
-				{@render tokenPicker(tempCoinOpt.coin.value)}
+				{@render tokenChips(nativeChips, tempCoinOpt.coin.value)}
 				<span class="dialog-section-label">{isDest ? 'SETTLES ON' : 'PAID FROM'}</span>
 				<div class="network-cards">
 					{#each isDest ? destNetworks(tempCoinOpt) : selectableNetworks(tempCoinOpt) as net (net.value)}
@@ -2805,6 +2809,7 @@
 						</button>
 					{/each}
 				</div>
+				{@render magiTokenSection(tempCoinOpt.coin.value)}
 			</div>
 		{/if}
 	{/snippet}

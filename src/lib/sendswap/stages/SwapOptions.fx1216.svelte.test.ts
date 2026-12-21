@@ -369,6 +369,32 @@ describe('FX-6: Magi is behind Advanced', () => {
 		);
 	});
 
+	it('the chain step puts PAID FROM between the chips and the Magi tokens', async () => {
+		mount(
+			{ coin: Coin.btc, network: Network.btcMainnet },
+			{ coin: Coin.hbd, network: Network.hiveMainnet }
+		);
+		// Two chains to choose between is what opens the step at all, which on
+		// the source side means Magi plus Hive — so, Advanced.
+		await ensureAdvanced();
+		await openPicker(0);
+		await waitFor(() => expect(chipLabels()).toContain('HIVE'));
+		const hive = [...document.querySelectorAll('.token-chip')].find(
+			(b) => (b.textContent ?? '').trim() === 'HIVE'
+		) as HTMLElement;
+		await fireEvent.click(hive);
+		await waitFor(() => expect(sectionLabels()).toContain('PAID FROM'));
+		// The chains answer the chip row directly above them (owner 21.12);
+		// with the Magi tokens in between they read as a list of the chains the
+		// chips had just asked about.
+		expect(sectionLabels()).toEqual(['PAID FROM', 'Magi tokens']);
+		const order = [...document.querySelectorAll('.token-chip, .dialog-section-label')].map((n) =>
+			(n.textContent ?? '').trim()
+		);
+		expect(order.indexOf('HIVE')).toBeLessThan(order.indexOf('PAID FROM'));
+		expect(order.indexOf('PAID FROM')).toBeLessThan(order.indexOf('Magi tokens'));
+	});
+
 	it('the token step carries no ALL ASSETS heading and no hint', async () => {
 		mount(
 			{ coin: Coin.btc, network: Network.btcMainnet },

@@ -387,10 +387,11 @@ describe('FX-6: Magi is behind Advanced', () => {
 		// The chains answer the chip row directly above them (owner 21.12);
 		// with the Magi tokens in between they read as a list of the chains the
 		// chips had just asked about.
-		expect(sectionLabels()).toEqual(['PAID FROM', 'Magi tokens']);
+		expect(sectionLabels()).toEqual(['Native assets', 'PAID FROM', 'Magi tokens']);
 		const order = [...document.querySelectorAll('.token-chip, .dialog-section-label')].map((n) =>
 			(n.textContent ?? '').trim()
 		);
+		expect(order.indexOf('Native assets')).toBeLessThan(order.indexOf('HIVE'));
 		expect(order.indexOf('HIVE')).toBeLessThan(order.indexOf('PAID FROM'));
 		expect(order.indexOf('PAID FROM')).toBeLessThan(order.indexOf('Magi tokens'));
 		// Pill-sized rows for the tokens, the roomier card for the chains
@@ -400,6 +401,21 @@ describe('FX-6: Magi is behind Advanced', () => {
 		expect(lists.length).toBe(2);
 		expect(lists[0].classList.contains('compact')).toBe(false);
 		expect(lists[1].classList.contains('compact')).toBe(true);
+	});
+
+	it('both halves of the list are named, in the same voice', async () => {
+		mount(
+			{ coin: Coin.btc, network: Network.btcMainnet },
+			{ coin: Coin.hive, network: Network.hiveMainnet }
+		);
+		await new Promise((r) => setTimeout(r, 300));
+		await openPicker(0);
+		await waitFor(() => expect(chipLabels().length).toBeGreaterThan(0));
+		// "Magi tokens" named one half and left the other looking like the list
+		// itself (owner 21.12). Same element, so the same styling.
+		expect(sectionLabels()).toEqual(['Native assets', 'Magi tokens']);
+		const labels = [...document.querySelectorAll('.dialog-section-label')];
+		expect(labels[0].className).toBe(labels[1].className);
 	});
 
 	it('the token step carries no ALL ASSETS heading and no hint', async () => {

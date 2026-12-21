@@ -2753,6 +2753,7 @@
 				     21.12): nothing was ever listed below them on this step — the
 				     balances they pointed at are on the chain step — so on a phone
 				     they labelled an empty box that ran to the navigation bar. -->
+				<span class="dialog-section-label">Native assets</span>
 				{@render tokenChips(nativeChips)}
 				{@render magiTokenSection()}
 			</div>
@@ -2769,6 +2770,7 @@
 					<Search size={16} />
 					<input bind:value={tokenSearch} placeholder="Search tokens..." />
 				</div>
+				<span class="dialog-section-label">Native assets</span>
 				{@render tokenChips(nativeChips, tempCoinOpt.coin.value)}
 				<span class="dialog-section-label">{isDest ? 'SETTLES ON' : 'PAID FROM'}</span>
 				<div class="network-cards">
@@ -3610,6 +3612,14 @@
 		}
 	}
 
+	/* The chips carry a heading of their own now (owner 21.12): "Magi tokens"
+	   named one half of the list and left the other half looking like the list
+	   itself, so the section under a heading read as an afterthought rather
+	   than as the second of two. */
+	.dialog-section-label:first-of-type {
+		/* The first one follows the search box, not another section. */
+		margin-top: 0.875rem;
+	}
 	.dialog-section-label {
 		display: block;
 		margin-top: 1.25rem;

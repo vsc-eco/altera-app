@@ -393,6 +393,13 @@ describe('FX-6: Magi is behind Advanced', () => {
 		);
 		expect(order.indexOf('HIVE')).toBeLessThan(order.indexOf('PAID FROM'));
 		expect(order.indexOf('PAID FROM')).toBeLessThan(order.indexOf('Magi tokens'));
+		// Pill-sized rows for the tokens, the roomier card for the chains
+		// (owner 21.12) — the tokens are the chip row continued, so they must
+		// not out-weigh the chips they sit under.
+		const lists = [...document.querySelectorAll('.network-cards')];
+		expect(lists.length).toBe(2);
+		expect(lists[0].classList.contains('compact')).toBe(false);
+		expect(lists[1].classList.contains('compact')).toBe(true);
 	});
 
 	it('the token step carries no ALL ASSETS heading and no hint', async () => {

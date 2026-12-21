@@ -45,3 +45,168 @@ export const STRUCTURED_DATA = {
 		}
 	]
 };
+
+/**
+ * The social card a path is shared with: what Discord, Slack, X and iMessage
+ * draw when someone pastes the link.
+ *
+ * Every page gets its own (owner 21.12). The whole app is `ssr: false`
+ * (`(authed)/+layout.ts`), so a crawler never runs a line of our JavaScript
+ * and never sees a `<svelte:head>`: the only head it reads is `app.html`.
+ * That is why these are not set per route in the pages themselves — they are
+ * swapped into the shell by `hooks.server.ts`, which runs for every request
+ * whether the page renders on the server or not.
+ *
+ * The images live in `static/og/` and are built from `tools/og-cards/`.
+ */
+export type SocialCard = { title: string; description: string; image: string };
+
+export const DEFAULT_CARD: SocialCard = {
+	title: 'OsaSwap - Swap native assets, no wrapping, no bridges',
+	description: SITE_DESCRIPTION,
+	image: 'og/default.png'
+};
+
+const CARDS: Record<string, SocialCard> = {
+	'/pools': {
+		title: 'Liquidity pools · OsaSwap',
+		description: 'Every pool on Magi: depth, fees and what your share is worth.',
+		image: 'og/pools.png'
+	},
+	'/market': {
+		title: 'NFT market · OsaSwap',
+		description: 'Buy, sell and bid on Magi NFTs, paid in the token you hold.',
+		image: 'og/market.png'
+	},
+	'/stake': {
+		title: 'Stake HBD · OsaSwap',
+		description: 'Earn on your HBD without handing it to anyone.',
+		image: 'og/stake.png'
+	},
+	'/portfolio': {
+		title: 'Your assets · OsaSwap',
+		description: 'Every balance you hold on Magi and its mainnets, in one place.',
+		image: 'og/portfolio.png'
+	},
+	'/dashboard': {
+		title: 'Dashboard · OsaSwap',
+		description: 'What your account is doing on Magi, at a glance.',
+		image: 'og/dashboard.png'
+	},
+	'/deposit': {
+		title: 'Deposit · OsaSwap',
+		description: 'Bring BTC, ETH, USDC or HIVE onto Magi from any wallet.',
+		image: 'og/deposit.png'
+	},
+	'/withdraw': {
+		title: 'Withdraw · OsaSwap',
+		description: 'Send your assets back to their own chain, natively.',
+		image: 'og/withdraw.png'
+	},
+	'/transfer': {
+		title: 'Send · OsaSwap',
+		description: 'Pay a Hive name, an Ethereum address or a Bitcoin address.',
+		image: 'og/transfer.png'
+	},
+	'/receive': {
+		title: 'Receive · OsaSwap',
+		description: 'Your addresses for being paid on Magi and on every mainnet.',
+		image: 'og/receive.png'
+	},
+	'/transactions': {
+		title: 'Transactions · OsaSwap',
+		description: 'Every swap, deposit and payout your account has made.',
+		image: 'og/transactions.png'
+	},
+	'/custom-tokens': {
+		title: 'Magi tokens and NFTs · OsaSwap',
+		description: 'Issue a token or a collection on Magi, and trade it the same day.',
+		image: 'og/custom-tokens.png'
+	},
+	'/witness-assistant': {
+		title: 'Run a Magi witness · OsaSwap',
+		description: 'Announce a node, take a seat and sign blocks on Magi.',
+		image: 'og/witness.png'
+	},
+	'/hive-account': {
+		title: 'Connect a Hive account · OsaSwap',
+		description: 'Sign with Keychain, HiveAuth, Ledger, Peak Vault or MetaMask.',
+		image: 'og/hive-account.png'
+	},
+	'/preferences': {
+		title: 'App preferences · OsaSwap',
+		description: 'Theme, network and which servers OsaSwap talks to.',
+		image: 'og/preferences.png'
+	}
+};
+
+/** Every card, for the test that proves each image is really in `static/`. */
+export const ALL_CARDS: readonly SocialCard[] = [DEFAULT_CARD, ...Object.values(CARDS)];
+
+/**
+ * The card for a path.
+ *
+ * A page nested under a section is that section's page — the contract-update
+ * screen under `/witness-assistant` is still the witness screen — so the
+ * nearest listed ancestor wins before the default does. Without that, the one
+ * genuinely shareable deep link in the app (a specific proposal) would have
+ * gone out labelled "Swap native assets".
+ *
+ * A trailing slash is the same page. Anything with no ancestor listed falls
+ * back to the swap card, which is what the domain itself is shared with.
+ */
+export function socialCard(pathname: string): SocialCard {
+	const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+	if (CARDS[path]) return CARDS[path];
+	const segments = path.split('/').filter(Boolean);
+	// Longest ancestor first, so a deeper section always beats a shallower one.
+	for (let i = segments.length - 1; i > 0; i--) {
+		const ancestor = `/${segments.slice(0, i).join('/')}`;
+		if (CARDS[ancestor]) return CARDS[ancestor];
+	}
+	return DEFAULT_CARD;
+}
+
+const escapeAttr = (v: string) =>
+	v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export const SOCIAL_START = '<!-- social:start -->';
+export const SOCIAL_END = '<!-- social:end -->';
+
+/** The og/twitter block for a path, markers included so the result can be
+ *  swapped again and so the shell is readable in view-source. */
+export function socialTags(pathname: string): string {
+	const card = socialCard(pathname);
+	const url = `${SITE_URL}${pathname === '/' ? '/' : pathname}`;
+	const image = `${SITE_URL}/${card.image}`;
+	const tag = (attr: 'property' | 'name', key: string, value: string) =>
+		`\t\t<meta ${attr}="${key}" content="${escapeAttr(value)}" />`;
+	return [
+		`\t\t${SOCIAL_START}`,
+		tag('property', 'og:type', 'website'),
+		tag('property', 'og:site_name', SITE_NAME),
+		tag('property', 'og:url', url),
+		tag('property', 'og:title', card.title),
+		tag('property', 'og:description', card.description),
+		tag('property', 'og:image', image),
+		tag('property', 'og:image:width', '1200'),
+		tag('property', 'og:image:height', '630'),
+		tag('property', 'og:image:alt', card.title),
+		tag('name', 'twitter:card', 'summary_large_image'),
+		tag('name', 'twitter:title', card.title),
+		tag('name', 'twitter:description', card.description),
+		tag('name', 'twitter:image', image),
+		`\t\t${SOCIAL_END}`
+	].join('\n');
+}
+
+/** Swap the shell's default block for this path's. Returns the html untouched
+ *  when the markers are not both in it — `transformPageChunk` can be handed a
+ *  piece of the document rather than all of it. */
+export function withSocialTags(html: string, pathname: string): string {
+	const start = html.indexOf(SOCIAL_START);
+	const end = html.indexOf(SOCIAL_END);
+	if (start === -1 || end === -1 || end < start) return html;
+	const lineStart = html.lastIndexOf('\n', start) + 1;
+	return html.slice(0, lineStart) + socialTags(pathname) + html.slice(end + SOCIAL_END.length);
+}

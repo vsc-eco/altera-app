@@ -27,14 +27,7 @@
 	} from '$lib/sendswap/utils/sendOptions';
 	import AmountInput from '$lib/currency/AmountInput.svelte';
 	import PillButton from '$lib/PillButton.svelte';
-	import {
-		ArrowDown,
-		ArrowUpDown,
-		ChevronRight,
-		Search,
-		SlidersHorizontal,
-		X
-	} from '@lucide/svelte';
+	import { ArrowDown, ArrowUpDown, Search, SlidersHorizontal, X } from '@lucide/svelte';
 	import SlippageControl from './SlippageControl.svelte';
 	import { Hint } from '$lib/ui';
 	import { bpsToPct } from '$lib/calc';
@@ -92,12 +85,7 @@
 		type SwapHop,
 		type SwapCalcResult
 	} from '$lib/pools/swapCalc';
-	import {
-		fetchCustomTokens,
-		customTokenCoin,
-		CUSTOM_TOKEN_ICON,
-		type CustomToken
-	} from '$lib/tokens/customTokens';
+	import { fetchCustomTokens, customTokenCoin, type CustomToken } from '$lib/tokens/customTokens';
 	import { customTokenBalances, refreshCustomTokenBalances } from '$lib/tokens/customTokenBalances';
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
 	import {
@@ -125,6 +113,7 @@
 		type EvmPayoutGas
 	} from '$lib/magiTransactions/eth/payoutFee';
 	import { buildEvmSwapInstruction } from '$lib/magiTransactions/eth/evmSwapDeposit';
+	import { loadSwapAdvanced, saveSwapAdvanced } from '$lib/sendswap/utils/swapPersistence';
 
 	let {
 		editStage,
@@ -322,6 +311,21 @@
 	const customAssetOptions = $derived<AssetOption[]>(
 		customTokens.map((t) => ({ coin: customTokenCoin(t), networks: [Network.magi] }))
 	);
+	/**
+	 * A coin from the custom-token registry.
+	 *
+	 * These are exempt from the Advanced gate (owner 21.12). FX-6 puts Magi
+	 * behind Advanced because for an asset with a mainnet form, Magi is the
+	 * expert choice and mainnet is the ordinary one — but a custom token has no
+	 * mainnet form at all, so the gate was not making it mainnet-first, it was
+	 * making it unswappable until the reader found an expert switch. Picking
+	 * one does not turn Advanced on either: the switch stays the reader's.
+	 *
+	 * sHBD is Magi-only too and stays gated — it is a native asset the switch
+	 * has always covered, not a token the registry added.
+	 */
+	const isCustomToken = (coinValue: string | undefined) =>
+		!!coinValue && customTokens.some((t) => t.symbol === coinValue);
 	/** The static swap catalog extended with whatever tokens are live. Every
 	 *  lookup in the picker goes through these, not `swapOptions` directly:
 	 *  a custom token isn't in the static catalog, so a bare
@@ -692,20 +696,22 @@
 	const chainLabel = isMainnet ? 'Mainnet' : 'Testnet';
 
 	/**
-	 * The redesign's "Advanced" switch. Off whenever the card opens (owner
-	 * 17.12: the default is never Advanced), so it is not remembered between
-	 * visits.
+	 * The redesign's "Advanced" switch, remembered between visits (owner 21.12,
+	 * replacing 17.12's "off whenever the card opens": switching it on again on
+	 * every visit was the whole cost of swapping on Magi or in custom tokens).
+	 * A browser that has never been told otherwise still opens with it off.
 	 *
-	 * It gates the expert controls: Magi as a source or a settlement chain,
-	 * custom tokens and sHBD (FX-6: mainnet to mainnet by default). Off, the
-	 * pickers offer mainnet chains only on both sides. The recipient field and
-	 * the slippage button are not in it: both sit on the card either way.
+	 * It gates the expert controls: Magi as a source or a settlement chain, and
+	 * sHBD (FX-6: mainnet to mainnet by default). Off, the pickers offer
+	 * mainnet chains only — except for the custom tokens, which have no mainnet
+	 * form and are offered either way (`isCustomToken`). The recipient field
+	 * and the slippage button are not in it: both sit on the card either way.
 	 *
-	 * A selection that is already on Magi while it is off (a stored pair from
-	 * an earlier visit) is moved off Magi (`leaveMagi`) rather than opening
-	 * Advanced for it.
+	 * A gated selection that is already on Magi while it is off is still moved
+	 * off Magi (`leaveMagi`) — the switch is never turned on by a selection,
+	 * only by the reader, and now by what the reader last left it at.
 	 */
-	let advanced = $state(false);
+	let advanced = $state(loadSwapAdvanced());
 
 	/**
 	 * Who is paid is always whatever stands in the recipient field. It opens
@@ -733,6 +739,10 @@
 	 *  nothing it set keeps applying out of sight. */
 	function setAdvanced(on: boolean) {
 		advanced = on;
+		// Remembered for the next visit (owner 21.12). Written on both edges, so
+		// switching it off is remembered as deliberately off rather than reading
+		// as "never set".
+		saveSwapAdvanced(on);
 		if (on) return;
 		// The typed recipient stays: the field is on the card in both layouts.
 		// So does the slippage: its button is on the card header in both
@@ -747,12 +757,16 @@
 	/**
 	 * Turning Advanced off takes the pair off Magi (FX-6): the source moves to
 	 * its coin's mainnet, or to the card's opening pair when the coin has none
-	 * (a custom token, sHBD); a Magi-only output goes back to the opening HIVE
-	 * on Hive. Otherwise the switch would hide a selection still in force.
+	 * (sHBD); a Magi-only output goes back to the opening HIVE on Hive.
+	 * Otherwise the switch would hide a selection still in force.
+	 *
+	 * A custom token is the exception on both halves: the switch does not gate
+	 * it any more (`isCustomToken`), so turning Advanced off is not a reason to
+	 * throw away a token the reader picked while it was off.
 	 */
 	function leaveMagi() {
 		const from = txState.from;
-		if (from && from.network.value === Network.magi.value) {
+		if (from && from.network.value === Network.magi.value && !isCustomToken(from.coin.value)) {
 			// The coin's mainnet (`selectableNetworks`, with Magi now out). One
 			// another wallet pays says to connect it, as when picked directly:
 			// ETH on Ethereum for a Bitcoin wallet (owner 17.12).
@@ -761,8 +775,8 @@
 			if (net) {
 				txState.from = { coin: from.coin, network: net };
 			} else {
-				// No mainnet form (a custom token, sHBD): the wallet's own asset,
-				// else the logged-out opening BTC.
+				// No mainnet form (sHBD): the wallet's own asset, else the
+				// logged-out opening BTC.
 				const own = ownWalletSource();
 				const btc = getFromOption(Coin.btc.value);
 				if (own) txState.from = own;
@@ -770,7 +784,11 @@
 			}
 		}
 		const to = txState.to;
-		if (to && mainnetSwapDest(to.coin.value).value === Network.magi.value) {
+		if (
+			to &&
+			!isCustomToken(to.coin.value) &&
+			mainnetSwapDest(to.coin.value).value === Network.magi.value
+		) {
 			const hive = getToOption(Coin.hive.value);
 			if (hive) txState.to = { coin: hive.coin, network: mainnetSwapDest(hive.coin.value) };
 		}
@@ -1684,24 +1702,18 @@
 			}))
 	);
 
-	/** Custom tokens as picker entries. Only the one currently selected gets a
-	 *  chip in the top-level row; the rest live behind the "Custom" chip, which
-	 *  drills into this list, so the row stays short as tokens are added. */
+	/** Custom tokens as picker entries. Listed with every other token (owner
+	 *  21.12): they used to sit behind a "Custom" chip that drilled into a list
+	 *  of its own, which kept the row short but left a token nobody went
+	 *  looking for unswappable in practice. Offered with Advanced off as well —
+	 *  Magi is the only chain they have, so the switch cannot make them
+	 *  mainnet-first, only unreachable (`isCustomToken`). */
 	const customAssetObjs: AssetObject[] = $derived(
 		customAssetOptions.map((opt) => ({
 			...opt.coin,
 			snippet: assetCard,
 			snippetData: { fromOpt: opt, net: Network.magi, size: 'medium' }
 		}))
-	);
-
-	/** The custom token currently sitting in the from/to slot, if any. It gets
-	 *  its own chip in the row so the selection is visible without opening the
-	 *  category — the "Custom" chip stays put next to it. */
-	const activeCustomObj = $derived(
-		customAssetObjs.find(
-			(o) => o.value === txState.from?.coin.value || o.value === txState.to?.coin.value
-		)
 	);
 
 	// Only the from coin for the amount input – no dropdown; from is changed only via the left card.
@@ -2116,25 +2128,41 @@
 	let toggle = $state<(open?: boolean) => void>(() => {});
 	let currentlyOpen: 'from' | 'to' = $state('from');
 
+	/** The native catalog for the half being picked, searched and gated by what
+	 *  it can actually be taken on. */
+	const nativeChips: AssetObject[] = $derived(
+		getFilteredTokens(currentlyOpen === 'from' ? fromAssetObjs : toAssetObjs).filter(pickable)
+	);
+
+	/** The Magi-only tokens, in their own section under the native ones (owner
+	 *  21.12). Run through `pickable` like the native row above — which now
+	 *  passes them with Advanced off too, since `selectableNetworks` and
+	 *  `destNetworks` keep Magi for a custom token whatever the switch says
+	 *  (`isCustomToken`). So the section is there either way, the pick works
+	 *  either way, and the pick leaves the switch alone. */
+	const magiTokenObjs: AssetObject[] = $derived(
+		getFilteredTokens(customAssetObjs).filter(pickable)
+	);
+
+	/** Signed in, the section is a list with a balance on each row rather than a
+	 *  row of chips (owner 21.12): a custom token is far less familiar than
+	 *  HIVE or BTC, and "how much of this do I hold" is the question a reader
+	 *  opens it with. Signed out there is no balance to show and no room earned,
+	 *  so it stays chips. */
+	const magiTokensAsList = $derived(auth?.status === 'authenticated');
+
 	// ── Multi-step dialog state ──
-	// 'custom' is a drill-in from the Custom chip: custom tokens are NOT listed
-	// alongside the native ones, they live one level down behind that chip.
-	let dialogStep = $state<'tokens' | 'custom' | 'source' | 'dest'>('tokens');
-	/** Which list the 'source' step was reached from, so Back returns there
-	 *  rather than always dumping the user back on the top-level chips. */
-	let sourceReturnStep = $state<'tokens' | 'custom'>('tokens');
+	// Custom tokens are listed in the chip row with everything else (owner
+	// 21.12), so there is no category to drill into: the only step below the
+	// token list is the chain.
+	let dialogStep = $state<'tokens' | 'source' | 'dest'>('tokens');
 	const dialogBack = $derived(
 		dialogStep === 'source' || dialogStep === 'dest'
 			? () => {
-					dialogStep = sourceReturnStep;
+					dialogStep = 'tokens';
 					tempCoinOpt = undefined;
 				}
-			: dialogStep === 'custom'
-				? () => {
-						dialogStep = 'tokens';
-						tokenSearch = '';
-					}
-				: undefined
+			: undefined
 	);
 	let tempCoinOpt: AssetOption | undefined = $state();
 	let tokenSearch = $state('');
@@ -2154,7 +2182,6 @@
 	 */
 	function openDialog(state: 'from' | 'to') {
 		currentlyOpen = state;
-		sourceReturnStep = 'tokens';
 		tokenSearch = '';
 		const current =
 			state === 'from'
@@ -2175,18 +2202,9 @@
 		toggle(true);
 	}
 
-	/** Open the custom-token list. The search box is shared across steps, so
-	 *  clear it — a query typed against the native chips shouldn't silently
-	 *  filter the list the user just drilled into. */
-	function openCustomStep() {
-		tokenSearch = '';
-		dialogStep = 'custom';
-	}
-
 	function closeDialog() {
 		toggle(false);
 		dialogStep = 'tokens';
-		sourceReturnStep = 'tokens';
 		tokenSearch = '';
 		tempCoinOpt = undefined;
 	}
@@ -2299,8 +2317,10 @@
 	 * transfer instead (H1).
 	 *
 	 * The offered lists do the rest: `selectableNetworks` and `destNetworks`
-	 * both drop Magi with Advanced off (FX-6), so a flip cannot land on Magi
-	 * and turn Advanced back on, and both drop a chain the coin has not got.
+	 * both drop Magi with Advanced off (FX-6) for everything the switch gates,
+	 * so a flip cannot land on a Magi the reader did not ask for, and both drop
+	 * a chain the coin has not got. A custom token keeps Magi either way, which
+	 * is what lets it be flipped at all.
 	 */
 	function flipChain(
 		offered: (opt: AssetOption) => Network[],
@@ -2356,6 +2376,9 @@
 	}
 
 	function selectableNetworks(opt: AssetOption): Network[] {
+		// Magi is gated for everything the switch covers, but not for a custom
+		// token: that has nowhere else to be paid from (`isCustomToken`).
+		const magiGated = !advanced && !isCustomToken(opt.coin.value);
 		return opt.networks.filter(
 			(n) =>
 				isOfferableSwapSource(opt.coin.value, n.value) &&
@@ -2365,7 +2388,7 @@
 				// straight to Magi, where it holds nothing, with no word why.
 				(isSourceOffered(n.value, auth) || !!walletNeededToPay(n.value, auth)) &&
 				// Magi only with Advanced on (FX-6).
-				(advanced || n.value !== Network.magi.value)
+				(!magiGated || n.value !== Network.magi.value)
 		);
 	}
 
@@ -2398,14 +2421,13 @@
 	 * network count rather than "is this custom", so a token that ever gains a
 	 * second network gets the picker back automatically.
 	 */
-	function pickSourceNetwork(coinOpt: AssetOption, cameFrom: 'tokens' | 'custom') {
+	function pickSourceNetwork(coinOpt: AssetOption) {
 		const nets = selectableNetworks(coinOpt);
 		if (nets.length === 1) {
 			confirmFromSelection(coinOpt, nets[0]);
 			return;
 		}
 		tempCoinOpt = coinOpt;
-		sourceReturnStep = cameFrom;
 		dialogStep = 'source';
 	}
 
@@ -2417,7 +2439,10 @@
 	 */
 	function destNetworks(coinOpt: AssetOption): Network[] {
 		const mainnet = mainnetSwapDest(coinOpt.coin.value);
-		// Without Advanced only the mainnet (FX-6); a Magi-only asset has none.
+		// A custom token settles on Magi whatever the switch says: it has no
+		// mainnet form, and the switch does not gate it (`isCustomToken`).
+		if (isCustomToken(coinOpt.coin.value)) return [Network.magi];
+		// Without Advanced only the mainnet (FX-6); sHBD has none.
 		if (!advanced) return mainnet.value === Network.magi.value ? [] : [mainnet];
 		return mainnet.value === Network.magi.value ? [Network.magi] : [Network.magi, mainnet];
 	}
@@ -2433,14 +2458,21 @@
 	}
 
 	/**
-	 * A pair on Magi while Advanced is off: a stored pair from an earlier
+	 * A GATED pair on Magi while Advanced is off: a stored pair from an earlier
 	 * visit, a Magi-only output. It is moved off Magi (`leaveMagi`): the card
 	 * never opens Advanced by itself (owner 17.12).
+	 *
+	 * A custom token on either half is not that pair. It is pickable with the
+	 * switch off (`isCustomToken`), so finding one on Magi is the ordinary
+	 * result of picking it — and dragging it off Magi would mean undoing the
+	 * pick a tick after the dialog closed, which is the auto-switch over again
+	 * with the opposite sign.
 	 */
 	const magiInPlay = $derived(
-		txState.from?.network.value === Network.magi.value ||
+		(txState.from?.network.value === Network.magi.value &&
+			!isCustomToken(txState.from?.coin.value)) ||
 			destNetworkChoice === 'magi' ||
-			toIsMagiOnly
+			(toIsMagiOnly && !isCustomToken(txState.to?.coin.value))
 	);
 	$effect(() => {
 		if (!advanced && magiInPlay)
@@ -2462,7 +2494,7 @@
 	 *
 	 * One network and it is taken without a step, as the source side does.
 	 */
-	function pickDestNetwork(coinOpt: AssetOption, cameFrom: 'tokens' | 'custom') {
+	function pickDestNetwork(coinOpt: AssetOption) {
 		const nets = destNetworks(coinOpt);
 		if (nets.length === 1) {
 			// Magi-only asset. `destNetworkChoice` is deliberately NOT written:
@@ -2473,7 +2505,6 @@
 			return;
 		}
 		tempCoinOpt = coinOpt;
-		sourceReturnStep = cameFrom;
 		dialogStep = 'dest';
 	}
 
@@ -2566,9 +2597,11 @@
 	}
 
 	function selectToken(token: AssetObject) {
-		// Remember the list this pick came from, so Back out of the network step
-		// returns to the custom list rather than the top-level chips.
-		const cameFrom: 'tokens' | 'custom' = dialogStep === 'custom' ? 'custom' : 'tokens';
+		// Picking a custom token does not touch Advanced (owner 21.12): the
+		// switch is the reader's, and a pick that silently flips it also opens
+		// Magi as a settlement chain, which is not what was asked for. It does
+		// not need to — a custom token is offered and swappable with the switch
+		// off (`isCustomToken`).
 
 		// If the user picks the token already in the OTHER slot, swap tokens.
 		const otherValue = currentlyOpen === 'from' ? txState.to?.coin.value : txState.from?.coin.value;
@@ -2582,7 +2615,7 @@
 				}
 				const coinOpt = findFromOption(token.value);
 				if (!coinOpt) return;
-				pickSourceNetwork(coinOpt, cameFrom);
+				pickSourceNetwork(coinOpt);
 			} else {
 				// User is picking TO and clicked the current FROM token: that is
 				// the flip, so it runs the flip rather than a second copy of it
@@ -2602,11 +2635,11 @@
 		if (currentlyOpen === 'from') {
 			// Show balance sources for the selected token — unless there's only
 			// one, in which case take it and close.
-			pickSourceNetwork(coinOpt, cameFrom);
+			pickSourceNetwork(coinOpt);
 		} else {
 			// Ask which chain the output settles on, the same way the source
 			// side asks which chain it is paid from.
-			pickDestNetwork(coinOpt, cameFrom);
+			pickDestNetwork(coinOpt);
 		}
 	}
 
@@ -2657,36 +2690,53 @@
 				<span>{coinDisplayLabel(token)}</span>
 			</button>
 		{/each}
-		<!-- The custom token in play gets its own chip, beside (not instead of)
-		     the category chip: folding the two together hid the only way back
-		     into the list, so a second custom token was unreachable once the
-		     first was picked. Filtered by the search box like any other token
-		     chip; the category chip below always stays. -->
-		{#if activeCustomObj && getFilteredTokens([activeCustomObj]).length > 0}
-			{@const customIsFrom = activeCustomObj.value === txState.from?.coin.value}
-			{@const customIsTo = activeCustomObj.value === txState.to?.coin.value}
-			{@const customIsSelected = customIsFrom || customIsTo}
-			{@const customIsActive = activeValue !== undefined && activeCustomObj.value === activeValue}
-			<button
-				class={[
-					'token-chip',
-					{ active: customIsActive, muted: customIsSelected && !customIsActive }
-				]}
-				onclick={() => selectToken(activeCustomObj!)}
-			>
-				<img src={activeCustomObj.icon} alt={activeCustomObj.label} class="chip-icon" />
-				<span>{coinDisplayLabel(activeCustomObj)}</span>
-			</button>
-		{/if}
-		<!-- Custom tokens live only on Magi: with Advanced on (FX-6). -->
-		{#if customAssetObjs.length > 0 && advanced}
-			<button class="token-chip token-chip-category" onclick={openCustomStep}>
-				<img src={CUSTOM_TOKEN_ICON} alt="" class="chip-icon" />
-				<span>Custom</span>
-				<span class="chip-chevron" aria-hidden="true"><ChevronRight size={14} /></span>
-			</button>
-		{/if}
 	</div>
+{/snippet}
+
+<!-- Custom tokens sit under the native ones rather than mixed in with them
+     (owner 21.12): they are Magi-only, far less familiar, and the heading says
+     so once instead of every chip having to. Rendered by the caller rather than
+     folded into one picker snippet, because the chain step puts its own section
+     BETWEEN the two (owner 21.12): the chains belong to the asset highlighted
+     in the chip row, and a Magi-tokens list standing between them read as the
+     answer to a question the chips had just asked. -->
+{#snippet magiTokenSection(activeValue?: string)}
+	{#if magiTokenObjs.length > 0}
+		<span class="dialog-section-label">Magi tokens</span>
+		{#if magiTokensAsList}
+			<!-- Pill-sized rows (owner 21.12): this is the chip row continued, not
+			     a second kind of control, so it matches the chips above it. -->
+			<div class="network-cards compact">
+				{#each magiTokenObjs as token (token.value)}
+					{@const meta = customTokens.find((t) => t.symbol === token.value)}
+					<button
+						class="network-card"
+						class:in-use={token.value === activeValue}
+						onclick={() => selectToken(token)}
+					>
+						<img src={token.icon} alt="" class="network-card-icon" />
+						<div class="network-card-info">
+							<span class="network-card-name">{token.label}</span>
+							{#if meta && meta.name !== token.label}
+								<span class="network-card-sub sm-caption">{meta.name}</span>
+							{/if}
+						</div>
+						<div class="network-card-balance">
+							<!-- Magi always has a readable figure, so this never falls back;
+							     the `?? '0'` is here so the type cannot print "undefined"
+							     if this list ever shows a mainnet. -->
+							<span class="balance-amount"
+								>{getNetworkBalance(token.value, Network.magi.value) ?? '0'}</span
+							>
+							<span class="balance-label sm-caption">available</span>
+						</div>
+					</button>
+				{/each}
+			</div>
+		{:else}
+			{@render tokenChips(magiTokenObjs, activeValue)}
+		{/if}
+	{/if}
 {/snippet}
 
 <Dialog bind:open={dialogOpen} bind:toggle back={dialogBack}>
@@ -2694,66 +2744,24 @@
 	{#snippet content()}
 		{#if dialogStep === 'tokens'}
 			<!-- Step 1: Select a token -->
-			{@const generalChips = getFilteredTokens(
-				currentlyOpen === 'from' ? fromAssetObjs : toAssetObjs
-			).filter(pickable)}
-			<div class="dialog-content">
+			<div class="dialog-content token-step">
 				<div class="token-search-wrapper">
 					<Search size={16} />
 					<input bind:value={tokenSearch} placeholder="Search tokens..." />
 				</div>
-				{@render tokenChips(generalChips)}
-				<span class="dialog-section-label">ALL ASSETS</span>
-				<p class="dialog-hint">Select a token to see your available balances</p>
-			</div>
-		{:else if dialogStep === 'custom'}
-			<!-- Drill-in from the Custom chip. Listed as cards rather than chips:
-			     custom tokens are far less familiar than HIVE/HBD/BTC, so the
-			     full name and the user's balance earn their space here. -->
-			{@const customChips = getFilteredTokens(customAssetObjs)}
-			<div class="dialog-content">
-				<div class="token-search-wrapper">
-					<Search size={16} />
-					<input bind:value={tokenSearch} placeholder="Search custom tokens..." />
-				</div>
-				{#if customChips.length > 0}
-					<div class="network-cards">
-						{#each customChips as token (token.value)}
-							{@const meta = customTokens.find((t) => t.symbol === token.value)}
-							<button class="network-card" onclick={() => selectToken(token)}>
-								<img src={token.icon} alt="" class="network-card-icon" />
-								<div class="network-card-info">
-									<span class="network-card-name">{token.label}</span>
-									{#if meta && meta.name !== token.label}
-										<span class="network-card-sub sm-caption">{meta.name}</span>
-									{/if}
-								</div>
-								<div class="network-card-balance">
-									<!-- Magi always has a readable figure, so this never falls back;
-									     the `?? '0'` is here so the type cannot print "undefined"
-									     if this list ever shows a mainnet. -->
-									<span class="balance-amount"
-										>{getNetworkBalance(token.value, Network.magi.value) ?? '0'}</span
-									>
-									<span class="balance-label sm-caption">available</span>
-								</div>
-							</button>
-						{/each}
-					</div>
-				{:else}
-					<p class="dialog-hint">
-						{tokenSearch.trim() ? 'No custom tokens match your search.' : 'No custom tokens yet.'}
-					</p>
-				{/if}
+				<!-- The "ALL ASSETS" heading and the hint under it are gone (owner
+				     21.12): nothing was ever listed below them on this step — the
+				     balances they pointed at are on the chain step — so on a phone
+				     they labelled an empty box that ran to the navigation bar. -->
+				<span class="dialog-section-label">Native assets</span>
+				{@render tokenChips(nativeChips)}
+				{@render magiTokenSection()}
 			</div>
 		{:else if (dialogStep === 'source' || dialogStep === 'dest') && tempCoinOpt}
 			<!-- Step 2: which chain. Paid FROM on the source side, settled ON on
 			     the destination side — the same question asked of both halves,
 			     so the chain is never something only Advanced can reach. -->
 			{@const isDest = dialogStep === 'dest'}
-			{@const generalChips = getFilteredTokens(
-				currentlyOpen === 'from' ? fromAssetObjs : toAssetObjs
-			).filter(pickable)}
 			<div class="dialog-content">
 				<!-- The search box vanished on this step, so switching to a
 				     different asset meant going Back first — and the chips
@@ -2762,8 +2770,9 @@
 					<Search size={16} />
 					<input bind:value={tokenSearch} placeholder="Search tokens..." />
 				</div>
-				{@render tokenChips(generalChips, tempCoinOpt.coin.value)}
-				<span class="dialog-section-label">{isDest ? 'SETTLES ON' : 'ALL ASSETS'}</span>
+				<span class="dialog-section-label">Native assets</span>
+				{@render tokenChips(nativeChips, tempCoinOpt.coin.value)}
+				<span class="dialog-section-label">{isDest ? 'SETTLES ON' : 'PAID FROM'}</span>
 				<div class="network-cards">
 					{#each isDest ? destNetworks(tempCoinOpt) : selectableNetworks(tempCoinOpt) as net (net.value)}
 						{@const magi = net.value === Network.magi.value}
@@ -2804,6 +2813,7 @@
 						</button>
 					{/each}
 				</div>
+				{@render magiTokenSection(tempCoinOpt.coin.value)}
 			</div>
 		{/if}
 	{/snippet}
@@ -3588,21 +3598,28 @@
 		}
 	}
 
-	/* The Custom chip stands for a category, not a token — a dashed edge and
-	   the chevron distinguish it from the concrete assets beside it. */
-	.token-chip-category {
-		border-style: dashed;
-		.chip-chevron {
-			display: inline-flex;
-			align-items: center;
-			margin-left: -0.15rem;
-			color: var(--dash-text-muted);
-		}
-		&:hover .chip-chevron {
-			color: var(--dash-text-primary);
+	/* The global `.dialog-content` makes every dialog a full-height sheet under
+	   36rem (base.scss). That is right for the chain step, which lists cards and
+	   can need the room — but the token step ends with the chip row, so on a
+	   phone it drew a half-empty box down to the navigation bar (owner 21.12).
+	   Here it sizes to its content and scrolls only if the row ever outgrows
+	   the screen. */
+	.token-step {
+		@media screen and (max-width: 36rem) {
+			height: auto;
+			max-height: calc(100vh - 3.5rem);
+			overflow-y: auto;
 		}
 	}
 
+	/* The chips carry a heading of their own now (owner 21.12): "Magi tokens"
+	   named one half of the list and left the other half looking like the list
+	   itself, so the section under a heading read as an afterthought rather
+	   than as the second of two. */
+	.dialog-section-label:first-of-type {
+		/* The first one follows the search box, not another section. */
+		margin-top: 0.875rem;
+	}
 	.dialog-section-label {
 		display: block;
 		margin-top: 1.25rem;
@@ -3612,12 +3629,6 @@
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		color: var(--dash-text-muted);
-	}
-	.dialog-hint {
-		color: var(--dash-text-muted);
-		font-size: var(--text-sm);
-		text-align: center;
-		margin: 1rem 0 0;
 	}
 	.token-chip.active {
 		border-color: var(--dash-accent-purple);
@@ -3694,6 +3705,64 @@
 		.balance-amount {
 			font-family: 'Noto Sans Mono Variable', monospace;
 			font-weight: 400;
+		}
+	}
+
+	/* The Magi tokens read as the chip row continued (owner 21.12): a pill's
+	   height, radius and type size, with the token's name and its balance each
+	   folded onto one line instead of stacked. Three or four rows at the old
+	   size pushed the dialog to twice the height of what it was listing.
+
+	   The chain cards keep the roomier shape: there the card IS the decision,
+	   there are only ever two or three, and the balance beside each is what the
+	   choice turns on. */
+	.network-cards.compact {
+		gap: 0.5rem;
+		.network-card {
+			gap: 0.5rem;
+			padding: 0.5rem 0.875rem;
+			border-radius: 2rem;
+			font-size: var(--text-sm);
+			/* The chip's own hover, so the two rows of the same control do not
+			   light up differently. `--dash-swap-field-bg` and `--dash-surface`
+			   are the same value under the osaswap theme, so the resting state
+			   already matches. */
+			&:hover {
+				background: var(--dash-card-border);
+			}
+		}
+		.network-card-icon {
+			width: 1.25rem;
+			height: 1.25rem;
+		}
+		/* Side by side, so a row is one line tall. `min-width: 0` already on
+		   `.network-card-info` lets the token's full name ellipsis away before
+		   it can push the balance off the end. */
+		.network-card-info,
+		.network-card-balance {
+			flex-direction: row;
+			align-items: baseline;
+			gap: 0.375rem;
+		}
+		/* One line means the row's min-content width is now the symbol, the
+		   name, the balance and "available" laid end to end — and the global
+		   `.dialog-content` carries `min-width: min-content` (base.scss), so a
+		   row that cannot shrink makes the whole dialog wider than the phone it
+		   is on. Verified: LASSECASH at 336984.21113934 pushed "available" off
+		   the right edge at 390px.
+
+		   `min-width: 0` lets the name ellipsis instead of setting a floor, and
+		   under 30rem the two things a glance does not need — the token's full
+		   name and the word "available" — give up their room to the symbol and
+		   the figure, which are the row. */
+		.network-card-sub {
+			min-width: 0;
+		}
+		@media screen and (max-width: 30rem) {
+			.network-card-sub,
+			.balance-label {
+				display: none;
+			}
 		}
 	}
 

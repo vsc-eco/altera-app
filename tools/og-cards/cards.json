@@ -1,0 +1,92 @@
+[
+	{
+		"file": "default",
+		"t": "Swap native assets",
+		"d": "No wrapping, no bridges. Real BTC, real HIVE, real DASH.",
+		"p": "Zero Fees,Non-Custodial,Any Wallet"
+	},
+	{
+		"file": "pools",
+		"t": "Liquidity pools",
+		"d": "Every pool on Magi: depth, fees and what your share is worth.",
+		"p": "Live Depths,Add or Remove,No Lock-up"
+	},
+	{
+		"file": "market",
+		"t": "NFT market",
+		"d": "Buy, sell and bid on Magi NFTs, paid in the token you hold.",
+		"p": "On-chain,Any Wallet"
+	},
+	{
+		"file": "stake",
+		"t": "Stake HBD",
+		"d": "Earn on your HBD without handing it to anyone.",
+		"p": "Non-Custodial,Withdraw Anytime"
+	},
+	{
+		"file": "portfolio",
+		"t": "Your assets",
+		"d": "Every balance you hold on Magi and its mainnets, in one place.",
+		"p": "Multi-chain,Live Prices"
+	},
+	{
+		"file": "dashboard",
+		"t": "Dashboard",
+		"d": "What your account is doing on Magi, at a glance.",
+		"p": "Balances,Activity"
+	},
+	{
+		"file": "deposit",
+		"t": "Deposit",
+		"d": "Bring BTC, ETH, USDC or HIVE onto Magi from any wallet.",
+		"p": "Any Wallet,No Account Needed"
+	},
+	{
+		"file": "withdraw",
+		"t": "Withdraw",
+		"d": "Send your assets back to their own chain, natively.",
+		"p": "Native Payout,No Wrapping"
+	},
+	{
+		"file": "transfer",
+		"t": "Send",
+		"d": "Pay a Hive name, an Ethereum address or a Bitcoin address.",
+		"p": "Any Recipient,Instant on Magi"
+	},
+	{
+		"file": "receive",
+		"t": "Receive",
+		"d": "Your addresses for being paid on Magi and on every mainnet.",
+		"p": "QR,Every Chain"
+	},
+	{
+		"file": "transactions",
+		"t": "Transactions",
+		"d": "Every swap, deposit and payout your account has made.",
+		"p": "On-chain,Exportable"
+	},
+	{
+		"file": "custom-tokens",
+		"t": "Magi tokens and NFTs",
+		"d": "Issue a token or a collection on Magi, and trade it the same day.",
+		"p": "No Code,Yours to Keep"
+	},
+	{
+		"file": "witness",
+		"t": "Run a Magi witness",
+		"d": "Announce a node, take a seat and sign blocks on Magi.",
+		"p": "Proof of Authority,Open Seats"
+	},
+	{
+		"file": "hive-account",
+		"t": "Connect a Hive account",
+		"d": "Sign with Keychain, HiveAuth, Ledger, Peak Vault or MetaMask.",
+		"p": "Five Wallets,No Key Upload"
+	},
+	{
+		"file": "preferences",
+		"t": "App preferences",
+		"d": "Theme, network and which servers OsaSwap talks to.",
+		"p": "Yours Alone,Stored in This Browser"
+	}
+]

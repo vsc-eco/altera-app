@@ -7,7 +7,8 @@
 		saveSwapSelection,
 		findFromOpt,
 		findToOpt,
-		findNetwork
+		findNetwork,
+		loadSwapAdvanced
 	} from '$lib/sendswap/utils/swapPersistence';
 	import {
 		mainnetSwapDest,
@@ -107,11 +108,14 @@
 	 *
 	 * A source the wallet already pays from is kept (a Hive wallet's HBD, an
 	 * EVM wallet's USDC). Anything else is replaced: a source it would have to
-	 * connect another wallet for, and a Magi source, which only Advanced shows
-	 * and Advanced is off whenever the card opens.
+	 * connect another wallet for, and — while Advanced is off — a Magi source,
+	 * which only Advanced shows. Advanced is remembered now (owner 21.12), so a
+	 * Magi source is left alone when the reader last left Advanced on: moving it
+	 * would undo the pair they came back for, and the card can show it.
 	 *
-	 * Custom tokens are not restored from storage any more: they live on Magi,
-	 * behind Advanced, and restoring one turned Advanced on at open.
+	 * Custom tokens are not restored from storage: they are not in the static
+	 * catalog `findFromOpt` resolves against, so a stored one falls back to the
+	 * card's opening pair.
 	 */
 	const auth = $derived(getAuth()());
 	let walletSeen: string | undefined;
@@ -132,9 +136,18 @@
 		)
 			return;
 		// A Magi source goes to the same coin's own chain when this wallet pays
-		// from there (a Hive wallet's HBD on Magi becomes HBD on Hive).
+		// from there (a Hive wallet's HBD on Magi becomes HBD on Hive) — unless
+		// Advanced is remembered on, which is what shows a Magi source in the
+		// first place, so the one stored is the one the reader chose.
 		if (from && from.network.value === Network.magi.value) {
+			if (loadSwapAdvanced()) return;
 			const coin = from.coin.value;
+			// A custom token is not in the static catalog and exists only on
+			// Magi, so there is no own chain to move it to — and since it is
+			// pickable with Advanced off (SwapOptions `isCustomToken`), a
+			// logged-out pick must survive the login that follows it instead of
+			// being replaced by whatever the wallet happens to hold.
+			if (!getFromOption(coin)) return;
 			const net =
 				coin === Coin.eth.value || coin === Coin.usdc.value
 					? Network.ethMainnet

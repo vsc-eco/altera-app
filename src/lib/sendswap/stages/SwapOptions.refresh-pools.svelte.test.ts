@@ -146,9 +146,13 @@ async function openSwap(from: C, to: C, amount: string) {
 	h.state = st;
 	const before = h.calls.length;
 	render(SwapOptions, { props: { editStage: () => {} } as never });
-	// A Magi pair is reached through Advanced, which is off whenever the card
-	// opens (owner 17.12): turn it on and pick the pair, as a user does.
-	await fireEvent.click(screen.getByRole('checkbox', { name: 'Advanced' }));
+	// A Magi pair is reached through Advanced, so switch it on and pick the
+	// pair, as a user does. Advanced is remembered now (owner 21.12), so this
+	// ensures rather than toggles: a second open in the same test file inherits
+	// the first one's choice, and a blind click would switch it back off.
+	const box = screen.getByRole('checkbox', { name: 'Advanced' }) as HTMLInputElement;
+	if (!box.checked) await fireEvent.click(box);
+	await until(() => box.checked);
 	st.from = { coin: from as never, network: Network.magi };
 	st.to = { coin: to as never, network: Network.magi };
 	await until(() => h.calls.length > before + 1);

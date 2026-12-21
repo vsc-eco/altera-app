@@ -1,5 +1,5 @@
 import type { Handle } from '@sveltejs/kit';
-import { isIndexablePath } from '$lib/seo';
+import { isIndexablePath, withSocialTags } from '$lib/seo';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const oldDomain = 'altera.vsc.eco';
@@ -21,7 +21,13 @@ export const handle: Handle = async ({ event, resolve }) => {
 		return new Response(null, { status: 204 });
 	}
 
-	const response = await resolve(event);
+	// Each page is shared with its own card (owner 21.12). It has to happen
+	// here: `(authed)/+layout.ts` sets `ssr = false`, so no route renders on
+	// the server and no `<svelte:head>` ever reaches the HTML a crawler reads.
+	// This shell does, on every request, rendered or not.
+	const response = await resolve(event, {
+		transformPageChunk: ({ html }) => withSocialTags(html, event.url.pathname)
+	});
 
 	// SEO: only the landing pages should be indexed. App pages behind the
 	// wallet login render as an empty shell to a crawler, and dev hosts must
@@ -46,10 +52,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 	response.headers.set('X-Content-Type-Options', 'nosniff');
 	response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-	response.headers.set(
-		'Permissions-Policy',
-		'geolocation=(), microphone=(), camera=()'
-	);
+	response.headers.set('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
 	// `script-src-elem` is listed alongside `script-src` because some browsers
 	// consult it for <script> tag loads and fall back to `script-src` only
 	// when it's absent.

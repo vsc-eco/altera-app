@@ -1,0 +1,101 @@
+<!doctype html>
+<!--
+  The source of every social card in `static/og/`. One page, one card: the
+  renderer passes the page's copy in the query string, screenshots it at
+  1200x630, and writes the PNG. See render.sh.
+
+  It is deliberately a plain file:// page with no build step — the cards change
+  about once a rebrand, and a template anyone can open in a browser and tweak
+  beats a pipeline nobody remembers how to run.
+
+  The mark is the osaswap wasp, copied from src/lib/osa/OsaWasp.svelte. The
+  card that shipped with the rebrand carried a triangular antenna that is not
+  the brand at all (owner 21.12).
+-->
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<style>
+			@font-face {
+				font-family: 'Nunito Sans';
+				src: url('../../static/fonts/NunitoSans-Variable.ttf') format('truetype');
+				font-weight: 200 1000;
+			}
+			* { margin: 0; padding: 0; box-sizing: border-box; }
+			html, body { width: 1200px; height: 630px; }
+			body {
+				font-family: 'Nunito Sans', system-ui, sans-serif;
+				background: #07070e;
+				color: #fff;
+				overflow: hidden;
+				position: relative;
+			}
+			/* The site's own window glow (osa/osaswap-accents.css), warmed toward
+			   the wasp's amber on the right so the card is not a flat rectangle. */
+			.glow {
+				position: absolute; inset: 0;
+				background:
+					radial-gradient(70% 90% at 22% -10%, rgba(111, 106, 248, 0.45), transparent 70%),
+					radial-gradient(45% 70% at 95% 110%, rgba(255, 229, 138, 0.10), transparent 70%);
+			}
+			.edge { position: absolute; inset: 0; border: 1px solid rgba(255,255,255,0.07); }
+			.card { position: relative; height: 100%; padding: 64px 72px; display: flex; flex-direction: column; }
+			.brand { display: flex; align-items: center; gap: 14px; }
+			.brand svg { width: 56px; height: 56px; }
+			.brand .word { font-size: 44px; font-weight: 800; letter-spacing: -0.02em; }
+			.brand .accent { color: #a594f9; }
+			.body { margin-top: auto; }
+			h1 {
+				font-size: 78px; font-weight: 800; line-height: 1.04;
+				letter-spacing: -0.03em; max-width: 15ch;
+			}
+			h1.long { font-size: 62px; max-width: 18ch; }
+			p {
+				margin-top: 22px; font-size: 30px; line-height: 1.35;
+				color: #b4b4c6; max-width: 34ch; font-weight: 400;
+			}
+			.foot { margin-top: auto; padding-top: 40px; display: flex; align-items: center; gap: 12px; }
+			.pill {
+				font-size: 20px; font-weight: 600; color: #d6d6e4;
+				border: 1px solid rgba(255,255,255,0.16); border-radius: 999px;
+				padding: 9px 20px; background: rgba(255,255,255,0.04);
+			}
+			.host { margin-left: auto; font-size: 22px; font-weight: 600; color: #7a7a90; }
+		</style>
+	</head>
+	<body>
+		<div class="glow"></div>
+		<div class="edge"></div>
+		<div class="card">
+			<div class="brand">
+				<!-- src/lib/osa/OsaWasp.svelte, verbatim -->
+				<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="#FFE58A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g><path d="M10.2 8.8C8.2 5.8 4.6 3.6 3.3 4.8C2.2 5.9 5 8.9 10 9.9Z"/><path d="M13.8 8.8C15.8 5.8 19.4 3.6 20.7 4.8C21.8 5.9 19 8.9 14 9.9Z"/><path d="M10.1 11C7.4 11.3 4.6 13.2 5.3 14.5C6 15.6 8.7 13.7 10.3 12Z"/><path d="M13.9 11C16.6 11.3 19.4 13.2 18.7 14.5C18 15.6 15.3 13.7 13.7 12Z"/></g><path d="M11.2 4.1C10.7 2.8 9.8 2 8.6 1.7M12.8 4.1C13.3 2.8 14.2 2 15.4 1.7"/><circle cx="12" cy="5.7" r="1.7"/><ellipse cx="12" cy="9.8" rx="2" ry="2.1"/><path d="M12 12.5C14.4 12.5 15.3 14.9 15 17.2C14.7 19.4 13.4 21 12 22.6C10.6 21 9.3 19.4 9 17.2C8.7 14.9 9.6 12.5 12 12.5Z"/><path d="M9.2 15.3h5.6M9.6 18.5h4.8"/></g></svg>
+				<span class="word">osa<span class="accent">swap</span></span>
+			</div>
+			<div class="body">
+				<h1 id="h"></h1>
+				<p id="p"></p>
+			</div>
+			<div class="foot" id="foot"></div>
+		</div>
+		<script>
+			const q = new URLSearchParams(location.search);
+			const h = document.getElementById('h');
+			h.textContent = q.get('t') || 'Swap native assets';
+			if (h.textContent.length > 26) h.classList.add('long');
+			document.getElementById('p').textContent = q.get('d') || '';
+			const pills = (q.get('p') || 'Zero Fees,Non-Custodial,Any Wallet').split(',').filter(Boolean);
+			const foot = document.getElementById('foot');
+			for (const label of pills) {
+				const el = document.createElement('span');
+				el.className = 'pill';
+				el.textContent = label;
+				foot.appendChild(el);
+			}
+			const host = document.createElement('span');
+			host.className = 'host';
+			host.textContent = 'osaswap.com';
+			foot.appendChild(host);
+		</script>
+	</body>
+</html>

@@ -7,20 +7,37 @@
 		<link rel="author" href="humans.txt" />
 		<!-- No static title tag: every page sets its own via <svelte:head>, and a
 		     second one here would duplicate it on server-rendered pages. -->
-		<meta name="description" content="Swap real BTC, real DASH and real HIVE. Zero fees, non-custodial, any wallet. Powered by Magi Network." />
+		<meta
+			name="description"
+			content="Swap real BTC, real DASH and real HIVE. Zero fees, non-custodial, any wallet. Powered by Magi Network."
+		/>
 		<meta name="theme-color" content="#6c5ce7" />
+		<!-- Everything between these markers is replaced per page by
+		     hooks.server.ts (`withSocialTags`): the app is `ssr: false`, so a
+		     crawler reads this shell and nothing else, and a `<svelte:head>`
+		     in a route would never reach it. What is written here is the swap
+		     card, which is also the fallback if the hook ever stops running. -->
+		<!-- social:start -->
 		<meta property="og:type" content="website" />
 		<meta property="og:site_name" content="OsaSwap" />
+		<meta property="og:url" content="https://osaswap.com/" />
 		<meta property="og:title" content="OsaSwap - Swap native assets, no wrapping, no bridges" />
-		<meta property="og:description" content="Swap real BTC, real DASH and real HIVE. Zero fees, non-custodial, any wallet. Powered by Magi Network." />
-		<meta property="og:image" content="https://osaswap.com/og-osaswap.png" />
+		<meta
+			property="og:description"
+			content="Swap real BTC, real DASH and real HIVE. Zero fees, non-custodial, any wallet. Powered by Magi Network."
+		/>
+		<meta property="og:image" content="https://osaswap.com/og/default.png" />
 		<meta property="og:image:width" content="1200" />
 		<meta property="og:image:height" content="630" />
 		<meta property="og:image:alt" content="OsaSwap: swap native assets, no wrapping, no bridges" />
 		<meta name="twitter:card" content="summary_large_image" />
 		<meta name="twitter:title" content="OsaSwap - Swap native assets, no wrapping, no bridges" />
-		<meta name="twitter:description" content="Swap real BTC, real DASH and real HIVE. Zero fees, non-custodial, any wallet. Powered by Magi Network." />
-		<meta name="twitter:image" content="https://osaswap.com/og-osaswap.png" />
+		<meta
+			name="twitter:description"
+			content="Swap real BTC, real DASH and real HIVE. Zero fees, non-custodial, any wallet. Powered by Magi Network."
+		/>
+		<meta name="twitter:image" content="https://osaswap.com/og/default.png" />
+		<!-- social:end -->
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover" class="primary">

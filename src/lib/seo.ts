@@ -7,7 +7,7 @@ export const SITE_URL = 'https://osaswap.com';
 export const SITE_NAME = 'OsaSwap';
 export const SITE_TITLE = 'OsaSwap - Swap native assets, no wrapped tokens, no custodian';
 export const SITE_DESCRIPTION =
-	'Swap real BTC, real DASH and real HIVE. Zero fees, non-custodial, any wallet. Powered by Magi Network.';
+	'Swap real BTC, real ETH and real USDC. Zero transfer fees, non-custodial, any wallet. Powered by Magi Network.';
 
 /** Pages that are meant to show up in search results. Everything else is the
  *  logged-in app and is sent with noindex. `/` (swap) and `/pools` render
@@ -62,7 +62,7 @@ export const STRUCTURED_DATA = {
 export type SocialCard = { title: string; description: string; image: string };
 
 export const DEFAULT_CARD: SocialCard = {
-	title: 'OsaSwap - Swap native assets, no wrapping, no bridges',
+	title: 'OsaSwap - Swap native assets, no bridges',
 	description: SITE_DESCRIPTION,
 	image: 'og/default.png'
 };

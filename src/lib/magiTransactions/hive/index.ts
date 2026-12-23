@@ -39,7 +39,8 @@ import {
 } from '$lib/witness/admitSeat';
 import { vscNetworkId } from '../../../client';
 import type { PoolRow } from '$lib/pools/poolsData';
-import { fetchPoolLpState } from '$lib/pools/lpQuote';
+import { fetchPoolLpState, isPoolPrice } from '$lib/pools/lpQuote';
+import { poolDepth } from '$lib/pools/listing';
 
 export const consensusTx = async (
 	amount: string,
@@ -157,6 +158,25 @@ export const addLiquidityTx = async (
 			error: 'Error: could not read the pool from the chain. Please try again.',
 			errorCode: 0
 		};
+
+	// A self-listed pool with next to nothing in it: its price is whatever the
+	// first stranger made it. Only a deposit at that very price goes through.
+	if (selectedPool.listing) {
+		const first = selectedPool.pairSymbols[0].toLowerCase();
+		const [a0, a1] = amount0.coin.value === first ? [amount0, amount1] : [amount1, amount0];
+		const hbd = first === 'hbd' ? poolState.r0 : poolState.r1;
+		if (
+			poolDepth(Number(hbd), poolState.tlp > 0n) === 'dust' &&
+			!isPoolPrice(BigInt(a0.amount), BigInt(a1.amount), poolState)
+		)
+			return {
+				success: false,
+				error:
+					`Error: this pool holds less than 1 HBD, at another price than your two amounts. ` +
+					`Swap a little in it first until its price is right, then add your liquidity.`,
+				errorCode: 0
+			};
+	}
 
 	// Native HIVE/HBD ride in on `transfer.allow` intents attached to the
 	// deposit op itself. Every MAPPED asset is pulled by the router with

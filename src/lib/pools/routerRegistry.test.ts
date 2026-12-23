@@ -13,7 +13,11 @@ const queryOnceMock = vi.fn();
 vi.mock('$lib/queryOnce', () => ({
 	queryOnce: (...args: unknown[]) => queryOnceMock(...args)
 }));
-vi.mock('$houdini', () => ({ GetStateByKeysStore: class {} }));
+vi.mock('$houdini', () => ({
+	GetStateByKeysStore: class {},
+	SimulateContractCallsStore: class Simulate {},
+	QueuedCodeStore: class Queued {}
+}));
 vi.mock('../../client', () => ({
 	DEX_ROUTER_CONTRACT_ID: 'vsc1Brvi4YZHLkocYNAFd7Gf1JpsPjzNnv4i45'
 }));
@@ -63,7 +67,8 @@ describe('fetchRouterRegistrations', () => {
 			'asset-hive',
 			'pool-hbd-hive',
 			'asset-lassecash',
-			'pool-hbd-lassecash'
+			'pool-hbd-lassecash',
+			'lst-tok-lassecash'
 		]);
 	});
 
@@ -132,6 +137,82 @@ describe('fetchRouterRegistrations', () => {
 	it('makes no call for an empty list', async () => {
 		expect((await fetchRouterRegistrations([])).size).toBe(0);
 		expect(queryOnceMock).not.toHaveBeenCalled();
+	});
+});
+
+/** A token its owner listed. The router answers for itself, in a dry run. */
+describe('self-listed tokens', () => {
+	const LEO_POOL = 'vsc1LeoPool';
+	const LEO = { contractId: LEO_POOL, symbols: ['hbd', 'leo'] as [string, string] };
+	const state = (row: string) => ({
+		'asset-hbd': '{}',
+		'asset-leo': '{}',
+		'pool-hbd-leo': LEO_POOL,
+		'lst-tok-leo': row
+	});
+	/** Answers by store, in the shapes the node gives. */
+	function chain(row: string, refusal: string | null | Error, queued: string[] = []) {
+		queryOnceMock.mockImplementation(async (store: object) => {
+			if (store.constructor.name === 'Simulate') {
+				if (refusal instanceof Error) throw refusal;
+				return { data: { simulateContractCalls: [{ err_msg: refusal }] } };
+			}
+			if (store.constructor.name === 'Queued')
+				return {
+					data: { findPendingContractUpdates: queued.map((activation_ts) => ({ activation_ts })) }
+				};
+			return { data: { getStateByKeys: state(row) } };
+		});
+	}
+	const ask = async () => (await fetchRouterRegistrations([LEO])).get(LEO_POOL);
+	const listing = { live: true, token: 'vsc1Leo', pool: LEO_POOL };
+
+	it('is open when the router says nothing about the listing', async () => {
+		// The dry run has no HBD to spend, so it fails anyway: later, elsewhere.
+		chain(`live|vsc1Leo|${LEO_POOL}`, 'error pre-funding asset to dex: insufficient balance');
+		expect(await ask()).toEqual({ registered: true, missing: undefined, from: undefined, listing });
+	});
+
+	it('is stopped, with the date, once other code is queued', async () => {
+		chain(
+			`live|vsc1Leo|${LEO_POOL}`,
+			'token contract vsc1Leo has code that is not approved, running, past or queued',
+			['2026-12-25T10:00:00']
+		);
+		const reg = await ask();
+		expect(reg).toEqual({
+			registered: false,
+			missing: 'other_code',
+			from: '2026-12-25T10:00:00',
+			listing
+		});
+		expect(registrationLabel(reg)).toBe('new code');
+		expect(registrationHint(reg, 'LEO:HBD')).toMatch(/take it out before then/);
+	});
+
+	it('names no date when the code runs already', async () => {
+		chain(`live|vsc1Leo|${LEO_POOL}`, 'pool contract x has code that is not approved, running');
+		const reg = await ask();
+		expect(reg?.missing).toBe('other_code');
+		expect(registrationHint(reg, 'LEO:HBD')).not.toMatch(/before then|starts running/);
+	});
+
+	it('shows a suspended token as such, without asking', async () => {
+		chain(`off|vsc1Leo|${LEO_POOL}`, new Error('must not be asked'));
+		const reg = await ask();
+		expect(reg?.missing).toBe('suspended');
+		expect(registrationHint(reg, 'LEO:HBD')).toContain('still take your liquidity out');
+	});
+
+	it('claims nothing when the router cannot be asked', async () => {
+		chain(`live|vsc1Leo|${LEO_POOL}`, new Error('node down'));
+		expect((await ask())?.missing).toBe('unreadable');
+	});
+
+	it('asks nothing for a token the router owner registered', async () => {
+		mockRouter({ 'asset-hbd': '{}', 'asset-leo': '{}', 'pool-hbd-leo': LEO_POOL });
+		expect(await ask()).toEqual({ registered: true });
+		expect(queryOnceMock).toHaveBeenCalledTimes(1);
 	});
 });
 

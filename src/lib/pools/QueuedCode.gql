@@ -1,0 +1,7 @@
+query QueuedCode($id: String!) {
+	findPendingContractUpdates(filterOptions: { byId: $id }) {
+		id
+		code
+		activation_ts
+	}
+}

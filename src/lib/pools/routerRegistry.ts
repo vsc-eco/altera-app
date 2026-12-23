@@ -17,6 +17,8 @@
 import { GetStateByKeysStore } from '$houdini';
 import { queryOnce } from '$lib/queryOnce';
 import { DEX_ROUTER_CONTRACT_ID } from '../../client';
+import { isNativeAsset } from './assets';
+import { fetchListingState, listingKey, parseListing, type Listing } from './listing';
 
 export const routerAssetKey = (symbol: string) => `asset-${symbol.toLowerCase()}`;
 export const routerPoolKey = (asset0: string, asset1: string) =>
@@ -35,7 +37,18 @@ export type RouterRegistration = {
 	 * registered all along. Anything that cannot tell the two apart will state
 	 * the wrong one with complete confidence.
 	 */
-	missing?: 'register_token' | 'register_pool' | 'pool_mismatch' | 'unreadable';
+	missing?:
+		| 'register_token'
+		| 'register_pool'
+		| 'pool_mismatch'
+		| 'unreadable'
+		/** Self-listed, and the router refuses swaps and deposits right now. */
+		| 'suspended'
+		| 'other_code';
+	/** With `other_code`: when the code that is queued starts to run. */
+	from?: string;
+	/** Set when the token's owner listed it, instead of the router's owner. */
+	listing?: Listing;
 };
 
 export type RegistrationQuery = {
@@ -69,7 +82,8 @@ export async function fetchRouterRegistrations(
 			pools.flatMap((p) => [
 				routerAssetKey(p.symbols[0]),
 				routerAssetKey(p.symbols[1]),
-				routerPoolKey(p.symbols[0], p.symbols[1])
+				routerPoolKey(p.symbols[0], p.symbols[1]),
+				...p.symbols.filter((sym) => !isNativeAsset(sym)).map(listingKey)
 			])
 		)
 	];
@@ -100,6 +114,7 @@ export async function fetchRouterRegistrations(
 		return out;
 	}
 
+	const selfListed: Array<{ id: string; symbol: string; listing: Listing }> = [];
 	for (const p of pools) {
 		const asset0 = state[routerAssetKey(p.symbols[0])]?.trim();
 		const asset1 = state[routerAssetKey(p.symbols[1])]?.trim();
@@ -113,8 +128,18 @@ export async function fetchRouterRegistrations(
 			out.set(p.contractId, { registered: false, missing: 'pool_mismatch' });
 		} else {
 			out.set(p.contractId, { registered: true });
+			for (const symbol of p.symbols) {
+				const listing = isNativeAsset(symbol) ? null : parseListing(state[listingKey(symbol)]);
+				if (listing) selfListed.push({ id: p.contractId, symbol, listing });
+			}
 		}
 	}
+	await Promise.all(
+		selfListed.map(async ({ id, symbol, listing }) => {
+			const { blocked, from } = await fetchListingState(symbol, listing);
+			out.set(id, { registered: !blocked, missing: blocked, from, listing });
+		})
+	);
 	return out;
 }
 
@@ -130,6 +155,8 @@ const HINT_SUFFIX = 'The Magi team will take care for that.';
  * is the user's problem to wait on.
  */
 export function registrationLabel(reg: RouterRegistration | undefined): string {
+	if (reg?.missing === 'suspended') return 'suspended';
+	if (reg?.missing === 'other_code') return 'new code';
 	return reg?.missing === 'unreadable' ? 'unverified' : 'not on dex';
 }
 
@@ -145,6 +172,20 @@ export function registrationHint(reg: RouterRegistration | undefined, pair: stri
 			`is held back until it can. This is a connection problem on this device, not ` +
 			`a problem with the pool - reload, and if it persists check the Magi node ` +
 			`in Preferences.`
+		);
+	}
+	if (reg.missing === 'suspended') {
+		return `Swaps and new liquidity in ${pair} are suspended. You can still take your liquidity out.`;
+	}
+	if (reg.missing === 'other_code') {
+		// The node's times are UTC, without saying so.
+		const at =
+			reg.from && new Date(/(Z|[+-]\d\d:?\d\d)$/.test(reg.from) ? reg.from : `${reg.from}Z`);
+		const when = at ? ` It starts running on ${at.toLocaleString()}.` : '';
+		return (
+			`The owner of ${pair} is replacing the code of the token or the pool with code nobody ` +
+			`approved.${when} Swaps and new liquidity are stopped. If you have liquidity in this ` +
+			`pool, take it out${reg.from ? ' before then' : ''}: the new code may not let you.`
 		);
 	}
 	if (reg.missing === 'pool_mismatch') {

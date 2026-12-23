@@ -99,7 +99,7 @@
 		request:
 			'Your signature sets the moment: everybody gets what they hold on Hive Engine in that block. Tell your holders first. What they buy or sell there afterwards does not count here.',
 		snapshot:
-			'Two machines read every balance at that block and must agree to the last digit. This takes some minutes. You can close the page.',
+			'Two machines read every balance at that block and must agree to the last digit. This takes some minutes. You can close the page. They do this three times in five days for a token, after that once a day.',
 		deploy_token:
 			'Check the list above. Then create the contract. You own it. Nobody can move the token before you go live.',
 		start: 'With this signature the contract takes exactly the holder list above, and no other.',

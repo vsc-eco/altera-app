@@ -106,7 +106,8 @@ const addCall = (stake: string, payer: string): Call => ({
 
 /**
  * Ends what a token pays to a staking contract without giving that contract a turn
- * (hours 0): one with other code could refuse, or use up all the RC.
+ * (hours 0): one with other code could refuse, or use up all the RC. Never for a sound
+ * one: it would go on sharing out by its copy until somebody syncs.
  */
 export const endRewardCalls = (s: Staking): Call[] => [
 	setCall(s.token, s.contract, { units: 0n, hours: 0 })

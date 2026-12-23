@@ -77,7 +77,14 @@ describe('which contract is a token’s staking', () => {
 			later: [go('good', 4)]
 		};
 		expect(await fetchStaking(['T'])).toEqual({
-			T: { contract: 'real', token: 'T', cooldown: 2419200, installments: 4, otherCode: false }
+			T: {
+				contract: 'real',
+				token: 'T',
+				cooldown: 2419200,
+				installments: 4,
+				delegation: false,
+				otherCode: false
+			}
 		});
 	});
 	it('says when its owner ran or queued other code', async () => {
@@ -148,7 +155,14 @@ describe('an account’s stake', () => {
 });
 
 describe('calls', () => {
-	const s = { contract: 'stk', token: 'T', cooldown: 1, installments: 1, otherCode: false };
+	const s = {
+		contract: 'stk',
+		token: 'T',
+		cooldown: 1,
+		installments: 1,
+		delegation: false,
+		otherCode: false
+	};
 	it('approves exactly what it stakes', () => {
 		expect(stakeCalls(s, 'hive:alice', 5n)).toEqual([
 			{
@@ -171,7 +185,16 @@ describe('calls', () => {
 
 it('gives the button to holders of a token with staking, and to the owner of one without', () => {
 	const t = { contractId: 'T', owner: 'hive:me' };
-	const on = { T: { contract: 's', token: 'T', cooldown: 1, installments: 1, otherCode: false } };
+	const on = {
+		T: {
+			contract: 's',
+			token: 'T',
+			cooldown: 1,
+			installments: 1,
+			delegation: false,
+			otherCode: false
+		}
+	};
 	expect(stakeLabel(on, t, 'hive:you')).toBe('Stake');
 	expect(stakeLabel({}, t, 'hive:you')).toBe('');
 	expect(stakeLabel({}, t, 'hive:me')).toBe('Add staking');

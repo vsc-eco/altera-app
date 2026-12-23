@@ -27,7 +27,7 @@ patchedDependencies:
     hash: 0105193b2c39133bcf8f4b598b0062b264878ae96291c124082f4784123f1549
     path: patches/vsc-eco-market-widget.patch
   '@vsc.eco/token-widget':
-    hash: 47e602c45bc4443cf9d5d7c8f7ea0c4732400e1e9fa4b4eaecd551a70e370d4f
+    hash: 25c221cd6db9c0992e852bda17a0cc13d826f5a83deb29005b3ab795aca1f25b
     path: patches/vsc-eco-token-widget.patch
 
 importers:
@@ -90,7 +90,7 @@ importers:
         version: https://market-sdk.okinoko.io/pkg/v/market-widget-0.0.3-local.22dc8b8b18.tgz(patch_hash=0105193b2c39133bcf8f4b598b0062b264878ae96291c124082f4784123f1549)(@aioha/aioha@1.8.5(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@vsc.eco/token-widget':
         specifier: https://token-sdk.okinoko.io/pkg/v/token-widget-0.0.3-local.74b03fda95.tgz
-        version: https://token-sdk.okinoko.io/pkg/v/token-widget-0.0.3-local.74b03fda95.tgz(patch_hash=47e602c45bc4443cf9d5d7c8f7ea0c4732400e1e9fa4b4eaecd551a70e370d4f)(@aioha/aioha@1.8.5(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        version: https://token-sdk.okinoko.io/pkg/v/token-widget-0.0.3-local.74b03fda95.tgz(patch_hash=25c221cd6db9c0992e852bda17a0cc13d826f5a83deb29005b3ab795aca1f25b)(@aioha/aioha@1.8.5(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wagmi/core':
         specifier: ^3.3.1
         version: 3.3.1(@tanstack/query-core@5.85.5)(@types/react@18.3.28)(ox@0.14.15(typescript@5.9.3)(zod@3.25.76))(react@18.3.1)(typescript@5.9.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.45.1(bufferutil@4.1.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@3.25.76))
@@ -9080,7 +9080,7 @@ snapshots:
     dependencies:
       '@vsc.eco/token-core': https://token-sdk.okinoko.io/pkg/v/token-core-0.0.3-local.74b03fda95.tgz
 
-  '@vsc.eco/token-widget@https://token-sdk.okinoko.io/pkg/v/token-widget-0.0.3-local.74b03fda95.tgz(patch_hash=47e602c45bc4443cf9d5d7c8f7ea0c4732400e1e9fa4b4eaecd551a70e370d4f)(@aioha/aioha@1.8.5(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@vsc.eco/token-widget@https://token-sdk.okinoko.io/pkg/v/token-widget-0.0.3-local.74b03fda95.tgz(patch_hash=25c221cd6db9c0992e852bda17a0cc13d826f5a83deb29005b3ab795aca1f25b)(@aioha/aioha@1.8.5(webextension-polyfill@0.10.0))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@r2wc/react-to-web-component': 2.1.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@vsc.eco/token-core': https://token-sdk.okinoko.io/pkg/v/token-core-0.0.3-local.74b03fda95.tgz

@@ -22,6 +22,8 @@ export type Staking = {
 	/** Seconds until an unstake is paid out in full, and in how many parts. */
 	cooldown: number;
 	installments: number;
+	/** Whether stake can be lent to others. */
+	delegation: boolean;
 	/** Its owner ran or queued code nobody approved: nothing new goes in. */
 	otherCode: boolean;
 };
@@ -103,7 +105,10 @@ async function pick(where: object): Promise<Record<string, Staking>> {
 		where,
 		'[{init_block: asc}, {contract_id: asc}]'
 	);
-	const codes = await Promise.all(found.map((c) => codeOf(c.contract_id, list)));
+	const [codes, rules] = await Promise.all([
+		Promise.all(found.map((c) => codeOf(c.contract_id, list))),
+		Promise.all(found.map((c) => readState(c.contract_id, ['rules'])))
+	]);
 	const out: Record<string, Staking> = {};
 	found.forEach((c, i) => {
 		if (codes[i] === 'never') return;
@@ -112,6 +117,8 @@ async function pick(where: object): Promise<Record<string, Staking>> {
 			token: c.token_contract_id,
 			cooldown: Number(c.cooldown),
 			installments: Number(c.installments),
+			// {cooldown}|{installments}|{delegation}|{undelegation cooldown}
+			delegation: rules[i].rules?.split('|')[2] === '1',
 			otherCode: codes[i] === 'other'
 		};
 	});
@@ -226,6 +233,9 @@ export const stakeCalls = (s: Staking, did: string, amount: bigint): Call[] => [
 		payload: JSON.stringify({ spender: `contract:${s.contract}`, amount: String(amount) })
 	},
 	call(s, 'stake', `${stakerName(did)}|${amount}`)
+];
+export const delegateCalls = (s: Staking, to: string, amount: bigint) => [
+	call(s, 'delegate', `${to}|${amount}`)
 ];
 export const unstakeCalls = (s: Staking, amount: bigint) => [call(s, 'unstake', String(amount))];
 export const cancelCalls = (s: Staking, id: string) => [call(s, 'cancel_unstake', id)];

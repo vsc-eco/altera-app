@@ -27,6 +27,7 @@
 	import {
 		cancelCalls,
 		claimCalls,
+		delegateCalls,
 		duration,
 		fetchLiquid,
 		fetchStake,
@@ -40,6 +41,7 @@
 		type Stake,
 		type Staking
 	} from './staking';
+	import { collectCalls, fetchRewards, setRewardCalls, type Reward } from './rewards';
 
 	let { token = $bindable(null), onchange }: { token: StakeToken | null; onchange?: () => void } =
 		$props();
@@ -51,14 +53,18 @@
 	let dialog = $state<HTMLDialogElement>();
 	let staking = $state<Staking | null>(null);
 	let stake = $state.raw<Stake | null>(null);
+	let rewards = $state.raw<Reward[]>([]);
 	let liquid = $state(0n);
 	let owner = $state('');
 	/** The owner's own staking contract, deployed and not open yet. */
 	let fresh = $state<{ id?: string; sent?: boolean; lost?: boolean }>({});
 	let loaded = $state(false);
 
-	let mode = $state<'stake' | 'unstake'>('stake');
+	let mode = $state<'stake' | 'unstake' | 'delegate'>('stake');
 	let text = $state('');
+	let to = $state('');
+	let pay = $state('');
+	let hours = $state('24');
 	let days = $state('28');
 	let parts = $state('4');
 	let busy = $state('');
@@ -72,6 +78,15 @@
 	const okAmount = $derived(units !== null && units > 0n && units <= most);
 	const mine = $derived(!!did && owner === did && !!auth.value?.aioha);
 	const whole = (t: string) => (/^\d{1,5}$/.test(t) && +t >= 1 && +t <= 18_250 ? +t : null);
+	const payUnits = $derived(token ? toUnits(pay, token.decimals) : null);
+	const okPay = $derived(
+		payUnits !== null && /^\d{1,3}$/.test(hours) && +hours >= 1 && +hours <= 720
+	);
+	const okTo = $derived(/^[a-z][a-z0-9.-]{2,15}$/.test(to) && `hive:${to}` !== did);
+	/** "3,200 NEOXAG every 24 hours, 1.6% a year" */
+	const rate = (r: Reward) =>
+		`${formatUnits(r.units, r.decimals)} ${r.label} every ${r.hours === 1 ? 'hour' : `${r.hours} hours`}` +
+		(r.yearly === null ? '' : `, ${r.yearly.toFixed(r.yearly < 10 ? 1 : 0)}% a year now`);
 	const okRules = $derived(whole(days) !== null && whole(parts) !== null);
 	const now = () => Date.now() / 1000;
 	const when = (seconds: number) =>
@@ -88,12 +103,15 @@
 				fetchLiquid(t.contractId, did)
 			]);
 			const s = found[t.contractId] ?? null;
-			const rows = s ? await fetchStake(s.contract, did) : null;
+			const [rows, earned] = s
+				? await Promise.all([fetchStake(s.contract, did), fetchRewards(s, did, now())])
+				: [null, []];
 			let next: typeof fresh = {};
 			if (!s && has.owner === did && filesOpen())
 				next = await deployed(t.contractId, 'stake', did, (await chainNow()).block);
 			if (mark !== look) return;
 			[staking, stake, liquid, owner, fresh] = [s, rows, has.liquid, has.owner, next];
+			rewards = earned;
 			[loaded, trouble] = [true, ''];
 		} catch (e) {
 			if (mark === look) trouble = e instanceof Error ? e.message : String(e);
@@ -105,6 +123,7 @@
 		look++;
 		[staking, stake, liquid, owner, fresh, loaded] = [null, null, 0n, '', {}, false];
 		[mode, text, busy, error, trouble, done] = ['stake', '', '', '', '', ''];
+		[rewards, to, pay, hours] = [[], '', '', '24'];
 		dialog?.showModal();
 		load();
 		const timer = setInterval(() => !busy && load(), 10_000);
@@ -141,6 +160,8 @@
 	function go() {
 		if (!staking || !okAmount || !units) return;
 		if (mode === 'stake') send('go', stakeCalls(staking, did, units), 'Staked.');
+		else if (mode === 'delegate')
+			send('go', delegateCalls(staking, to, units), `Delegated to ${to}.`);
 		else send('go', unstakeCalls(staking, units), 'Your tokens are on their way out.');
 	}
 
@@ -194,7 +215,35 @@
 							value={show(stake.received)}
 						/>
 					{/if}
+					{#each rewards.filter((r) => r.units > 0n) as r (r.token)}
+						<StatRow
+							label="All stakers earn"
+							hint="New tokens, shared by stake all the time. What is delegated to you counts for you, what you delegate counts for whoever has it. The token's owner sets it and can change it."
+							value={rate(r)}
+						/>
+					{/each}
 				</div>
+
+				{#each rewards.filter((r) => r.owed > 0n || r.share > 0) as r (r.token)}
+					<div class="line">
+						<div>
+							<strong>{formatUnits(r.owed, r.decimals)} {r.label}</strong>
+							<span class="note">
+								earned{r.units > 0n && r.share > 0
+									? `, you get ${(r.share * 100).toFixed(r.share < 0.1 ? 2 : 1)}% of it`
+									: ''}
+							</span>
+						</div>
+						<Button
+							variant="soft"
+							loading={busy === `r${r.token}`}
+							disabled={!!busy || r.owed === 0n}
+							onclick={() =>
+								send(`r${r.token}`, collectCalls(staking!, r.token, did), 'Collected.')}
+							>Collect</Button
+						>
+					</div>
+				{/each}
 
 				{#if staking.otherCode}
 					<Notice tone="warn" title="This staking contract has other code, or is about to.">
@@ -203,13 +252,20 @@
 				{/if}
 
 				<Segmented
-					ariaLabel="Stake or unstake"
+					ariaLabel="What to do"
 					bind:value={mode}
 					items={[
 						{ value: 'stake', label: 'Stake' },
-						{ value: 'unstake', label: 'Unstake' }
+						{ value: 'unstake', label: 'Unstake' },
+						...(staking.delegation ? [{ value: 'delegate' as const, label: 'Delegate' }] : [])
 					]}
 				/>
+				{#if mode === 'delegate'}
+					<label class="field">
+						<span>To which Hive account</span>
+						<input autocomplete="off" autocapitalize="off" placeholder="alice" bind:value={to} />
+					</label>
+				{/if}
 				<label class="field">
 					<span>Amount</span>
 					<span class="row">
@@ -234,14 +290,21 @@
 				<p class="note">
 					Unstaking takes {duration(staking.cooldown)}{staking.installments > 1
 						? `, paid out in ${staking.installments} equal parts`
-						: ''}. Staking pays no interest by itself. The staking contract belongs to the token's
-					owner, who can give it other code with 48 hours' notice.
+						: ''}, as the token's owner set it for good.{mode === 'delegate'
+						? ' What you delegate stays yours. Whoever has it gets its rewards.'
+						: ''}
+					{rewards.some((r) => r.units > 0n) ? '' : 'Nothing is paid for staking this token now.'} The
+					staking contract belongs to the token's owner, who can give it other code with 48 hours' notice.
 				</p>
 				<Button
 					variant="primary"
 					loading={busy === 'go'}
-					disabled={!!busy || !okAmount || (mode === 'stake' && staking.otherCode)}
-					onclick={go}>{mode === 'stake' ? 'Stake' : 'Unstake'}</Button
+					disabled={!!busy ||
+						!okAmount ||
+						(mode === 'stake' && staking.otherCode) ||
+						(mode === 'delegate' && !okTo)}
+					onclick={go}
+					>{mode === 'stake' ? 'Stake' : mode === 'unstake' ? 'Unstake' : 'Delegate'}</Button
 				>
 
 				{#if stake.unstaking.length || stake.returning.length}
@@ -321,6 +384,42 @@
 						</div>
 					{/each}
 				{/if}
+
+				{#if mine && !staking.otherCode}
+					<details>
+						<summary>What stakers earn (you own this token)</summary>
+						<p class="note">
+							New {token.label} for all stakers together, shared by stake. You can change or end it at
+							any time, what is earned until then stays theirs. It stops at the token's maximum.
+						</p>
+						<div class="row">
+							<label class="field">
+								<span>{token.label}, 0 ends it</span>
+								<input inputmode="decimal" autocomplete="off" placeholder="0" bind:value={pay} />
+							</label>
+							<label class="field">
+								<span>every how many hours</span>
+								<input inputmode="numeric" autocomplete="off" bind:value={hours} />
+							</label>
+						</div>
+						{#if pay && !okPay}
+							<p class="note">
+								An amount with at most {token.decimals} decimals, and 1 to 720 hours.
+							</p>
+						{/if}
+						<Button
+							variant="soft"
+							loading={busy === 'pay'}
+							disabled={!!busy || !okPay}
+							onclick={() =>
+								send(
+									'pay',
+									setRewardCalls(staking!, { units: payUnits!, hours: +hours }, rewards),
+									payUnits ? 'Stakers earn this from now on.' : 'Rewards have ended.'
+								)}>Set</Button
+						>
+					</details>
+				{/if}
 			{:else if mine && filesOpen()}
 				<p class="text">
 					Staking is off for this token. You can switch it on once. The two numbers cannot be
@@ -338,7 +437,7 @@
 					{okRules
 						? `An unstake pays one part every ${duration((+days * 86_400) / +parts)}.`
 						: 'Both must be whole numbers from 1 to 18,250.'}
-					Staking pays no interest by itself.
+					What stakers earn you can set once staking is on, and change later.
 				</p>
 				{#if fresh.lost}
 					<Notice tone="warn" title="The last try did not come through.">
@@ -456,6 +555,20 @@
 		color: var(--alt-tx);
 		font: inherit;
 		font-size: 18px;
+	}
+	details {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+	summary {
+		cursor: pointer;
+		font-size: 14px;
+		font-weight: 700;
+	}
+	details .row {
+		align-items: flex-end;
+		margin: 10px 0;
 	}
 	.note,
 	.text {

@@ -2,8 +2,10 @@
 	import { onMount, untrack } from 'svelte';
 	import type { Aioha } from '@aioha/aioha';
 	import { getAuth } from '$lib/auth/store';
+	import { sendCalls } from '$lib/magiTransactions/contractCalls';
 	import { awaitL2Result } from '$lib/magiTransactions/l2Result';
 	import { formatUnits } from '$lib/pools/listing';
+	import { heRewards, rewardCalls, type HeReward } from '$lib/staking/rewards';
 	import Button from '$lib/ui/Button.svelte';
 	import Card from '$lib/ui/Card.svelte';
 	import Notice from '$lib/ui/Notice.svelte';
@@ -35,6 +37,12 @@
 	/** The two machines disagreed, which ends the request. */
 	let voided = $state(false);
 	let sure = $state(false);
+	/** What goes on earning when the token goes live, and what cannot yet. */
+	let earn = $state.raw<Awaited<ReturnType<typeof rewardCalls>> | null>(null);
+	let withRewards = $state(true);
+
+	const rate = (r: HeReward) =>
+		`${formatUnits(r.units, r.decimals)} ${r.pays} every ${r.hours === 1 ? 'hour' : `${r.hours} hours`}`;
 
 	const token = $derived(tokens?.find((t) => t.symbol === symbol));
 	const amount = (units: bigint) => formatUnits(units, m?.entry?.decimals ?? 0);
@@ -148,6 +156,12 @@
 		if (now.step !== 'request') voided = false;
 		else if (m?.step === 'snapshot' && !now.lapsed && busy !== 'cancel') voided = true;
 		m = now;
+		if (now.step === 'finalize') {
+			const found = (await heRewards(asked)).stakers;
+			const next = await rewardCalls(now, account, found);
+			if (asked !== symbol || account !== me) return;
+			earn = next;
+		}
 		const id = now.entry ? `${now.name}/${now.entry.block}` : '';
 		if (id === listsFor || !now.entry) return now;
 		const files = await fetchSnapshot(now.name, now.entry.block);
@@ -162,6 +176,8 @@
 		symbol = s;
 		m = null;
 		seen = null;
+		earn = null;
+		withRewards = true;
 		lists = null;
 		listsFor = '';
 		error = trouble = '';
@@ -226,6 +242,8 @@
 					return deploy(wallet, me, shown);
 				if (shown.step === 'token_batches' || shown.step === 'stake_batches')
 					return sendBatches(wallet, me, shown, batches!);
+				if (shown.step === 'finalize' && withRewards && earn?.calls.length)
+					return sendCalls(auth.value, [callFor(shown)!, ...earn.calls]);
 				return send(wallet, me, callFor(shown)!);
 			},
 			'next'
@@ -344,8 +362,8 @@
 								tone="warn"
 								title={`Rewards for ${seen.rewards.join(' and for ')} do not move.`}
 							>
-								Balances and stakes do. Hive Engine goes on paying rewards in the old token, and
-								nothing earned there after your click counts here.
+								Balances and stakes do. Hive Engine goes on paying these rewards in the old token,
+								and nothing earned there after your click counts here.
 							</Notice>
 						{/if}
 						{#if seen && stuck >= 1}
@@ -363,6 +381,13 @@
 						{#if token.stakingEnabled}
 							<StatRow label="With staked tokens" value={seen.stakers.toLocaleString('en-US')} />
 						{/if}
+						{#each seen.earn as r (r.pays + r.staked)}
+							<StatRow
+								label={r.staked === symbol ? 'Stakers earn' : `Stakers of ${r.staked} earn`}
+								hint={`The same amounts go on here from the day the ${r.pays === r.staked ? 'token is' : 'two tokens are'} live. Shared by stake at all times, without the lottery.`}
+								value={rate(r)}
+							/>
+						{/each}
 						<StatRow
 							label="In Hive Engine pools"
 							hint="Goes to the owners of the pool shares, by their share. The other side of the pool stays on Hive Engine."
@@ -451,6 +476,21 @@
 						{hbd} are on your Magi account now.
 					{/if}
 				</p>
+				{#if m.step === 'finalize' && earn}
+					{#each earn.starts as r (r.pays + r.staked)}
+						<label class="earn">
+							<input type="checkbox" bind:checked={withRewards} />
+							Stakers{r.staked === symbol ? '' : ` of ${r.staked}`} go on earning {rate(r)}, as on
+							Hive Engine. You can change it later.
+						</label>
+					{/each}
+					{#each earn.later as r (r.pays + r.staked)}
+						<p class="note">
+							{rate(r)} for stakers of {r.staked}: this starts once {r.pays} and {r.staked} are both on
+							Magi and their owners say so.
+						</p>
+					{/each}
+				{/if}
 				{#if waiting}
 					<Spinner label="Waiting" />
 				{:else if BUTTON[m.step]}
@@ -460,6 +500,7 @@
 						disabled={!!busy ||
 							!!trouble ||
 							(needsLists && !lists) ||
+							(m.step === 'finalize' && !earn) ||
 							(m.step === 'request' && !seen)}
 						onclick={next}>{BUTTON[m.step]}</Button
 					>
@@ -529,6 +570,21 @@
 	}
 	.text {
 		margin: 0 0 1rem;
+	}
+	.earn {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.6rem;
+		margin: 0 0 1rem;
+	}
+	.earn input {
+		flex: none;
+		margin-top: 0.25rem;
+	}
+	.note {
+		margin: 0 0 1rem;
+		font-size: 13px;
+		color: var(--dash-text-muted);
 	}
 	details {
 		margin-top: 0.75rem;

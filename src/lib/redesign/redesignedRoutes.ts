@@ -36,7 +36,6 @@ const REDESIGNED: Record<string, PageWidth> = {
 	'/stake': 'task',
 	'/custom-tokens': 'wide',
 	'/migrate': 'task',
-	'/new-token': 'task',
 	'/market': 'wide',
 	'/witness-assistant': 'wide',
 	'/preferences': 'task'

@@ -1,9 +1,9 @@
 {
 	"builds": {
-		"new": "bafkreidb7gx5proor6ipkmgnjen3nklufjck2pwg46wfb75wnojqef2rl4",
+		"new": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
 		"pool": "bafkreicbojeeyvadnmwpubrucxilf2drx77a3ra2u2ptxcsl3d2q2posw4",
-		"stake": "bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e",
-		"token": "bafkreiaad2yrqaytyibc42wvdu53vwayn6gixncvw3skqonpwlbodycliu"
+		"stake": "bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by",
+		"token": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi"
 	},
 	"leo": [
 		{
@@ -18,7 +18,7 @@
 					"lst-tok-leo": null
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": "31",
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
 					"c|leo": null,
 					"e|leo": null,
 					"f|leo": null,
@@ -38,7 +38,7 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				}
 			]
@@ -55,7 +55,7 @@
 					"lst-tok-leo": null
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": "31",
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
 					"c|leo": null,
 					"e|leo": "313030307c4c454f20546f6b656e7c337c353030303030307c313030303030307c3435303030307c337c317c333236313434383166366162663263623134323166623961633364623563633834346636666162366437343539393866626137363532646638306431383330647c3531383430302f332f312f3137323830302f362f312f33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
 					"f|leo": null,
@@ -75,7 +75,7 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				}
 			]
@@ -92,7 +92,7 @@
 					"lst-tok-leo": null
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": "31",
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
 					"c|leo": null,
 					"e|leo": "313030307c4c454f20546f6b656e7c337c353030303030307c313030303030307c3435303030307c337c317c333236313434383166366162663263623134323166623961633364623563633834346636666162366437343539393866626137363532646638306431383330647c3531383430302f332f312f3137323830302f362f312f33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
 					"f|leo": null,
@@ -110,6 +110,7 @@
 					"mig": null,
 					"mig_cur": null,
 					"owner": null,
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": null,
 					"supply": null,
 					"token_decimals": null,
 					"token_max_supply": null,
@@ -124,12 +125,12 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaad2yrqaytyibc42wvdu53vwayn6gixncvw3skqonpwlbodycliu",
+					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -146,7 +147,7 @@
 					"lst-tok-leo": null
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": "31",
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
 					"c|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
 					"e|leo": "313030307c4c454f20546f6b656e7c337c353030303030307c313030303030307c3435303030307c337c317c333236313434383166366162663263623134323166623961633364623563633834346636666162366437343539393866626137363532646638306431383330647c3531383430302f332f312f3137323830302f362f312f33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
 					"f|leo": null,
@@ -164,6 +165,7 @@
 					"mig": "72756e",
 					"mig_cur": "307c307c7c33323631343438316636616266326362313432316662396163336462356363383434663666616236643734353939386662613736353264663830643138333064",
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": null,
 					"supply": "00",
 					"token_decimals": "03",
 					"token_max_supply": "4c4b40",
@@ -178,12 +180,12 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaad2yrqaytyibc42wvdu53vwayn6gixncvw3skqonpwlbodycliu",
+					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -200,7 +202,7 @@
 					"lst-tok-leo": null
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": "31",
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
 					"c|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
 					"e|leo": "313030307c4c454f20546f6b656e7c337c353030303030307c313030303030307c3435303030307c337c317c333236313434383166366162663263623134323166623961633364623563633834346636666162366437343539393866626137363532646638306431383330647c3531383430302f332f312f3137323830302f362f312f33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
 					"f|leo": null,
@@ -218,6 +220,7 @@
 					"mig": "72756e",
 					"mig_cur": "307c307c7c33323631343438316636616266326362313432316662396163336462356363383434663666616236643734353939386662613736353264663830643138333064",
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": null,
 					"supply": "00",
 					"token_decimals": "03",
 					"token_max_supply": "4c4b40",
@@ -226,10 +229,18 @@
 				"vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": {
 					"cfg": null,
 					"d|carol|alice": null,
+					"e|alice": null,
+					"e|carol": null,
 					"i|alice": null,
 					"i|carol": null,
 					"mig": null,
 					"mig_cur": null,
+					"pools": null,
+					"power": null,
+					"p|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
+					"rules": null,
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|alice": null,
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|carol": null,
 					"s|alice": null,
 					"s|carol": null,
 					"u|carol|0001": null,
@@ -245,17 +256,17 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaad2yrqaytyibc42wvdu53vwayn6gixncvw3skqonpwlbodycliu",
+					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
 					"owner": "hive:leo.tokens"
 				},
 				{
 					"id": "vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx",
-					"code": "bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e",
+					"code": "bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -272,7 +283,7 @@
 					"lst-tok-leo": null
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": "31",
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
 					"c|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
 					"e|leo": "313030307c4c454f20546f6b656e7c337c353030303030307c313030303030307c3435303030307c337c317c333236313434383166366162663263623134323166623961633364623563633834346636666162366437343539393866626137363532646638306431383330647c3531383430302f332f312f3137323830302f362f312f33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
 					"f|leo": null,
@@ -290,6 +301,7 @@
 					"mig": "72756e",
 					"mig_cur": "307c307c7c33323631343438316636616266326362313432316662396163336462356363383434663666616236643734353939386662613736353264663830643138333064",
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": null,
 					"supply": "00",
 					"token_decimals": "03",
 					"token_max_supply": "4c4b40",
@@ -298,10 +310,18 @@
 				"vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": {
 					"cfg": "6c656f7c4c454f7c746573746e65747c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c3435303030307c367c31",
 					"d|carol|alice": null,
+					"e|alice": null,
+					"e|carol": null,
 					"i|alice": null,
 					"i|carol": null,
 					"mig": "72756e",
 					"mig_cur": "307c307c307c7c33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
+					"pools": null,
+					"power": null,
+					"p|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
+					"rules": "3531383430307c337c317c313732383030",
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|alice": null,
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|carol": null,
 					"s|alice": null,
 					"s|carol": null,
 					"u|carol|0001": null,
@@ -317,17 +337,17 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaad2yrqaytyibc42wvdu53vwayn6gixncvw3skqonpwlbodycliu",
+					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
 					"owner": "hive:leo.tokens"
 				},
 				{
 					"id": "vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx",
-					"code": "bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e",
+					"code": "bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -344,7 +364,7 @@
 					"lst-tok-leo": null
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": "31",
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
 					"c|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
 					"e|leo": "313030307c4c454f20546f6b656e7c337c353030303030307c313030303030307c3435303030307c337c317c333236313434383166366162663263623134323166623961633364623563633834346636666162366437343539393866626137363532646638306431383330647c3531383430302f332f312f3137323830302f362f312f33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
 					"f|leo": null,
@@ -362,6 +382,7 @@
 					"mig": "646f6e65",
 					"mig_cur": "317c337c6c656f2e746f6b656e737c30303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030",
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": null,
 					"supply": "086470",
 					"token_decimals": "03",
 					"token_max_supply": "4c4b40",
@@ -370,10 +391,18 @@
 				"vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": {
 					"cfg": "6c656f7c4c454f7c746573746e65747c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c3435303030307c367c31",
 					"d|carol|alice": null,
+					"e|alice": null,
+					"e|carol": null,
 					"i|alice": null,
 					"i|carol": null,
 					"mig": "72756e",
 					"mig_cur": "307c307c307c7c33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
+					"pools": null,
+					"power": null,
+					"p|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
+					"rules": "3531383430307c337c317c313732383030",
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|alice": null,
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|carol": null,
 					"s|alice": null,
 					"s|carol": null,
 					"u|carol|0001": null,
@@ -389,17 +418,17 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaad2yrqaytyibc42wvdu53vwayn6gixncvw3skqonpwlbodycliu",
+					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
 					"owner": "hive:leo.tokens"
 				},
 				{
 					"id": "vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx",
-					"code": "bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e",
+					"code": "bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -416,7 +445,7 @@
 					"lst-tok-leo": null
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": "31",
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
 					"c|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
 					"e|leo": "313030307c4c454f20546f6b656e7c337c353030303030307c313030303030307c3435303030307c337c317c333236313434383166366162663263623134323166623961633364623563633834346636666162366437343539393866626137363532646638306431383330647c3531383430302f332f312f3137323830302f362f312f33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
 					"f|leo": null,
@@ -434,6 +463,7 @@
 					"mig": "646f6e65",
 					"mig_cur": "317c337c6c656f2e746f6b656e737c30303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030",
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": null,
 					"supply": "086470",
 					"token_decimals": "03",
 					"token_max_supply": "4c4b40",
@@ -442,10 +472,18 @@
 				"vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": {
 					"cfg": "6c656f7c4c454f7c746573746e65747c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c3435303030307c367c31",
 					"d|carol|alice": "3430303030",
+					"e|alice": null,
+					"e|carol": "3630303030",
 					"i|alice": "3430303030",
 					"i|carol": null,
 					"mig": "646f6e65",
 					"mig_cur": null,
+					"pools": null,
+					"power": "343030303030",
+					"p|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
+					"rules": "3531383430307c337c317c313732383030",
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|alice": null,
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|carol": null,
 					"s|alice": "323030303030",
 					"s|carol": "3530303030",
 					"u|carol|0001": "39303030302f33303030302f332f313739373938373630302f313732383030",
@@ -461,17 +499,17 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaad2yrqaytyibc42wvdu53vwayn6gixncvw3skqonpwlbodycliu",
+					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
 					"owner": "hive:leo.tokens"
 				},
 				{
 					"id": "vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx",
-					"code": "bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e",
+					"code": "bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -488,7 +526,7 @@
 					"lst-tok-leo": null
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": "31",
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
 					"c|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
 					"e|leo": "313030307c4c454f20546f6b656e7c337c353030303030307c313030303030307c3435303030307c337c317c333236313434383166366162663263623134323166623961633364623563633834346636666162366437343539393866626137363532646638306431383330647c3531383430302f332f312f3137323830302f362f312f33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
 					"f|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
@@ -506,6 +544,7 @@
 					"mig": "6c697665",
 					"mig_cur": "317c337c6c656f2e746f6b656e737c30303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030",
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": "343030307c333630307c313739373938343030307c307c30",
 					"supply": "0f4240",
 					"token_decimals": "03",
 					"token_max_supply": "4c4b40",
@@ -514,10 +553,18 @@
 				"vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": {
 					"cfg": "6c656f7c4c454f7c746573746e65747c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c3435303030307c367c31",
 					"d|carol|alice": "3430303030",
+					"e|alice": null,
+					"e|carol": "3630303030",
 					"i|alice": "3430303030",
 					"i|carol": null,
-					"mig": "646f6e65",
+					"mig": "6c697665",
 					"mig_cur": null,
+					"pools": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
+					"power": "343030303030",
+					"p|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": "307c307c317c343030307c333630307c313739373938343030307c30",
+					"rules": "3531383430307c337c317c313732383030",
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|alice": null,
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|carol": null,
 					"s|alice": "323030303030",
 					"s|carol": "3530303030",
 					"u|carol|0001": "39303030302f33303030302f332f313739373938373630302f313732383030",
@@ -533,17 +580,17 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaad2yrqaytyibc42wvdu53vwayn6gixncvw3skqonpwlbodycliu",
+					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
 					"owner": "hive:leo.tokens"
 				},
 				{
 					"id": "vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx",
-					"code": "bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e",
+					"code": "bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -560,7 +607,7 @@
 					"lst-tok-leo": null
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": "31",
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
 					"c|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
 					"e|leo": "313030307c4c454f20546f6b656e7c337c353030303030307c313030303030307c3435303030307c337c317c333236313434383166366162663263623134323166623961633364623563633834346636666162366437343539393866626137363532646638306431383330647c3531383430302f332f312f3137323830302f362f312f33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
 					"f|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
@@ -578,6 +625,7 @@
 					"mig": "6c697665",
 					"mig_cur": "317c337c6c656f2e746f6b656e737c30303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030",
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": "343030307c333630307c313739373938343030307c307c30",
 					"supply": "0f4240",
 					"token_decimals": "03",
 					"token_max_supply": "4c4b40",
@@ -586,10 +634,18 @@
 				"vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": {
 					"cfg": "6c656f7c4c454f7c746573746e65747c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c3435303030307c367c31",
 					"d|carol|alice": "3430303030",
+					"e|alice": null,
+					"e|carol": "3630303030",
 					"i|alice": "3430303030",
 					"i|carol": null,
-					"mig": "646f6e65",
+					"mig": "6c697665",
 					"mig_cur": null,
+					"pools": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
+					"power": "343030303030",
+					"p|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": "307c307c317c343030307c333630307c313739373938343030307c30",
+					"rules": "3531383430307c337c317c313732383030",
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|alice": null,
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|carol": null,
 					"s|alice": "323030303030",
 					"s|carol": "3530303030",
 					"u|carol|0001": "39303030302f33303030302f332f313739373938373630302f313732383030",
@@ -605,17 +661,17 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaad2yrqaytyibc42wvdu53vwayn6gixncvw3skqonpwlbodycliu",
+					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
 					"owner": "hive:leo.tokens"
 				},
 				{
 					"id": "vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx",
-					"code": "bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e",
+					"code": "bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -632,7 +688,7 @@
 					"lst-tok-leo": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c"
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": "31",
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
 					"c|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
 					"e|leo": "313030307c4c454f20546f6b656e7c337c353030303030307c313030303030307c3435303030307c337c317c333236313434383166366162663263623134323166623961633364623563633834346636666162366437343539393866626137363532646638306431383330647c3531383430302f332f312f3137323830302f362f312f33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
 					"f|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
@@ -650,6 +706,7 @@
 					"mig": "6c697665",
 					"mig_cur": "317c337c6c656f2e746f6b656e737c30303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030",
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": "343030307c333630307c313739373938343030307c307c30",
 					"supply": "0f4240",
 					"token_decimals": "03",
 					"token_max_supply": "4c4b40",
@@ -658,10 +715,18 @@
 				"vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": {
 					"cfg": "6c656f7c4c454f7c746573746e65747c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c3435303030307c367c31",
 					"d|carol|alice": "3430303030",
+					"e|alice": null,
+					"e|carol": "3630303030",
 					"i|alice": "3430303030",
 					"i|carol": null,
-					"mig": "646f6e65",
+					"mig": "6c697665",
 					"mig_cur": null,
+					"pools": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
+					"power": "343030303030",
+					"p|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": "307c307c317c343030307c333630307c313739373938343030307c30",
+					"rules": "3531383430307c337c317c313732383030",
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|alice": null,
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|carol": null,
 					"s|alice": "323030303030",
 					"s|carol": "3530303030",
 					"u|carol|0001": "39303030302f33303030302f332f313739373938373630302f313732383030",
@@ -677,17 +742,17 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaad2yrqaytyibc42wvdu53vwayn6gixncvw3skqonpwlbodycliu",
+					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
 					"owner": "hive:leo.tokens"
 				},
 				{
 					"id": "vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx",
-					"code": "bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e",
+					"code": "bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -704,7 +769,7 @@
 					"lst-tok-leo": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c"
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": "31",
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
 					"c|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
 					"e|leo": "313030307c4c454f20546f6b656e7c337c353030303030307c313030303030307c3435303030307c337c317c333236313434383166366162663263623134323166623961633364623563633834346636666162366437343539393866626137363532646638306431383330647c3531383430302f332f312f3137323830302f362f312f33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
 					"f|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
@@ -722,6 +787,7 @@
 					"mig": "6c697665",
 					"mig_cur": "317c337c6c656f2e746f6b656e737c30303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030",
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": "343030307c333630307c313739373938343030307c307c30",
 					"supply": "0f4240",
 					"token_decimals": "03",
 					"token_max_supply": "4c4b40",
@@ -738,10 +804,18 @@
 				"vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": {
 					"cfg": "6c656f7c4c454f7c746573746e65747c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c3435303030307c367c31",
 					"d|carol|alice": "3430303030",
+					"e|alice": null,
+					"e|carol": "3630303030",
 					"i|alice": "3430303030",
 					"i|carol": null,
-					"mig": "646f6e65",
+					"mig": "6c697665",
 					"mig_cur": null,
+					"pools": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
+					"power": "343030303030",
+					"p|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": "307c307c317c343030307c333630307c313739373938343030307c30",
+					"rules": "3531383430307c337c317c313732383030",
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|alice": null,
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|carol": null,
 					"s|alice": "323030303030",
 					"s|carol": "3530303030",
 					"u|carol|0001": "39303030302f33303030302f332f313739373938373630302f313732383030",
@@ -757,12 +831,12 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaad2yrqaytyibc42wvdu53vwayn6gixncvw3skqonpwlbodycliu",
+					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -772,7 +846,7 @@
 				},
 				{
 					"id": "vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx",
-					"code": "bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e",
+					"code": "bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -789,7 +863,7 @@
 					"lst-tok-leo": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c"
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": "31",
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
 					"c|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
 					"e|leo": "313030307c4c454f20546f6b656e7c337c353030303030307c313030303030307c3435303030307c337c317c333236313434383166366162663263623134323166623961633364623563633834346636666162366437343539393866626137363532646638306431383330647c3531383430302f332f312f3137323830302f362f312f33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
 					"f|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
@@ -807,6 +881,7 @@
 					"mig": "6c697665",
 					"mig_cur": "317c337c6c656f2e746f6b656e737c30303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030",
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": "343030307c333630307c313739373938343030307c307c30",
 					"supply": "0f4240",
 					"token_decimals": "03",
 					"token_max_supply": "4c4b40",
@@ -823,10 +898,18 @@
 				"vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": {
 					"cfg": "6c656f7c4c454f7c746573746e65747c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c3435303030307c367c31",
 					"d|carol|alice": "3430303030",
+					"e|alice": null,
+					"e|carol": "3630303030",
 					"i|alice": "3430303030",
 					"i|carol": null,
-					"mig": "646f6e65",
+					"mig": "6c697665",
 					"mig_cur": null,
+					"pools": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
+					"power": "343030303030",
+					"p|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": "307c307c317c343030307c333630307c313739373938343030307c30",
+					"rules": "3531383430307c337c317c313732383030",
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|alice": null,
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|carol": null,
 					"s|alice": "323030303030",
 					"s|carol": "3530303030",
 					"u|carol|0001": "39303030302f33303030302f332f313739373938373630302f313732383030",
@@ -842,12 +925,12 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaad2yrqaytyibc42wvdu53vwayn6gixncvw3skqonpwlbodycliu",
+					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -857,7 +940,7 @@
 				},
 				{
 					"id": "vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx",
-					"code": "bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e",
+					"code": "bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -874,7 +957,7 @@
 					"lst-tok-leo": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c767363314263346e5144483743415767474239553652567444455a6461567758633364425855"
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": "31",
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
 					"c|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
 					"e|leo": "313030307c4c454f20546f6b656e7c337c353030303030307c313030303030307c3435303030307c337c317c333236313434383166366162663263623134323166623961633364623563633834346636666162366437343539393866626137363532646638306431383330647c3531383430302f332f312f3137323830302f362f312f33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
 					"f|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
@@ -892,6 +975,7 @@
 					"mig": "6c697665",
 					"mig_cur": "317c337c6c656f2e746f6b656e737c30303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030",
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": "343030307c333630307c313739373938343030307c307c30",
 					"supply": "0f4240",
 					"token_decimals": "03",
 					"token_max_supply": "4c4b40",
@@ -908,10 +992,18 @@
 				"vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": {
 					"cfg": "6c656f7c4c454f7c746573746e65747c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c3435303030307c367c31",
 					"d|carol|alice": "3430303030",
+					"e|alice": null,
+					"e|carol": "3630303030",
 					"i|alice": "3430303030",
 					"i|carol": null,
-					"mig": "646f6e65",
+					"mig": "6c697665",
 					"mig_cur": null,
+					"pools": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
+					"power": "343030303030",
+					"p|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": "307c307c317c343030307c333630307c313739373938343030307c30",
+					"rules": "3531383430307c337c317c313732383030",
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|alice": null,
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|carol": null,
 					"s|alice": "323030303030",
 					"s|carol": "3530303030",
 					"u|carol|0001": "39303030302f33303030302f332f313739373938373630302f313732383030",
@@ -927,12 +1019,12 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaad2yrqaytyibc42wvdu53vwayn6gixncvw3skqonpwlbodycliu",
+					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -942,7 +1034,7 @@
 				},
 				{
 					"id": "vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx",
-					"code": "bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e",
+					"code": "bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -959,7 +1051,7 @@
 					"lst-tok-leo": "307c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c767363314263346e5144483743415767474239553652567444455a6461567758633364425855"
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": "31",
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
 					"c|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
 					"e|leo": "313030307c4c454f20546f6b656e7c337c353030303030307c313030303030307c3435303030307c337c317c333236313434383166366162663263623134323166623961633364623563633834346636666162366437343539393866626137363532646638306431383330647c3531383430302f332f312f3137323830302f362f312f33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
 					"f|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
@@ -977,6 +1069,7 @@
 					"mig": "6c697665",
 					"mig_cur": "317c337c6c656f2e746f6b656e737c30303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030",
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": "343030307c333630307c313739373938343030307c307c30",
 					"supply": "0f4240",
 					"token_decimals": "03",
 					"token_max_supply": "4c4b40",
@@ -993,10 +1086,18 @@
 				"vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": {
 					"cfg": "6c656f7c4c454f7c746573746e65747c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c3435303030307c367c31",
 					"d|carol|alice": "3430303030",
+					"e|alice": null,
+					"e|carol": "3630303030",
 					"i|alice": "3430303030",
 					"i|carol": null,
-					"mig": "646f6e65",
+					"mig": "6c697665",
 					"mig_cur": null,
+					"pools": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
+					"power": "343030303030",
+					"p|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": "307c307c317c343030307c333630307c313739373938343030307c30",
+					"rules": "3531383430307c337c317c313732383030",
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|alice": null,
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|carol": null,
 					"s|alice": "323030303030",
 					"s|carol": "3530303030",
 					"u|carol|0001": "39303030302f33303030302f332f313739373938373630302f313732383030",
@@ -1012,12 +1113,12 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaad2yrqaytyibc42wvdu53vwayn6gixncvw3skqonpwlbodycliu",
+					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -1027,7 +1128,7 @@
 				},
 				{
 					"id": "vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx",
-					"code": "bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e",
+					"code": "bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -1047,7 +1148,7 @@
 					"lst-tok-newcoin": null
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": null,
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": null,
 					"c|newcoin": null,
 					"e|newcoin": null,
 					"f|newcoin": null,
@@ -1067,7 +1168,7 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				}
 			]
@@ -1084,7 +1185,7 @@
 					"lst-tok-newcoin": null
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": null,
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": null,
 					"c|newcoin": null,
 					"e|newcoin": null,
 					"f|newcoin": null,
@@ -1102,6 +1203,7 @@
 					"mig": null,
 					"mig_cur": null,
 					"owner": null,
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": null,
 					"supply": null,
 					"token_decimals": null,
 					"token_max_supply": null,
@@ -1116,12 +1218,12 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreidb7gx5proor6ipkmgnjen3nklufjck2pwg46wfb75wnojqef2rl4",
+					"code": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -1138,7 +1240,7 @@
 					"lst-tok-newcoin": null
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": null,
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": null,
 					"c|newcoin": null,
 					"e|newcoin": null,
 					"f|newcoin": null,
@@ -1156,6 +1258,7 @@
 					"mig": null,
 					"mig_cur": null,
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": null,
 					"supply": "00",
 					"token_decimals": "03",
 					"token_max_supply": "0f4240",
@@ -1170,12 +1273,12 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreidb7gx5proor6ipkmgnjen3nklufjck2pwg46wfb75wnojqef2rl4",
+					"code": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -1192,7 +1295,7 @@
 					"lst-tok-newcoin": null
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": null,
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": null,
 					"c|newcoin": null,
 					"e|newcoin": null,
 					"f|newcoin": null,
@@ -1210,6 +1313,7 @@
 					"mig": null,
 					"mig_cur": null,
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": null,
 					"supply": "00",
 					"token_decimals": "03",
 					"token_max_supply": "0f4240",
@@ -1224,12 +1328,12 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreidb7gx5proor6ipkmgnjen3nklufjck2pwg46wfb75wnojqef2rl4",
+					"code": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -1246,7 +1350,7 @@
 					"lst-tok-newcoin": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c"
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": null,
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": null,
 					"c|newcoin": null,
 					"e|newcoin": null,
 					"f|newcoin": null,
@@ -1264,6 +1368,7 @@
 					"mig": null,
 					"mig_cur": null,
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": null,
 					"supply": "00",
 					"token_decimals": "03",
 					"token_max_supply": "0f4240",
@@ -1278,12 +1383,12 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreidb7gx5proor6ipkmgnjen3nklufjck2pwg46wfb75wnojqef2rl4",
+					"code": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -1300,7 +1405,7 @@
 					"lst-tok-newcoin": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c"
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": null,
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": null,
 					"c|newcoin": null,
 					"e|newcoin": null,
 					"f|newcoin": null,
@@ -1318,6 +1423,7 @@
 					"mig": null,
 					"mig_cur": null,
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": null,
 					"supply": "00",
 					"token_decimals": "03",
 					"token_max_supply": "0f4240",
@@ -1340,12 +1446,12 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreidb7gx5proor6ipkmgnjen3nklufjck2pwg46wfb75wnojqef2rl4",
+					"code": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -1367,7 +1473,7 @@
 					"lst-tok-newcoin": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c"
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": null,
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": null,
 					"c|newcoin": null,
 					"e|newcoin": null,
 					"f|newcoin": null,
@@ -1385,6 +1491,7 @@
 					"mig": null,
 					"mig_cur": null,
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": null,
 					"supply": "00",
 					"token_decimals": "03",
 					"token_max_supply": "0f4240",
@@ -1407,12 +1514,12 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreidb7gx5proor6ipkmgnjen3nklufjck2pwg46wfb75wnojqef2rl4",
+					"code": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -1434,7 +1541,7 @@
 					"lst-tok-newcoin": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c767363314263346e5144483743415767474239553652567444455a6461567758633364425855"
 				},
 				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
-					"b|stake|go:bafkreifd6cjg746hokclqiasmfnkmaehwc6eggzpthai2a44uqrkxfvt6e": null,
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": null,
 					"c|newcoin": null,
 					"e|newcoin": null,
 					"f|newcoin": null,
@@ -1452,6 +1559,7 @@
 					"mig": null,
 					"mig_cur": null,
 					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": null,
 					"supply": "00",
 					"token_decimals": "03",
 					"token_max_supply": "0f4240",
@@ -1474,12 +1582,12 @@
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreif36ldlphxmx6qxdf3itpikquapjxrmsxhovjt3k3hdidsoqccpvm",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreidb7gx5proor6ipkmgnjen3nklufjck2pwg46wfb75wnojqef2rl4",
+					"code": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -1491,6 +1599,107 @@
 		}
 	],
 	"pool": "vsc1Bc4nQDH7CAWgGB9U6RVtDEZdaVwXc3dBXU",
+	"rewards": {
+		"at": {
+			"step": "rewards",
+			"state": {
+				"vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr": {
+					"asset-leo": "7b226d617070696e675f636f6e7472616374223a2276736331426254573459755776716b563833674e54485671384a616433784358794a75674d79222c22636861696e223a224d414749222c22646563696d616c73223a337d",
+					"lst-block-leo": "31",
+					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-open": "31",
+					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
+					"lst-tok-leo": "307c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c767363314263346e5144483743415767474239553652567444455a6461567758633364425855"
+				},
+				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
+					"b|stake|go:bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by": "31",
+					"c|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
+					"e|leo": "313030307c4c454f20546f6b656e7c337c353030303030307c313030303030307c3435303030307c337c317c333236313434383166366162663263623134323166623961633364623563633834346636666162366437343539393866626137363532646638306431383330647c3531383430302f332f312f3137323830302f362f312f33393530376364633532653739303739613836333935386261383564653839333639623961303236313239303964373764336633633865323738636563646633",
+					"f|leo": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
+					"net": "746573746e6574",
+					"q|leo": "31303030",
+					"r|leo": "6c656f2e746f6b656e73",
+					"sd|leo": "31",
+					"stop": null,
+					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78"
+				},
+				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
+					"bal|hive:alice": "0186a0",
+					"bal|hive:carol": "03e8",
+					"isInit": "31",
+					"mig": "6c697665",
+					"mig_cur": "317c337c6c656f2e746f6b656e737c30303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030",
+					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": "343030307c333630307c313739373938343030307c307c30",
+					"supply": "0f4240",
+					"token_decimals": "03",
+					"token_max_supply": "4c4b40",
+					"token_symbol": "4c454f"
+				},
+				"vsc1Bc4nQDH7CAWgGB9U6RVtDEZdaVwXc3dBXU": {
+					"a0m": null,
+					"a0n": "686264",
+					"a1m": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
+					"a1n": "6c656f",
+					"mv": "34",
+					"rtr": "76736331425956324c4857734b3872714c483476634d776e506f6d5a6e685663353773574d72"
+				},
+				"vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": {
+					"cfg": "6c656f7c4c454f7c746573746e65747c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c3435303030307c367c31",
+					"d|carol|alice": "3430303030",
+					"e|alice": "3333333334",
+					"e|carol": "3630303030",
+					"i|alice": "3430303030",
+					"i|carol": null,
+					"mig": "6c697665",
+					"mig_cur": null,
+					"pools": "76736331426254573459755776716b563833674e54485671384a616433784358794a75674d79",
+					"power": "333833333334",
+					"p|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": "31323030307c33303030303030303030303030303030303030303030307c317c343030307c333630307c313739373938343030307c30",
+					"rules": "3531383430307c337c317c313732383030",
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|alice": "33303030303030303030303030303030303030303030307c37323030303030303030303030303030303030303030303030303030",
+					"r|vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy|carol": null,
+					"s|alice": "313530303030",
+					"s|carol": "3530303030",
+					"u|carol|0001": "39303030302f33303030302f332f313739373938373630302f313732383030",
+					"u|carol|10000": null,
+					"w|carol|0001": "32303030302f31373938303730343030"
+				}
+			},
+			"contracts": [
+				{
+					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
+					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"owner": "hive:vsc.dao"
+				},
+				{
+					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
+					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"owner": "hive:vsc.dao"
+				},
+				{
+					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
+					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
+					"owner": "hive:leo.tokens"
+				},
+				{
+					"id": "vsc1Bc4nQDH7CAWgGB9U6RVtDEZdaVwXc3dBXU",
+					"code": "bafkreicbojeeyvadnmwpubrucxilf2drx77a3ra2u2ptxcsl3d2q2posw4",
+					"owner": "hive:leo.tokens"
+				},
+				{
+					"id": "vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx",
+					"code": "bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by",
+					"owner": "hive:leo.tokens"
+				}
+			]
+		},
+		"now": 1798002000,
+		"owed": {
+			"alice": 11860,
+			"carol": 5595
+		}
+	},
 	"router": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
 	"stake": "vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx",
 	"token": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy"

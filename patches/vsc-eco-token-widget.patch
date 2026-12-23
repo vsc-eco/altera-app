@@ -1,5 +1,5 @@
 diff --git a/dist/chunk-MWLSRZHW.js b/dist/chunk-MWLSRZHW.js
-index bd11e31..21a1358 100644
+index bd11e31..09bff8a 100644
 --- a/dist/chunk-MWLSRZHW.js
 +++ b/dist/chunk-MWLSRZHW.js
 @@ -4263,7 +4263,9 @@ function MagiTokenPanel(props) {
@@ -49,3 +49,20 @@ index bd11e31..21a1358 100644
    };
    function handleRefresh() {
      setRefreshing(true);
+@@ -4626,7 +4639,7 @@ function MagiAssets(props) {
+           type: "button",
+           className: "magi-token-toolbar-action",
+           title: "Deploy a new collection or token",
+-          onClick: () => setDeployOpen(true),
++          onClick: () => tab === "tokens" && props.onDeployToken ? props.onDeployToken() : setDeployOpen(true),
+           children: [
+             /* @__PURE__ */ jsxs18("svg", { width: "13", height: "13", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: [
+               /* @__PURE__ */ jsx18("line", { x1: "12", y1: "5", x2: "12", y2: "19" }),
+@@ -4669,6 +4682,7 @@ function MagiAssets(props) {
+         client: props.client,
+         serviceUrl: props.deployerUrl,
+         defaultType: tab === "tokens" ? "token" : "nft",
++        lockType: props.onDeployToken ? "nft" : void 0,
+         onClose: () => setDeployOpen(false),
+         onSuccess: () => setDeployOpen(false)
+       }

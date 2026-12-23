@@ -54,6 +54,15 @@ vi.mock('../../client', async () => ({
 	getHbdAssetName: () => 'TBD',
 	isVscTestnet: () => true
 }));
+vi.mock('$lib/tokens/customTokens', async () => ({
+	fetchTokenRegistry: async () => [
+		{
+			contractId: (await import('./fixture/chain.json')).default.token,
+			label: 'LEO',
+			decimals: 3
+		}
+	]
+}));
 vi.mock('./files', async () => {
 	const { builds, pool, leo } = (await import('./fixture/chain.json')).default;
 	return {
@@ -75,6 +84,7 @@ const { readMigration } = await import('./state');
 const { ownTokens, readNewToken } = await import('$lib/newToken/state');
 const { fetchListingState, fetchTokenFacts, parseListing } = await import('$lib/pools/listing');
 const { fetchLiquid, parseStake, totalStaked } = await import('$lib/staking/staking');
+const { fetchRewards } = await import('$lib/staking/rewards');
 
 beforeEach(() => vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} }));
 
@@ -155,5 +165,12 @@ describe('what the site shows', () => {
 		});
 		expect(totalStaked(carol)).toBe(200_000n);
 		expect(parseStake(rows, 'alice')).toMatchObject({ own: 200_000n, received: 40_000n });
+	});
+	it.each(['alice', 'carol'] as const)('says what %s can collect, to the unit', async (who) => {
+		now = chain.rewards.at as unknown as Stage;
+		const staking = { contract: chain.stake, token: chain.token } as never;
+		const [r] = await fetchRewards(staking, `hive:${who}`, chain.rewards.now);
+		expect(r).toMatchObject({ units: 4000n, hours: 1, label: 'LEO' });
+		expect(r.owed).toBe(BigInt(chain.rewards.owed[who]));
 	});
 });

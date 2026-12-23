@@ -37,7 +37,7 @@
 {#snippet customContent()}
 	{#if filesOpen()}
 		<p class="move">
-			<a href="/new-token">Make a new token</a>, or
+			<a href="/custom-tokens?new">Make a new token</a>, or
 			<a href="/migrate">move yours over from Hive Engine</a>.
 		</p>
 	{/if}

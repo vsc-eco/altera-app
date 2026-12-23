@@ -6,7 +6,10 @@
 	import { vscNetworkId } from '../../../client';
 	import { gqlEndpoints, configuredGqlEndpoints, currentNetwork } from '$lib/nodeSelection/select';
 	import { deployerUrlFor } from '$lib/nodeSelection/env';
+	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
 	import { filesOpen } from '$lib/migrate/files';
+	import NewTokenPage from '$lib/newToken/NewTokenPage.svelte';
 	import { customTokenIcon, fetchTokenRegistry } from '$lib/tokens/customTokens';
 	import { heldTokens, refreshHeldTokens } from '$lib/tokens/heldTokens';
 	import StakeDialog, { type StakeToken } from '$lib/staking/StakeDialog.svelte';
@@ -58,6 +61,9 @@
 	$effect(() => {
 		look(ids);
 	});
+
+	/** The form for a new token stands in place of the lists: `?new`, so Back works. */
+	const making = $derived(page.url.searchParams.has('new') && filesOpen());
 
 	let host: HTMLDivElement | undefined = $state();
 	let ready = $state(false);
@@ -122,6 +128,10 @@
 				username,
 				config: tokenConfig,
 				enableDeploy: true,
+				// patches/vsc-eco-token-widget.patch: on the Tokens tab the Deploy button opens
+				// our form. The widget's own makes a token its owner can pause, and OsaSwap
+				// takes none of those.
+				onDeployToken: filesOpen() ? () => goto('?new') : undefined,
 				enableRefresh: true,
 				enableUserSearch: true,
 				// patches/vsc-eco-token-widget.patch
@@ -139,20 +149,21 @@
 
 <h1>Magi Tokens / NFTs</h1>
 
-{#if filesOpen()}
-	<!-- The widget's own form builds a token its owner can pause, and OsaSwap takes none of those. -->
-	<p class="muted">
-		A token for OsaSwap? <a href="/new-token">Make it here</a>, not with the button below.
-	</p>
+{#if making}
+	<p><a href="/custom-tokens">Back to your tokens</a></p>
+	<NewTokenPage />
 {/if}
 
 {#if !username}
 	<p class="error">Connect a Hive wallet to manage Magi tokens and NFTs.</p>
-{:else if !ready}
+{:else if !ready && !making}
 	<p class="muted">Loading widget…</p>
 {/if}
 
-<OsaGlow><div bind:this={host} class="widget-host"></div></OsaGlow>
+<!-- Hidden and not removed: React keeps the lists. -->
+<div class:hidden={making}>
+	<OsaGlow><div bind:this={host} class="widget-host"></div></OsaGlow>
+</div>
 
 <!-- The layout stretches its direct children. -->
 <div class="dialog">
@@ -182,6 +193,9 @@
 	}
 	.dialog {
 		display: contents;
+	}
+	.hidden {
+		display: none;
 	}
 	/* Override the widget's internal 720px cap so it fills the main area. */
 	.widget-host :global(.magi-token) {

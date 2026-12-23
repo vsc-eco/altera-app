@@ -12,6 +12,13 @@ import type { Payloads } from './lists';
 export const DEPLOY_FEE = '10.000';
 /** Hive: custom_json operations of one account per block, and bytes of one. */
 const OPS_PER_BLOCK = 5;
+/**
+ * Half of what all contract calls on Magi may use in one slot (go-vsc-node
+ * params.MAX_SLOT_CALL_RC, 15,000). What is signed together stands or falls
+ * together: when the slot is full, the batch that found it full undoes the ones
+ * before it, and their RC are gone. The other half is for everybody else.
+ */
+const SLOT_RC = 7_500;
 /** What a dry run may use. It costs nothing. */
 const PROBE_RC = 100_000;
 
@@ -124,6 +131,7 @@ async function tryOut(me: string, calls: Call[], active: boolean) {
 	const out = res.data?.simulateContractCalls;
 	if (out?.length !== calls.length) throw new Error('The Magi node did not answer. Trying again.');
 	return {
+		used: out.map((r) => Number(r.rc_used)),
 		need: out.map((r) => Math.ceil(Number(r.rc_used) * 1.3) + 1),
 		refused: out.map((r) => (r.success ? '' : r.err_msg || r.err || 'refused')),
 		have: Number(res.data?.getAccountRC?.amount ?? 0)
@@ -150,7 +158,7 @@ export async function send(aioha: Aioha, me: string, c: Call): Promise<string> {
 	return sign(aioha, [op(me, c, need[0], true)], true);
 }
 
-/** Sends the next batches, as many as one block and the account's RC allow. The posting key is enough. */
+/** Sends the next batches, as many as half a slot and the account's RC allow. The posting key is enough. */
 export async function sendBatches(
 	aioha: Aioha,
 	me: string,
@@ -162,11 +170,13 @@ export async function sendBatches(
 	const calls = list.payloads
 		.slice(m.batch!, m.batch! + OPS_PER_BLOCK)
 		.map((payload) => ({ contract, action, payload }));
-	const { need, refused, have } = await tryOut(me, calls, false);
+	const { used, need, refused, have } = await tryOut(me, calls, false);
 	if (refused[0]) throw new Error(`Magi would refuse this: ${refused[0]}`);
 	const ops: Operation[] = [];
-	let sum = 0;
+	let [sum, slot] = [0, 0];
 	for (let i = 0; i < calls.length && !refused[i] && sum + need[i] <= have; i++) {
+		slot += used[i];
+		if (i && slot > SLOT_RC) break;
 		sum += need[i];
 		ops.push(op(me, calls[i], need[i], false));
 	}

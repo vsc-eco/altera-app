@@ -23,6 +23,7 @@ const POOL_READY = 'mv';
 
 export type Step =
 	| 'closed' // listing is not open on the router
+	| 'taken' // Magi already has a token of this name
 	| 'unknown' // no such Hive Engine token on the DAO's list
 	| 'not_issuer'
 	| 'stopped' // the DAO stopped new migrations
@@ -50,6 +51,8 @@ export type Migration = {
 	/** The list contract and the network id in its hash chain. */
 	list: string;
 	network: string;
+	/** The ticker of a large coin: vsc.dao approves the listing. */
+	bigCoin?: boolean;
 	/** Hive block of the open request. */
 	block?: number;
 	/** A request that nobody claimed in time. */
@@ -150,10 +153,20 @@ export const sameStep = (a: Migration, b: Migration) =>
 export async function readMigration(symbol: string, me: string): Promise<Migration> {
 	const name = symbol.replaceAll('.', '').toLowerCase();
 	const owner = `hive:${me}`;
-	const router = await readState(DEX_ROUTER_CONTRACT_ID, ['lst-open', 'lst-he', listingKey(name)]);
+	const [asset, blocked] = [`asset-${name}`, `lst-block-${name}`];
+	const router = await readState(DEX_ROUTER_CONTRACT_ID, [
+		'lst-open',
+		'lst-he',
+		listingKey(name),
+		asset,
+		blocked
+	]);
 	const list = router['lst-he'] ?? '';
 	const m: Migration = { step: 'closed', name, symbol, list, network: '' };
 	if (!list || !router['lst-open']) return m;
+	const listing = parseListing(router[listingKey(name)]);
+	// The router would only say so at the last step, after every fee is paid.
+	if (router[asset] && !listing) return { ...m, step: 'taken' };
 
 	const l = await readState(list, [
 		'net',
@@ -166,6 +179,7 @@ export async function readMigration(symbol: string, me: string): Promise<Migrati
 	if (!issuer || (dotted || name.toUpperCase()) !== symbol) return { ...m, step: 'unknown' };
 	Object.assign(m, {
 		issuer,
+		bigCoin: !!router[blocked],
 		network: l['net'] ?? '',
 		block: at('q') ? Number(at('q')) : undefined,
 		entry: parseEntry(at('e')),
@@ -174,7 +188,6 @@ export async function readMigration(symbol: string, me: string): Promise<Migrati
 	});
 	const go = (step: Step, more: Partial<Migration> = {}): Migration => ({ ...m, ...more, step });
 
-	const listing = parseListing(router[listingKey(name)]);
 	if (listing?.pool) return go('done', { token: listing.token, pool: listing.pool });
 	if (issuer !== me) return go('not_issuer');
 

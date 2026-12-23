@@ -90,6 +90,7 @@
 	};
 	const TEXT: Partial<Record<Step, string>> = {
 		closed: 'Moving tokens over is not open yet.',
+		taken: 'Magi already has a token with this name, so this one cannot move over.',
 		unknown: 'This token is not on the list of Hive Engine tokens. Ask us to add it.',
 		not_issuer: 'Only the account that issued this token on Hive Engine can move it.',
 		stopped: 'New migrations are stopped for now. Nothing is lost, try again later.',
@@ -123,6 +124,10 @@
 	async function look() {
 		try {
 			const now = await read();
+			if (now?.step === 'request' && !seen) {
+				const p = await preview(now.symbol);
+				if (now.symbol === symbol) seen = p;
+			}
 			trouble = '';
 			return now;
 		} catch (err) {
@@ -159,11 +164,7 @@
 		const url = new URL(location.href);
 		url.searchParams.set('token', s);
 		history.replaceState(history.state, '', url);
-		const now = await look();
-		if (now?.step === 'request') {
-			const p = await preview(s).catch(() => null);
-			if (s === symbol) seen = p;
-		}
+		await look();
 	}
 
 	async function act(
@@ -324,6 +325,18 @@
 							us before you ask again.
 						</Notice>
 					{/if}
+					{#if m.bigCoin}
+						<Notice tone="warn" title={`${m.name.toUpperCase()} is the ticker of a large coin.`}>
+							The token moves over like any other. Before it can be traded, magi.dao has to approve
+							the name.
+						</Notice>
+					{/if}
+					{#if seen?.rewards}
+						<Notice tone="warn" title="Rewards for posts and votes do not move.">
+							Balances and stakes do. Hive Engine goes on paying rewards in the old token, and
+							nothing earned there after your click counts here.
+						</Notice>
+					{/if}
 					{#if seen}
 						<StatRow label="Holders" value={seen.holders.toLocaleString('en-US')} />
 						{#if token.stakingEnabled}
@@ -367,7 +380,7 @@
 					<StatRow label="Of it staked" value={amount(m.entry.staked)} />
 					<StatRow
 						label="You can mint later"
-						hint="Up to the token's max supply on Hive Engine."
+						hint="What was left to issue on Hive Engine. Burned tokens stay burned."
 						value={amount(m.entry.maxSupply - m.entry.total)}
 					/>
 					<StatRow label="Holders with a liquid balance" value={String(m.entry.holders)} />
@@ -418,7 +431,10 @@
 					<Button
 						variant="primary"
 						loading={busy === 'next'}
-						disabled={!!busy || !!trouble || (needsLists && !lists)}
+						disabled={!!busy ||
+							!!trouble ||
+							(needsLists && !lists) ||
+							(m.step === 'request' && !seen)}
 						onclick={next}>{BUTTON[m.step]}</Button
 					>
 				{:else if m.step === 'done'}

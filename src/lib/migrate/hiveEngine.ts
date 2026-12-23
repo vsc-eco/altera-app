@@ -75,15 +75,18 @@ export type Preview = {
 	inPools: number;
 	inOrders: number;
 	burned: number;
+	/** Hive Engine pays this token for posts and votes. */
+	rewards: boolean;
 	/** About what all batches need. */
 	rc: number;
 };
 
 export async function preview(symbol: string): Promise<Preview> {
-	const [balances, orders, pools] = await Promise.all([
+	const [balances, orders, pools, tribes] = await Promise.all([
 		all<Balance>('tokens', 'balances', { symbol }),
 		all<{ quantity: string }>('market', 'sellBook', { symbol }),
-		all<Pool>('marketpools', 'pools', {})
+		all<Pool>('marketpools', 'pools', {}),
+		ask<object>('comments', 'rewardPools', { symbol, active: true })
 	]);
 	const people = balances.filter((b) => b.account !== 'null');
 	const staked = people.filter((b) =>
@@ -101,6 +104,7 @@ export async function preview(symbol: string): Promise<Preview> {
 		),
 		inOrders: sum(orders.map((o) => o.quantity)),
 		burned: sum(balances.filter((b) => b.account === 'null').flatMap((b) => [b.balance, b.stake])),
+		rewards: tribes.length > 0,
 		rc: (liquid.length + staked.length) * RC_PER_ROW
 	};
 }

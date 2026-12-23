@@ -165,10 +165,24 @@ describe('readMigration', () => {
 		expect((await readMigration('NOPE', 'leofinance')).step).toBe('unknown');
 		// SWAPFIX is another Hive Engine token than SWAP.FIX, with the same name here.
 		expect((await readMigration('SWAPFIX', 'fixture')).step).toBe('unknown');
+		// LASSECASH came to Magi before: said before the first fee, on the DAO's list or not.
+		state.router['asset-leo'] = state.router['asset-nope'] = '{"chain":"MAGI"}';
+		expect((await leo()).step).toBe('taken');
+		expect((await readMigration('NOPE', 'leofinance')).step).toBe('taken');
+		delete state.router['asset-leo'];
 		state.list.stop = '1';
 		expect((await leo()).step).toBe('stopped');
 		delete state.router['lst-open'];
 		expect((await leo()).step).toBe('closed');
+	});
+
+	it('tells a large coin from its own listing', async () => {
+		expect(await leo()).toMatchObject({ step: 'request', bigCoin: false });
+		state.router['lst-block-leo'] = '1';
+		expect(await leo()).toMatchObject({ step: 'request', bigCoin: true });
+		// Once listed the name is registered, by this very token.
+		Object.assign(state.router, { 'asset-leo': '{}', 'lst-tok-leo': 'live|tok|pool' });
+		expect((await leo()).step).toBe('done');
 	});
 
 	it('asks again once the request is a day old', async () => {
@@ -279,6 +293,19 @@ describe('what is signed', () => {
 		await expect(
 			sendBatches(wallet, 'leofinance', m('token_batches', { batch: 0 }), list)
 		).rejects.toThrow(/needs 131 RC/);
+	});
+
+	it('leaves half of the slot to others, and always sends one', async () => {
+		const list = { hashes: [], payloads: Array.from({ length: 9 }, (_, i) => `p${i}`) };
+		const sent = async (...used: number[]) => {
+			rc = { used, have: 1e6 };
+			await sendBatches(wallet, 'leofinance', m('stake_batches', { batch: 0, stake: 'stk' }), list);
+			return (signed.mock.lastCall![0] as unknown[]).length;
+		};
+		expect(await sent(2650, 2650, 2650, 2650, 2650)).toBe(2);
+		expect(await sent(2500, 2500, 2500, 2500, 2500)).toBe(3);
+		expect(await sent(6573, 6573, 6573)).toBe(1); // the dearest batch of 408 real tokens
+		expect(await sent(9000, 10)).toBe(1);
 	});
 
 	it('deploys with the fee behind it, and only with proofs of this election', async () => {

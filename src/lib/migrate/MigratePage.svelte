@@ -199,9 +199,11 @@
 	async function arrived(tx: string, shown: Migration) {
 		for (const end = Date.now() + 120_000; Date.now() < end; ) {
 			const res = await awaitL2Result(tx, { timeoutMs: 0 });
-			if (res.state === 'failed') throw new Error(`Magi refused it: ${res.error}`);
 			const now = await look();
+			// Before the refusal: batches signed twice, or sent by somebody else as well,
+			// fail the second time although the step is done.
 			if (now && !sameStep(now, shown)) return;
+			if (res.state === 'failed') throw new Error(`Magi refused it: ${res.error}`);
 			await new Promise((r) => setTimeout(r, 3000));
 		}
 		throw new Error('Magi has not carried this out yet. Look again in a minute before you retry.');

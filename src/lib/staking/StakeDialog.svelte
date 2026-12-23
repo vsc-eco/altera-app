@@ -41,7 +41,13 @@
 		type Stake,
 		type Staking
 	} from './staking';
-	import { collectCalls, fetchRewards, setRewardCalls, type Reward } from './rewards';
+	import {
+		collectCalls,
+		endRewardCalls,
+		fetchRewards,
+		setRewardCalls,
+		type Reward
+	} from './rewards';
 
 	let { token = $bindable(null), onchange }: { token: StakeToken | null; onchange?: () => void } =
 		$props();
@@ -419,6 +425,18 @@
 								)}>Set</Button
 						>
 					</details>
+				{:else if mine}
+					<p class="note">
+						You own this token. If it pays rewards to this staking contract, end them: with its
+						other code the contract can keep them for itself.
+					</p>
+					<Button
+						variant="soft"
+						loading={busy === 'pay'}
+						disabled={!!busy}
+						onclick={() => send('pay', endRewardCalls(staking!), 'Rewards have ended.')}
+						>End rewards</Button
+					>
 				{/if}
 			{:else if mine && filesOpen()}
 				<p class="text">

@@ -99,6 +99,14 @@ const addCall = (stake: string, payer: string): Call => ({
 	payload: payer
 });
 
+/**
+ * Ends what a token pays to a staking contract without giving that contract a turn
+ * (hours 0): one with other code could refuse, or use up all the RC.
+ */
+export const endRewardCalls = (s: Staking): Call[] => [
+	setCall(s.token, s.contract, { units: 0n, hours: 0 })
+];
+
 /** The token hands a changed schedule to the staking contract itself. */
 export const setRewardCalls = (s: Staking, r: Schedule, rewards: Reward[]): Call[] => {
 	const running = rewards.some((x) => x.token === s.token && x.running);

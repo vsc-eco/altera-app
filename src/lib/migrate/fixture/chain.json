@@ -1,9 +1,9 @@
 {
 	"builds": {
-		"new": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
+		"new": "bafkreiayqnilfeq2r22aa5ufmmmy5c43czypl3bt47tix3vppimzd2lnam",
 		"pool": "bafkreicbojeeyvadnmwpubrucxilf2drx77a3ra2u2ptxcsl3d2q2posw4",
 		"stake": "bafkreieesnljvyetmtht7ukg4iinwnh3xdihgzsexqusdxjrjqjvxea7by",
-		"token": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi"
+		"token": "bafkreigrib76v6xh62pctbwr6jx32jewguwoibstv6v27n2hl6oy2m3qky"
 	},
 	"leo": [
 		{
@@ -130,7 +130,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
+					"code": "bafkreigrib76v6xh62pctbwr6jx32jewguwoibstv6v27n2hl6oy2m3qky",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -185,7 +185,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
+					"code": "bafkreigrib76v6xh62pctbwr6jx32jewguwoibstv6v27n2hl6oy2m3qky",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -261,7 +261,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
+					"code": "bafkreigrib76v6xh62pctbwr6jx32jewguwoibstv6v27n2hl6oy2m3qky",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -342,7 +342,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
+					"code": "bafkreigrib76v6xh62pctbwr6jx32jewguwoibstv6v27n2hl6oy2m3qky",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -423,7 +423,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
+					"code": "bafkreigrib76v6xh62pctbwr6jx32jewguwoibstv6v27n2hl6oy2m3qky",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -504,7 +504,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
+					"code": "bafkreigrib76v6xh62pctbwr6jx32jewguwoibstv6v27n2hl6oy2m3qky",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -585,7 +585,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
+					"code": "bafkreigrib76v6xh62pctbwr6jx32jewguwoibstv6v27n2hl6oy2m3qky",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -666,7 +666,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
+					"code": "bafkreigrib76v6xh62pctbwr6jx32jewguwoibstv6v27n2hl6oy2m3qky",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -747,7 +747,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
+					"code": "bafkreigrib76v6xh62pctbwr6jx32jewguwoibstv6v27n2hl6oy2m3qky",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -836,7 +836,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
+					"code": "bafkreigrib76v6xh62pctbwr6jx32jewguwoibstv6v27n2hl6oy2m3qky",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -930,7 +930,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
+					"code": "bafkreigrib76v6xh62pctbwr6jx32jewguwoibstv6v27n2hl6oy2m3qky",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -1024,7 +1024,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
+					"code": "bafkreigrib76v6xh62pctbwr6jx32jewguwoibstv6v27n2hl6oy2m3qky",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -1118,7 +1118,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
+					"code": "bafkreigrib76v6xh62pctbwr6jx32jewguwoibstv6v27n2hl6oy2m3qky",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -1223,7 +1223,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
+					"code": "bafkreiayqnilfeq2r22aa5ufmmmy5c43czypl3bt47tix3vppimzd2lnam",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -1278,7 +1278,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
+					"code": "bafkreiayqnilfeq2r22aa5ufmmmy5c43czypl3bt47tix3vppimzd2lnam",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -1333,7 +1333,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
+					"code": "bafkreiayqnilfeq2r22aa5ufmmmy5c43czypl3bt47tix3vppimzd2lnam",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -1388,7 +1388,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
+					"code": "bafkreiayqnilfeq2r22aa5ufmmmy5c43czypl3bt47tix3vppimzd2lnam",
 					"owner": "hive:leo.tokens"
 				}
 			]
@@ -1451,7 +1451,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
+					"code": "bafkreiayqnilfeq2r22aa5ufmmmy5c43czypl3bt47tix3vppimzd2lnam",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -1519,7 +1519,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
+					"code": "bafkreiayqnilfeq2r22aa5ufmmmy5c43czypl3bt47tix3vppimzd2lnam",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -1587,7 +1587,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiaftnmfga24dgayks2ditm2bzi6liqlaoa7dbxs6jmmrc6jk6dnki",
+					"code": "bafkreiayqnilfeq2r22aa5ufmmmy5c43czypl3bt47tix3vppimzd2lnam",
 					"owner": "hive:leo.tokens"
 				},
 				{
@@ -1679,7 +1679,7 @@
 				},
 				{
 					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
-					"code": "bafkreiavsdw3jdmza3owcfnt4zjs2eyfhwe74mo2t46ejz33mxb3fb2eyi",
+					"code": "bafkreigrib76v6xh62pctbwr6jx32jewguwoibstv6v27n2hl6oy2m3qky",
 					"owner": "hive:leo.tokens"
 				},
 				{

@@ -35,7 +35,8 @@ import {
 	heRewards,
 	perRound,
 	rewardCalls,
-	setRewardCalls
+	setRewardCalls,
+	endRewardCalls
 } from './rewards';
 
 const staking = {
@@ -132,6 +133,12 @@ it('the owner sets the schedule, and opens the pool only once', () => {
 	]);
 	expect(setRewardCalls(staking, r, [{ token: 'leo', running: true } as never])).toEqual([
 		{ contract: 'leo', action: 'set_reward', payload: 'stake|5|24' }
+	]);
+});
+
+it('a reward ends without asking a staking contract that has other code', () => {
+	expect(endRewardCalls({ ...staking, otherCode: true })).toEqual([
+		{ contract: 'leo', action: 'set_reward', payload: 'stake|0|0' }
 	]);
 });
 

@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const chain = vi.hoisted(() => ({
 	state: {} as Record<string, Record<string, string | undefined>>,
-	code: {} as Record<string, Array<{ code: string; runtime: string; creation_height: number }>>,
+	code: {} as Record<
+		string,
+		Array<{ code: string; runtime: string; creation_height: number; activation_height: number }>
+	>,
 	rows: {} as Record<string, unknown[]>,
 	asked: [] as Array<{ view: string; where: unknown; offset: number }>
 }));
@@ -24,7 +27,12 @@ vi.mock('$lib/indexer/query', () => ({
 	hasuraQueryRaw: async (q: string, v: { where: unknown; offset: number }) => {
 		const view = /\{\s*(\w+)\(/.exec(q)![1];
 		chain.asked.push({ view, where: v.where, offset: v.offset });
-		const all = chain.rows[view];
+		const by = /distinct_on: \[([^\]]+)\]/.exec(q)?.[1].split(/,\s*/);
+		const seen = new Set<string>();
+		const all = (chain.rows[view] as Array<Record<string, unknown>> | undefined)?.filter((r) => {
+			const k = by?.map((c) => r[c]).join();
+			return k === undefined || (!seen.has(k) && seen.add(k));
+		});
 		return all
 			? { data: { [view]: all.slice(v.offset, v.offset + 100) }, errors: null }
 			: { data: null, errors: [{ message: 'no such view' }] };
@@ -46,12 +54,18 @@ import {
 	toUnits
 } from './staking';
 
-const go = (code: string, creation_height: number) => ({ code, runtime: 'go', creation_height });
-const row = (contract_id: string, token: string) => ({
+const go = (code: string, creation_height: number, activation_height = creation_height) => ({
+	code,
+	runtime: 'go',
+	creation_height,
+	activation_height
+});
+const row = (contract_id: string, token: string, init_block = 5) => ({
 	contract_id,
 	token_contract_id: token,
 	cooldown: '2419200',
-	installments: 4
+	installments: 4,
+	init_block
 });
 
 beforeEach(() => {
@@ -91,6 +105,33 @@ describe('which contract is a token’s staking', () => {
 		chain.rows.magi_token_staking = [row('real', 'T')];
 		chain.code = { real: [go('evil', 9), go('good', 3)] };
 		expect((await fetchStaking(['T'])).T.otherCode).toBe(true);
+	});
+	it('does not believe what a contract says once it runs other code', async () => {
+		// The approved build, given other code later: that code names a token it has nothing to do with.
+		chain.rows.magi_token_staking = [row('turncoat', 'T', 70), row('real', 'T', 80)];
+		chain.code = {
+			turncoat: [go('evil', 20, 60), go('good', 3)],
+			real: [go('good', 75)]
+		};
+		expect((await fetchStaking(['T'])).T).toMatchObject({ contract: 'real', otherCode: false });
+		chain.rows.magi_token_staking = [row('turncoat', 'T', 60)];
+		expect(await fetchStaking(['T'])).toEqual({});
+		// Said while the other code was only waiting, so it is true.
+		chain.rows.magi_token_staking = [row('turncoat', 'T', 59)];
+		expect((await fetchStaking(['T'])).T).toMatchObject({ contract: 'turncoat', otherCode: true });
+	});
+	it('cannot be flooded by one contract', async () => {
+		chain.rows.magi_token_staking = [
+			...Array.from({ length: 6000 }, (_, i) => row('fake', 'T', i)),
+			row('real', 'T', 7000)
+		];
+		chain.rows.magi_token_stake_rows = [
+			...Array.from({ length: 6000 }, (_, i) => ({ contract_id: 'fake', line: `u|alice|${i}` })),
+			{ contract_id: 'real', line: 's|alice' }
+		];
+		chain.code = { fake: [go('evil', 1)], real: [go('good', 3)] };
+		expect((await fetchStaking(['T'])).T?.contract).toBe('real');
+		expect((await fetchStakedIn('hive:alice')).T?.contract).toBe('real');
 	});
 	it('knows none without a list contract, or for a contract the node does not know', async () => {
 		chain.rows.magi_token_staking = [row('real', 'T')];

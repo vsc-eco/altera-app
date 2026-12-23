@@ -43,13 +43,24 @@ export type Stake = {
 /** An account the way the staking contract writes it. */
 export const stakerName = (did: string) => did.replace(/^hive:/, '');
 
-/** All rows of an indexer view. Some indexers answer 100 rows at a time. */
-async function rows<T>(view: string, fields: string, where: object, order: string): Promise<T[]> {
+/**
+ * All rows of an indexer view. Some indexers answer 100 rows at a time. With `first`,
+ * only the first row for each value of these columns: anybody can write any number of
+ * logs, and they must not push the others out of what is read here.
+ */
+async function rows<T>(
+	view: string,
+	fields: string,
+	where: object,
+	order: string,
+	first = ''
+): Promise<T[]> {
+	const distinct = first && `distinct_on: [${first}], `;
 	const out: T[] = [];
 	for (let page = 0; page < 50; page++) {
 		const { data, errors } = await hasuraQueryRaw<Record<string, T[]>>(
 			`query Staking($where: ${view}_bool_exp!, $offset: Int!) {
-				${view}(where: $where, order_by: ${order}, limit: 100, offset: $offset) { ${fields} }
+				${view}(${distinct}where: $where, order_by: ${order}, limit: 100, offset: $offset) { ${fields} }
 			}`,
 			{ where, offset: out.length }
 		);
@@ -60,16 +71,30 @@ async function rows<T>(view: string, fields: string, where: object, order: strin
 	return out;
 }
 
-type Version = { code: string; runtime: string; creation_height: number };
+type Version = {
+	code: string;
+	runtime: string;
+	creation_height: number;
+	activation_height: number;
+};
 
-/** Whether a contract ran approved code from the start, and whether it still does. */
-async function codeOf(contract: string, list: string): Promise<'approved' | 'other' | 'never'> {
+/**
+ * Whether a contract ran approved code from its first block to the one where it said
+ * whose staking it is, and whether it has had no other since. Once other code runs, it
+ * can log anything.
+ */
+async function codeOf(
+	contract: string,
+	list: string,
+	said: number
+): Promise<'approved' | 'other' | 'never'> {
 	const { findContract } = await vscQuery<{ findContract: Version[] | null }>(
 		`query CodeHistory($id: String!) {
 			findContract(filterOptions: { byId: $id, historical: true, limit: 100 }) {
 				code
 				runtime
 				creation_height
+				activation_height
 			}
 		}`,
 		{ id: contract }
@@ -81,7 +106,8 @@ async function codeOf(contract: string, list: string): Promise<'approved' | 'oth
 	const key = (code: string) => `b|stake|go:${code}`;
 	const approved = await readState(list, [...new Set(versions.map((v) => key(v.code)))]);
 	const ok = versions.map((v) => v.runtime === 'go' && approved[key(v.code)] === '1');
-	return !ok[0] ? 'never' : ok.every(Boolean) ? 'approved' : 'other';
+	const ranOther = versions.some((v, i) => !ok[i] && Number(v.activation_height) <= said);
+	return !ok[0] || ranOther ? 'never' : ok.every(Boolean) ? 'approved' : 'other';
 }
 
 type Candidate = {
@@ -89,6 +115,7 @@ type Candidate = {
 	token_contract_id: string;
 	cooldown: number | string;
 	installments: number | string;
+	init_block: number | string;
 };
 
 /**
@@ -101,12 +128,14 @@ async function pick(where: object): Promise<Record<string, Staking>> {
 	if (!list) return {};
 	const found = await rows<Candidate>(
 		'magi_token_staking',
-		'contract_id token_contract_id cooldown installments',
+		'contract_id token_contract_id cooldown installments init_block',
 		where,
-		'[{init_block: asc}, {contract_id: asc}]'
+		'[{token_contract_id: asc}, {contract_id: asc}, {init_block: asc}]',
+		'token_contract_id, contract_id'
 	);
+	found.sort((a, b) => Number(a.init_block) - Number(b.init_block));
 	const [codes, rules] = await Promise.all([
-		Promise.all(found.map((c) => codeOf(c.contract_id, list))),
+		Promise.all(found.map((c) => codeOf(c.contract_id, list, Number(c.init_block)))),
 		Promise.all(found.map((c) => readState(c.contract_id, ['rules'])))
 	]);
 	const out: Record<string, Staking> = {};
@@ -147,11 +176,12 @@ export const stakeLabel = (
 export async function fetchStakedIn(did: string): Promise<Record<string, Staking>> {
 	const mine = await rows<{ contract_id: string }>(
 		'magi_token_stake_rows',
-		'contract_id line',
+		'contract_id',
 		{ account: { _eq: stakerName(did) } },
-		'[{contract_id: asc}, {line: asc}]'
+		'{contract_id: asc}',
+		'contract_id'
 	);
-	const ids = [...new Set(mine.map((r) => r.contract_id))];
+	const ids = mine.map((r) => r.contract_id);
 	return ids.length ? pick({ contract_id: { _in: ids } }) : {};
 }
 

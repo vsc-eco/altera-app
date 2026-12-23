@@ -79,7 +79,7 @@ describe('what a staker can collect', () => {
 				'r|pay|alice': `${E / 2n}|${E}`,
 				'p|strange': '0|0|1'
 			},
-			leo: { 'rw|stake': '4000|3600|1000|0|0' }
+			leo: { 'rw|stake': '4000|3600|1000|0|9000|0' }
 		};
 		const got = await fetchRewards(staking, 'hive:alice', 1000 + 2 * 3600);
 		expect(got).toEqual([
@@ -106,6 +106,18 @@ describe('what a staker can collect', () => {
 				yearly: null
 			}
 		]);
+	});
+
+	it('ends at what the max supply left', async () => {
+		chain.state = {
+			stake: { pools: 'leo', power: '10', 's|alice': '10', 'p|leo': '0|0|1' },
+			leo: { 'rw|stake': '4000|3600|1000|0|9000|0' }
+		};
+		expect((await fetchRewards(staking, 'hive:alice', 1000 + 50 * 3600))[0]).toMatchObject({
+			owed: 9000n,
+			units: 0n,
+			yearly: 0
+		});
 	});
 
 	it('is nothing without a reward, and survives a row it cannot read', async () => {

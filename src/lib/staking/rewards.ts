@@ -32,11 +32,15 @@ export type Reward = Schedule & {
 const SCALE = 10n ** 24n;
 const big = (s: string | undefined) => (s && /^\d+$/.test(s) ? BigInt(s) : 0n);
 
-/** What a schedule row has printed by now, as both contracts count it. */
+/**
+ * What a schedule row has printed by now, as both contracts count it. It ends (row[4]) at
+ * what the max supply left when it was set.
+ */
 function printed(row: string[], now: number): bigint {
 	const passed = BigInt(Math.max(0, Math.floor(now) - Number(big(row[2]))));
 	const seconds = big(row[1]);
-	return (seconds ? (big(row[0]) * passed) / seconds : 0n) + big(row[3]);
+	const all = (seconds ? (big(row[0]) * passed) / seconds : 0n) + big(row[3]);
+	return all < big(row[4]) ? all : big(row[4]);
 }
 
 export async function fetchRewards(s: Staking, did: string, now: number): Promise<Reward[]> {
@@ -61,9 +65,10 @@ export async function fetchRewards(s: Staking, did: string, now: number): Promis
 		const [seen, each, on] = (rows[`p|${token}`] ?? '').split('|');
 		const [was, owed] = (rows[`r|${token}|${who}`] ?? '').split('|');
 		const row = (schedules[i][`rw|${s.contract}`] ?? '').split('|');
-		const more = on === '1' && all ? printed(row, now) - big(seen) : 0n;
+		const made = printed(row, now);
+		const more = on === '1' && all ? made - big(seen) : 0n;
 		const unit = big(each) + (more > 0n ? (more * SCALE) / all : 0n);
-		const units = on === '1' ? big(row[0]) : 0n;
+		const units = on === '1' && made < big(row[4]) ? big(row[0]) : 0n;
 		const hours = Number(big(row[1])) / 3600;
 		return {
 			token,

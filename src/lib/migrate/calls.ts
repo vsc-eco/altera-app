@@ -5,7 +5,7 @@ import { vscGateway } from '$lib/constants';
 import { callOp, noRc, signHive, tryOut, type Call } from '$lib/magiTransactions/contractCalls';
 import { DEX_ROUTER_CONTRACT_ID, getHbdAssetName, vscNetworkId } from '../../client';
 import { chainNow, rememberDeploy, type Migration } from './state';
-import { fetchBuilds } from './files';
+import { fetchBuilds, type Kind } from './files';
 import type { Payloads } from './lists';
 
 export const DEPLOY_FEE = '10.000';
@@ -20,7 +20,9 @@ const OPS_PER_BLOCK = 5;
 const SLOT_RC = 7_500;
 
 /** What each step signs. The batches and deploys have their own functions. */
-export function callFor(m: Migration): Call | null {
+export function callFor(
+	m: Pick<Migration, 'step' | 'name' | 'list' | 'token' | 'stake' | 'pool' | 'entry'>
+): Call | null {
 	const router = (action: string, payload: object): Call => ({
 		contract: DEX_ROUTER_CONTRACT_ID,
 		action,
@@ -134,7 +136,7 @@ export function deploy(aioha: Aioha, me: string, m: Migration): Promise<void> {
 export async function deployBuild(
 	aioha: Aioha,
 	me: string,
-	kind: 'token' | 'stake',
+	kind: Kind,
 	as: string,
 	label: { name: string; description: string }
 ): Promise<void> {

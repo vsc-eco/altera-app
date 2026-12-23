@@ -17,7 +17,8 @@ async function get(path: string, cache: RequestCache = 'no-store'): Promise<Resp
 	return res;
 }
 
-export type Kind = 'token' | 'stake' | 'pool';
+/** `token` takes a migration, `new` starts from nothing. */
+export type Kind = 'token' | 'new' | 'stake' | 'pool';
 export type Build = { code: string; proof: unknown };
 
 /** The approved builds, with proofs that hold for one election only. */

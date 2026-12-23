@@ -87,7 +87,7 @@ export async function readState(contract: string, keys: string[]): Promise<State
 
 type Found = { id: string; code?: string | null; owner?: string | null };
 
-async function contracts(by: { id?: string; code?: string }, limit = 100, offset = 0) {
+export async function contracts(by: { id?: string; code?: string }, limit = 100, offset = 0) {
 	const res = await queryOnce(new ContractsByStore(), {
 		variables: { ...by, limit, offset },
 		policy: 'NetworkOnly'
@@ -112,17 +112,19 @@ export function rememberDeploy(name: string, kind: Kind, tx: string, block: numb
 }
 
 /**
- * The issuer's own contract of this kind that no migration uses yet: the one
+ * The owner's own contract of this kind that nothing uses yet: the one
  * this browser deployed, or any other with the approved code.
  */
 export async function deployed(
 	name: string,
-	kind: 'token' | 'stake',
+	kind: Kind,
 	owner: string,
-	block: number
+	block: number,
+	notThese: string[] = []
 ): Promise<{ id?: string; sent?: boolean; lost?: boolean }> {
-	const usedKey = kind === 'token' ? 'mig' : 'cfg';
-	const unused = async (id: string) => !(await readState(id, [usedKey]))[usedKey];
+	const usedKey = { token: 'mig', new: 'isInit', stake: 'cfg', pool: POOL_READY }[kind];
+	const unused = async (id: string) =>
+		!notThese.includes(id) && !(await readState(id, [usedKey]))[usedKey];
 	const saved = localStorage.getItem(savedKey(name, kind));
 	let lost = false;
 	if (saved) {

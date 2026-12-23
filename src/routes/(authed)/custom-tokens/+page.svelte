@@ -6,6 +6,7 @@
 	import { vscNetworkId } from '../../../client';
 	import { gqlEndpoints, configuredGqlEndpoints, currentNetwork } from '$lib/nodeSelection/select';
 	import { deployerUrlFor } from '$lib/nodeSelection/env';
+	import { filesOpen } from '$lib/migrate/files';
 	import { customTokenIcon, fetchTokenRegistry } from '$lib/tokens/customTokens';
 	import { heldTokens, refreshHeldTokens } from '$lib/tokens/heldTokens';
 	import StakeDialog, { type StakeToken } from '$lib/staking/StakeDialog.svelte';
@@ -137,6 +138,13 @@
 </svelte:head>
 
 <h1>Magi Tokens / NFTs</h1>
+
+{#if filesOpen()}
+	<!-- The widget's own form builds a token its owner can pause, and OsaSwap takes none of those. -->
+	<p class="muted">
+		A token for OsaSwap? <a href="/new-token">Make it here</a>, not with the button below.
+	</p>
+{/if}
 
 {#if !username}
 	<p class="error">Connect a Hive wallet to manage Magi tokens and NFTs.</p>

@@ -1,0 +1,165 @@
+/**
+ * Where a brand-new token of this account stands (AUTO-LIST-1). As on the
+ * migration page, nothing is remembered here but a deploy that is on its way:
+ * every look reads the chain.
+ *
+ * Anybody can create a token and ask for its listing. It takes no name and
+ * nobody can trade it until magi.dao approves; its pool needs no approval.
+ */
+import { DEX_ROUTER_CONTRACT_ID } from '../../client';
+import type { Call } from '$lib/magiTransactions/contractCalls';
+import { fetchBuilds, fetchPools } from '$lib/migrate/files';
+import { chainNow, contracts, deployed, readState } from '$lib/migrate/state';
+import { listingKey, parseListing } from '$lib/pools/listing';
+import { toUnits } from '$lib/staking/staking';
+
+export type Step =
+	| 'closed'
+	| 'refused' // see `why`
+	| 'deploy_token'
+	| 'init_token'
+	| 'list_token'
+	| 'approval'
+	| 'deploy_pool'
+	| 'init_pool'
+	| 'list_pool'
+	| 'done';
+
+export type NewToken = {
+	step: Step;
+	/** As on Magi: the symbol in lowercase. */
+	name: string;
+	token?: string;
+	pool?: string;
+	why?: string;
+	/** A deploy is on its way, or never came. */
+	sent?: boolean;
+	lost?: boolean;
+};
+
+/** The key a deploy is remembered by. One new token at a time. */
+export const NEW = 'new-token';
+
+const rows = (name: string) => [`asset-${name}`, `lst-block-${name}`, listingKey(name)];
+
+async function routerOf(name: string, token = '') {
+	const pending = `lst-pend-${name}-${token}`;
+	const r = await readState(DEX_ROUTER_CONTRACT_ID, [
+		'lst-open',
+		'lst-he',
+		...rows(name),
+		...(token ? [pending] : [])
+	]);
+	return {
+		open: !!r['lst-open'] && !!r['lst-he'],
+		list: r['lst-he'] ?? '',
+		taken: !!r[`asset-${name}`],
+		blocked: !!r[`lst-block-${name}`],
+		listing: parseListing(r[listingKey(name)]),
+		pending: !!token && !!r[pending]
+	};
+}
+
+/** Why the router would refuse this name, '' when it is free. Its rules: dex listing.go. */
+async function refusal(name: string, r: Awaited<ReturnType<typeof routerOf>>): Promise<string> {
+	const NAME = name.toUpperCase();
+	if (r.taken) return `Magi already has a token called ${NAME}.`;
+	if (r.blocked) return `${NAME} is the name of a large coin. Only the real one can have it.`;
+	if ((await readState(r.list, [`r|${name}`]))[`r|${name}`])
+		return `${NAME} is a Hive Engine token. Only its issuer can bring that name here.`;
+	return '';
+}
+
+export async function nameProblem(name: string): Promise<string> {
+	const r = await routerOf(name);
+	return r.open ? refusal(name, r) : '';
+}
+
+export type Own = { id: string; symbol: string };
+
+/** This account's tokens of the approved build that are set up. */
+export async function ownTokens(owner: string): Promise<Own[]> {
+	const { builds } = await fetchBuilds();
+	const mine = await ownContracts(builds.new.code, owner);
+	const found = await Promise.all(
+		mine.map(async (id) => ({
+			id,
+			symbol: (await readState(id, ['token_symbol']))['token_symbol']
+		}))
+	);
+	return found.filter((t): t is Own => !!t.symbol);
+}
+
+async function ownContracts(code: string, owner: string): Promise<string[]> {
+	const ids: string[] = [];
+	for (let offset = 0; ; offset += 100) {
+		const { rows } = await contracts({ code }, 100, offset);
+		ids.push(...rows.filter((c) => c.owner === owner).map((c) => c.id));
+		if (rows.length < 100) return ids;
+	}
+}
+
+/** `own`: one of `ownTokens`, or null for a token that is still to be made. */
+export async function readNewToken(own: Own | null, owner: string): Promise<NewToken> {
+	if (!own) {
+		if (!(await routerOf('-')).open) return { step: 'closed', name: '' };
+		const d = await deployed(NEW, 'new', owner, (await chainNow()).block);
+		return { ...d, step: d.id ? 'init_token' : 'deploy_token', name: '', token: d.id };
+	}
+	const name = own.symbol.toLowerCase();
+	const t: NewToken = { step: 'closed', name, token: own.id };
+	const r = await routerOf(name, own.id);
+	const ours = r.listing?.token === own.id ? r.listing : null;
+	if (ours?.pool) return { ...t, step: 'done', pool: ours.pool };
+	if (!r.open) return t;
+	if (!ours) {
+		const why = await refusal(name, r);
+		if (why) return { ...t, step: 'refused', why };
+		return { ...t, step: r.pending ? 'approval' : 'list_token' };
+	}
+
+	const { builds } = await fetchBuilds();
+	for (const pool of await ownContracts(builds.pool.code, owner)) {
+		const p = await readState(pool, ['a0m', 'a1m', 'rtr']);
+		if (p['rtr'] === DEX_ROUTER_CONTRACT_ID && [p['a0m'], p['a1m']].includes(own.id))
+			return { ...t, step: 'list_pool', pool };
+	}
+	// A pool the fee account made for a migrated token of this account is not ours to take.
+	const others = Object.values(await fetchPools().catch(() => ({})));
+	const d = await deployed(name, 'pool', owner, (await chainNow()).block, others);
+	return { ...t, ...d, step: d.id ? 'init_pool' : 'deploy_pool', pool: d.id };
+}
+
+export type Form = { symbol: string; name: string; decimals: string; max: string; now: string };
+
+/** What is wrong with the form, or the two calls that set the token up. */
+export function setUp(f: Form): { problem: string } | { calls: (token: string) => Call[] } {
+	if (!/^[A-Z0-9]{2,16}$/.test(f.symbol))
+		return { problem: 'The symbol needs 2 to 16 letters A to Z or digits.' };
+	const name = f.name.trim();
+	if (!/^[\x20-\x7e]{1,64}$/.test(name))
+		return { problem: 'The name needs 1 to 64 plain characters.' };
+	if (!/^\d{1,2}$/.test(f.decimals) || +f.decimals > 18)
+		return { problem: 'Decimals go from 0 to 18.' };
+	const [max, now] = [f.max, f.now].map((x) => toUnits(x.trim() || '0', +f.decimals));
+	if (max === null || now === null)
+		return { problem: `The amounts must be numbers with at most ${+f.decimals} decimals.` };
+	if (max === 0n || max >= 10n ** 30n) return { problem: 'Enter how many there can ever be.' };
+	if (now > max) return { problem: 'You cannot make more now than there can ever be.' };
+	const call = (contract: string, action: string, payload: object): Call => ({
+		contract,
+		action,
+		payload: JSON.stringify(payload)
+	});
+	return {
+		calls: (token) => [
+			call(token, 'init', {
+				name,
+				symbol: f.symbol,
+				decimals: +f.decimals,
+				maxSupply: max.toString()
+			}),
+			...(now ? [call(token, 'mint', { amount: now.toString() })] : [])
+		]
+	};
+}

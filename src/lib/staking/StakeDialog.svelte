@@ -443,6 +443,7 @@
 		color: var(--alt-mut);
 	}
 	input {
+		box-sizing: border-box;
 		flex: 1;
 		min-width: 0;
 		width: 100%;

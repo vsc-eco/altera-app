@@ -6,7 +6,9 @@
 
 	/** The redesign splits Pools out of the swap page, so the old
 	 *  `/swap?tab=custom-pools` link lands here with `?kind=custom`. */
-	const defaultTab = $derived(page.url.searchParams.get('kind') === 'custom' ? 'custom' : 'standard');
+	const defaultTab = $derived(
+		page.url.searchParams.get('kind') === 'custom' ? 'custom' : 'standard'
+	);
 </script>
 
 <svelte:head>
@@ -35,7 +37,8 @@
 {#snippet customContent()}
 	{#if filesOpen()}
 		<p class="move">
-			Did you issue a token on Hive Engine? <a href="/migrate">Move it to Magi</a>
+			<a href="/new-token">Make a new token</a>, or
+			<a href="/migrate">move yours over from Hive Engine</a>.
 		</p>
 	{/if}
 	<PoolsContent kind="custom" />

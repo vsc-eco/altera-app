@@ -31,6 +31,7 @@ describe('redesignedRoutes', () => {
 		'/deposit',
 		'/custom-tokens',
 		'/migrate',
+		'/new-token',
 		'/market',
 		'/witness-assistant',
 		'/preferences'

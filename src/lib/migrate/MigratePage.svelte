@@ -560,6 +560,7 @@
 		padding-left: 1.5rem;
 		color: var(--dash-text-muted);
 		line-height: 1.8;
+		list-style: decimal;
 	}
 	li.past {
 		text-decoration: line-through;

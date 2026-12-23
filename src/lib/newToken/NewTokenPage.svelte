@@ -261,7 +261,9 @@
 						oninput={symbolTyped}
 					/>
 				</label>
-				{#if nameNote}<Notice tone="warn" title={nameNote} />{/if}
+				{#if nameNote}
+					<div class="said"><Notice tone="warn" title={nameNote} /></div>
+				{/if}
 				<label class="field">
 					<span>Full name</span>
 					<input autocomplete="off" maxlength="64" placeholder="My coin" bind:value={form.name} />
@@ -372,9 +374,13 @@
 		font: inherit;
 		font-size: 18px;
 	}
+	.said {
+		margin: 0 0 12px;
+	}
 	ol {
 		margin: 0 0 1rem;
 		padding-left: 1.5rem;
+		list-style: decimal;
 		color: var(--dash-text-muted);
 		line-height: 1.8;
 	}

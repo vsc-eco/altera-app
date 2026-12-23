@@ -124,13 +124,13 @@ describe('readMigration', () => {
 		expect(await leo()).toMatchObject({ step: 'list_token', token: 'tok' });
 		state.router['lst-pend-leo-tok'] = '1';
 		expect(await at()).toBe('approval');
-		state.router['lst-tok-leo'] = 'live|tok|';
+		state.router['lst-tok-leo'] = '1|tok|';
 		expect(await at()).toBe('pool');
 		files.pools = { leo: 'pool' };
 		expect(await leo()).toMatchObject({ step: 'init_pool', pool: 'pool' });
 		state.pool = { mv: '1' };
 		expect(await at()).toBe('list_pool');
-		state.router['lst-tok-leo'] = 'live|tok|pool';
+		state.router['lst-tok-leo'] = '1|tok|pool';
 		expect(await leo()).toMatchObject({ step: 'done', pool: 'pool' });
 	});
 
@@ -185,7 +185,7 @@ describe('readMigration', () => {
 		state.router['lst-block-leo'] = '1';
 		expect(await leo()).toMatchObject({ step: 'request', byApproval: true });
 		// Once listed the name is registered, by this very token.
-		Object.assign(state.router, { 'asset-leo': '{}', 'lst-tok-leo': 'live|tok|pool' });
+		Object.assign(state.router, { 'asset-leo': '{}', 'lst-tok-leo': '1|tok|pool' });
 		expect((await leo()).step).toBe('done');
 	});
 

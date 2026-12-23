@@ -93,13 +93,13 @@ describe('a brand-new token', () => {
 		state.router[`lst-pend-mycoin-${id}`] = '1';
 		expect(await step(t)).toBe('approval');
 		state.router['asset-mycoin'] = '{}';
-		state.router['lst-tok-mycoin'] = `live|${id}|`;
+		state.router['lst-tok-mycoin'] = `1|${id}|`;
 		expect(await step(t)).toBe('deploy_pool');
 		contracts.push({ id: 'vscP', code: 'code-pool', owner: me });
 		expect(await readNewToken(t, me)).toMatchObject({ step: 'init_pool', pool: 'vscP' });
 		state.vscP = { mv: '1', a0n: 'hbd', a1n: 'mycoin', a1m: id, rtr: 'router' };
 		expect(await readNewToken(t, me)).toMatchObject({ step: 'list_pool', pool: 'vscP' });
-		state.router['lst-tok-mycoin'] = `live|${id}|vscP`;
+		state.router['lst-tok-mycoin'] = `1|${id}|vscP`;
 		expect(await step(t)).toBe('done');
 	});
 
@@ -113,7 +113,7 @@ describe('a brand-new token', () => {
 		expect(await nameProblem('mycoin')).toBe('');
 		// Another token of this name was approved first.
 		state.router['asset-mycoin'] = '{}';
-		state.router['lst-tok-mycoin'] = 'live|vscOther|';
+		state.router['lst-tok-mycoin'] = '1|vscOther|';
 		expect(await readNewToken(own, me)).toMatchObject({ step: 'refused' });
 		delete state.router['lst-open'];
 		expect(await step(null)).toBe('closed');
@@ -127,7 +127,7 @@ describe('a brand-new token', () => {
 		expect(await step(null)).toBe('deploy_token');
 		expect(await ownTokens(me)).toEqual([]);
 		state.router['asset-mycoin'] = '{}';
-		state.router['lst-tok-mycoin'] = 'live|vscT|';
+		state.router['lst-tok-mycoin'] = '1|vscT|';
 		files.pools = { leo: 'vscP' };
 		expect(await step()).toBe('deploy_pool');
 		// A pool of this token on another router does not count either.

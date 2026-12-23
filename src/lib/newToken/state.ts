@@ -40,14 +40,12 @@ export type NewToken = {
 /** The key a deploy is remembered by. One new token at a time. */
 export const NEW = 'new-token';
 
-const rows = (name: string) => [`asset-${name}`, `lst-block-${name}`, listingKey(name)];
-
 async function routerOf(name: string, token = '') {
 	const pending = `lst-pend-${name}-${token}`;
 	const r = await readState(DEX_ROUTER_CONTRACT_ID, [
 		'lst-open',
 		'lst-he',
-		...rows(name),
+		...(name ? [`asset-${name}`, `lst-block-${name}`, listingKey(name)] : []),
 		...(token ? [pending] : [])
 	]);
 	return {
@@ -102,7 +100,7 @@ async function ownContracts(code: string, owner: string): Promise<string[]> {
 /** `own`: one of `ownTokens`, or null for a token that is still to be made. */
 export async function readNewToken(own: Own | null, owner: string): Promise<NewToken> {
 	if (!own) {
-		if (!(await routerOf('-')).open) return { step: 'closed', name: '' };
+		if (!(await routerOf('')).open) return { step: 'closed', name: '' };
 		const d = await deployed(NEW, 'new', owner, (await chainNow()).block);
 		return { ...d, step: d.id ? 'init_token' : 'deploy_token', name: '', token: d.id };
 	}

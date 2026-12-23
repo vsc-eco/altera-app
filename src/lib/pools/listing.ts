@@ -27,10 +27,10 @@ export const listingKey = (symbol: string) => `lst-tok-${symbol.toLowerCase()}`;
 
 export type Listing = { live: boolean; token: string; pool: string };
 
-/** `{live|off}|{token contract}|{pool}`, dex listing.go setListing. */
+/** `{1|0}|{token contract}|{pool}`, 1 for live: dex listing.go setListing. */
 export function parseListing(row: string | null | undefined): Listing | null {
 	const f = row?.split('|');
-	return f?.length === 3 && f[1] ? { live: f[0] === 'live', token: f[1], pool: f[2] } : null;
+	return f?.length === 3 && f[1] ? { live: f[0] === '1', token: f[1], pool: f[2] } : null;
 }
 
 export type ListingState = {

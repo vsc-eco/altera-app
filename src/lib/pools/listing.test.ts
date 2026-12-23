@@ -13,11 +13,11 @@ const { isPoolPrice } = await import('./lpQuote');
 
 describe('parseListing', () => {
 	it('reads the row the router writes', () => {
-		expect(parseListing('live|vsc1T|vsc1P')).toEqual({ live: true, token: 'vsc1T', pool: 'vsc1P' });
-		expect(parseListing('off|vsc1T|')).toEqual({ live: false, token: 'vsc1T', pool: '' });
+		expect(parseListing('1|vsc1T|vsc1P')).toEqual({ live: true, token: 'vsc1T', pool: 'vsc1P' });
+		expect(parseListing('0|vsc1T|')).toEqual({ live: false, token: 'vsc1T', pool: '' });
 	});
 	it('is null for a token nobody self-listed', () => {
-		for (const row of [null, undefined, '', 'live', '||']) expect(parseListing(row)).toBeNull();
+		for (const row of [null, undefined, '', '1', '||']) expect(parseListing(row)).toBeNull();
 	});
 });
 

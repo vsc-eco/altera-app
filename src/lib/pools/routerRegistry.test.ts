@@ -169,13 +169,13 @@ describe('self-listed tokens', () => {
 
 	it('is open when the router says nothing about the listing', async () => {
 		// The dry run has no HBD to spend, so it fails anyway: later, elsewhere.
-		chain(`live|vsc1Leo|${LEO_POOL}`, 'error pre-funding asset to dex: insufficient balance');
+		chain(`1|vsc1Leo|${LEO_POOL}`, 'error pre-funding asset to dex: insufficient balance');
 		expect(await ask()).toEqual({ registered: true, missing: undefined, from: undefined, listing });
 	});
 
 	it('is stopped, with the date, once other code is queued', async () => {
 		chain(
-			`live|vsc1Leo|${LEO_POOL}`,
+			`1|vsc1Leo|${LEO_POOL}`,
 			'token contract vsc1Leo has code that is not approved, running, past or queued',
 			['2026-12-25T10:00:00']
 		);
@@ -191,21 +191,21 @@ describe('self-listed tokens', () => {
 	});
 
 	it('names no date when the code runs already', async () => {
-		chain(`live|vsc1Leo|${LEO_POOL}`, 'pool contract x has code that is not approved, running');
+		chain(`1|vsc1Leo|${LEO_POOL}`, 'pool contract x has code that is not approved, running');
 		const reg = await ask();
 		expect(reg?.missing).toBe('other_code');
 		expect(registrationHint(reg, 'LEO:HBD')).not.toMatch(/before then|starts running/);
 	});
 
 	it('shows a suspended token as such, without asking', async () => {
-		chain(`off|vsc1Leo|${LEO_POOL}`, new Error('must not be asked'));
+		chain(`0|vsc1Leo|${LEO_POOL}`, new Error('must not be asked'));
 		const reg = await ask();
 		expect(reg?.missing).toBe('suspended');
 		expect(registrationHint(reg, 'LEO:HBD')).toContain('still take your liquidity out');
 	});
 
 	it('claims nothing when the router cannot be asked', async () => {
-		chain(`live|vsc1Leo|${LEO_POOL}`, new Error('node down'));
+		chain(`1|vsc1Leo|${LEO_POOL}`, new Error('node down'));
 		expect((await ask())?.missing).toBe('unreadable');
 	});
 

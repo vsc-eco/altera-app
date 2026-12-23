@@ -1,9 +1,8 @@
 /** The transactions of a migration. Each is tried on the node before the wallet is asked. */
-import { KeyTypes, type Aioha } from '@aioha/aioha';
+import type { Aioha } from '@aioha/aioha';
 import type { Operation } from '@hiveio/dhive';
-import { SimulateContractCallsStore } from '$houdini';
-import { queryOnce } from '$lib/queryOnce';
 import { vscGateway } from '$lib/constants';
+import { callOp, noRc, signHive, tryOut, type Call } from '$lib/magiTransactions/contractCalls';
 import { DEX_ROUTER_CONTRACT_ID, getHbdAssetName, vscNetworkId } from '../../client';
 import { chainNow, rememberDeploy, type Migration } from './state';
 import { fetchBuilds } from './files';
@@ -19,10 +18,6 @@ const OPS_PER_BLOCK = 5;
  * before it, and their RC are gone. The other half is for everybody else.
  */
 const SLOT_RC = 7_500;
-/** What a dry run may use. It costs nothing. */
-const PROBE_RC = 100_000;
-
-export type Call = { contract: string; action: string; payload: string };
 
 /** What each step signs. The batches and deploys have their own functions. */
 export function callFor(m: Migration): Call | null {
@@ -89,73 +84,12 @@ export function cancelCall(m: Migration): Call | null {
 	}
 }
 
-function op(me: string, c: Call, rc: number, active: boolean): Operation {
-	return [
-		'custom_json',
-		{
-			required_auths: active ? [me] : [],
-			required_posting_auths: active ? [] : [me],
-			id: 'vsc.call',
-			json: JSON.stringify({
-				net_id: vscNetworkId,
-				caller: `hive:${me}`,
-				contract_id: c.contract,
-				action: c.action,
-				payload: c.payload,
-				rc_limit: rc,
-				intents: []
-			})
-		}
-	];
-}
-
-/** Runs the calls on the node without sending them: the RC each needs, and what the account has. */
-async function tryOut(me: string, calls: Call[], active: boolean) {
-	const auth = { [active ? 'required_auths' : 'required_posting_auths']: [`hive:${me}`] };
-	const res = await queryOnce(new SimulateContractCallsStore(), {
-		variables: {
-			input: {
-				tx_id: 'migration-check',
-				...auth,
-				calls: calls.map((c) => ({
-					contract_id: c.contract,
-					action: c.action,
-					payload: c.payload,
-					rc_limit: PROBE_RC
-				}))
-			},
-			account: `hive:${me}`
-		} as never,
-		policy: 'NetworkOnly'
-	});
-	const out = res.data?.simulateContractCalls;
-	if (out?.length !== calls.length) throw new Error('The Magi node did not answer. Trying again.');
-	return {
-		used: out.map((r) => Number(r.rc_used)),
-		need: out.map((r) => Math.ceil(Number(r.rc_used) * 1.3) + 1),
-		refused: out.map((r) => (r.success ? '' : r.err_msg || r.err || 'refused')),
-		have: Number(res.data?.getAccountRC?.amount ?? 0)
-	};
-}
-
-async function sign(aioha: Aioha, ops: Operation[], active: boolean): Promise<string> {
-	const res = await aioha.signAndBroadcastTx(ops, active ? KeyTypes.Active : KeyTypes.Posting);
-	if (!res.success) throw new Error(res.error || 'The wallet did not sign.');
-	return res.result;
-}
-
-const noRc = (need: number, have: number) =>
-	new Error(
-		`This needs ${need.toLocaleString('en-US')} RC and your account has ${have.toLocaleString('en-US')}. ` +
-			`RC come back by themselves within 5 days, or put ${Math.ceil((need - have) / 1000)} HBD on your Magi account to go on now.`
-	);
-
 /** One signed step. Answers the Hive transaction. */
 export async function send(aioha: Aioha, me: string, c: Call): Promise<string> {
-	const { need, refused, have } = await tryOut(me, [c], true);
+	const { need, refused, have } = await tryOut(`hive:${me}`, [c], true);
 	if (refused[0]) throw new Error(`Magi would refuse this: ${refused[0]}`);
 	if (have < need[0]) throw noRc(need[0], have);
-	return sign(aioha, [op(me, c, need[0], true)], true);
+	return signHive(aioha, [callOp(me, c, need[0], true)], true);
 }
 
 /** Sends the next batches, as many as half a slot and the account's RC allow. The posting key is enough. */
@@ -170,7 +104,7 @@ export async function sendBatches(
 	const calls = list.payloads
 		.slice(m.batch!, m.batch! + OPS_PER_BLOCK)
 		.map((payload) => ({ contract, action, payload }));
-	const { used, need, refused, have } = await tryOut(me, calls, false);
+	const { used, need, refused, have } = await tryOut(`hive:${me}`, calls, false);
 	if (refused[0]) throw new Error(`Magi would refuse this: ${refused[0]}`);
 	const ops: Operation[] = [];
 	let [sum, slot] = [0, 0];
@@ -178,18 +112,32 @@ export async function sendBatches(
 		slot += used[i];
 		if (i && slot > SLOT_RC) break;
 		sum += need[i];
-		ops.push(op(me, calls[i], need[i], false));
+		ops.push(callOp(me, calls[i], need[i], false));
 	}
 	if (!ops.length) throw noRc(need[0], have);
-	return sign(aioha, ops, false);
+	return signHive(aioha, ops, false);
 }
 
 /**
  * Deploys the approved token or staking build, owned by the issuer. Answers
  * nothing to wait for: `readMigration` follows it from here.
  */
-export async function deploy(aioha: Aioha, me: string, m: Migration): Promise<void> {
+export function deploy(aioha: Aioha, me: string, m: Migration): Promise<void> {
 	const kind = m.step === 'deploy_stake' ? 'stake' : 'token';
+	return deployBuild(aioha, me, kind, m.name, {
+		name: kind === 'token' ? m.symbol : `${m.symbol} staking`,
+		description: `Moved over from Hive Engine: ${m.symbol}`
+	});
+}
+
+/** `as`: what `deployed` finds it by. */
+export async function deployBuild(
+	aioha: Aioha,
+	me: string,
+	kind: 'token' | 'stake',
+	as: string,
+	label: { name: string; description: string }
+): Promise<void> {
 	const [{ epoch, builds }, now] = await Promise.all([fetchBuilds(), chainNow()]);
 	// Proofs count for the election that signed them. With an old one the deploy
 	// fails, and the fee comes back on Magi instead of on Hive.
@@ -197,7 +145,7 @@ export async function deploy(aioha: Aioha, me: string, m: Migration): Promise<vo
 		throw new Error(
 			'Magi just changed its witnesses. The deploy files are being renewed: try again in a few minutes.'
 		);
-	const tx = await sign(
+	const tx = await signHive(
 		aioha,
 		[
 			[
@@ -209,8 +157,7 @@ export async function deploy(aioha: Aioha, me: string, m: Migration): Promise<vo
 					json: JSON.stringify({
 						__v: '0.1',
 						net_id: vscNetworkId,
-						name: kind === 'token' ? m.symbol : `${m.symbol} staking`,
-						description: `Moved over from Hive Engine: ${m.symbol}`,
+						...label,
 						owner: me,
 						code: builds[kind].code,
 						runtime: 'go',
@@ -225,5 +172,5 @@ export async function deploy(aioha: Aioha, me: string, m: Migration): Promise<vo
 		],
 		true
 	);
-	rememberDeploy(m.name, kind, tx, now.block);
+	rememberDeploy(as, kind, tx, now.block);
 }

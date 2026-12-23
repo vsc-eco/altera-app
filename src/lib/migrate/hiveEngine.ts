@@ -75,19 +75,28 @@ export type Preview = {
 	inPools: number;
 	inOrders: number;
 	burned: number;
-	/** Hive Engine pays this token for posts and votes. */
-	rewards: boolean;
+	/** Held by other Hive Engine contracts: does not move, and cannot be minted here. */
+	inContracts: number;
+	contracts: string[];
+	/** Hive Engine pays out new tokens for these. */
+	rewards: Array<'posts and votes' | 'staking'>;
 	/** About what all batches need. */
 	rc: number;
 };
 
 export async function preview(symbol: string): Promise<Preview> {
-	const [balances, orders, pools, tribes] = await Promise.all([
+	const [balances, orders, pools, held, tribes, mining] = await Promise.all([
 		all<Balance>('tokens', 'balances', { symbol }),
 		all<{ quantity: string }>('market', 'sellBook', { symbol }),
 		all<Pool>('marketpools', 'pools', {}),
-		ask<object>('comments', 'rewardPools', { symbol, active: true })
+		all<Balance>('tokens', 'contractsBalances', { symbol }),
+		ask<object>('comments', 'rewardPools', { symbol, active: true }),
+		ask<object>('mining', 'pools', { minedToken: symbol, active: true })
 	]);
+	// Those two give what they hold back to its owners (the rows above).
+	const kept = held.filter(
+		(b) => !['market', 'marketpools'].includes(b.account) && some(b.balance)
+	);
 	const people = balances.filter((b) => b.account !== 'null');
 	const staked = people.filter((b) =>
 		[b.stake, b.pendingUnstake, b.delegationsOut, b.pendingUndelegations].some(some)
@@ -104,7 +113,12 @@ export async function preview(symbol: string): Promise<Preview> {
 		),
 		inOrders: sum(orders.map((o) => o.quantity)),
 		burned: sum(balances.filter((b) => b.account === 'null').flatMap((b) => [b.balance, b.stake])),
-		rewards: tribes.length > 0,
+		inContracts: sum(kept.map((b) => b.balance)),
+		contracts: kept.map((b) => b.account),
+		rewards: [
+			...(tribes.length ? (['posts and votes'] as const) : []),
+			...(mining.length ? (['staking'] as const) : [])
+		],
 		rc: (liquid.length + staked.length) * RC_PER_ROW
 	};
 }

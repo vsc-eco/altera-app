@@ -92,6 +92,8 @@
 		closed: 'Moving tokens over is not open yet.',
 		taken: 'Magi already has a token with this name, so this one cannot move over.',
 		unknown: 'This token is not on the list of Hive Engine tokens. Ask us to add it.',
+		stays:
+			'This token stays on Hive Engine. It carries the name of a large coin or is a wrapped coin, and only the real one can have that name here.',
 		not_issuer: 'Only the account that issued this token on Hive Engine can move it.',
 		stopped: 'New migrations are stopped for now. Nothing is lost, try again later.',
 		request:
@@ -107,13 +109,16 @@
 		stake_batches: 'Anybody may send these, in any number of visits. It goes on where it stopped.',
 		finalize: 'Every balance is in and adds up. After this everybody can move their tokens.',
 		list_token: 'This puts the token on OsaSwap.',
-		approval:
-			'This name is the ticker of a large coin, so magi.dao has to approve it. Nothing to do for you.',
+		approval: 'magi.dao has to approve this name before it can be traded. Nothing to do for you.',
 		pool: 'We create the pool with HBD for you and pay for it. This takes some minutes.',
 		init_pool: 'This ties the pool to your token.',
 		list_pool: 'The pool starts empty. The first person who adds liquidity sets the price.',
 		done: 'The token is on Magi and on OsaSwap.'
 	};
+	/** Percent of the living supply in contracts that do not give it back. */
+	const stuck = $derived(
+		seen && token ? (seen.inContracts / (Number(token.supply) - seen.burned || 1)) * 100 : 0
+	);
 	const deploying = $derived(m?.step === 'deploy_token' || m?.step === 'deploy_stake');
 	const waiting = $derived(
 		!!m && (m.step === 'snapshot' || m.step === 'pool' || (deploying && !!m.sent))
@@ -316,27 +321,43 @@
 		{#if m && token}
 			{#if m.step === 'request'}
 				<Card title="What will move">
-					{#if m.lapsed}
-						<Notice tone="warn">Your last request is more than a day old. Ask again.</Notice>
-					{/if}
-					{#if voided}
-						<Notice tone="warn" title="Our two machines did not get the same list.">
-							Nothing was written. We have been called and are looking into it, so please wait for
-							us before you ask again.
-						</Notice>
-					{/if}
-					{#if m.bigCoin}
-						<Notice tone="warn" title={`${m.name.toUpperCase()} is the ticker of a large coin.`}>
-							The token moves over like any other. Before it can be traded, magi.dao has to approve
-							the name.
-						</Notice>
-					{/if}
-					{#if seen?.rewards}
-						<Notice tone="warn" title="Rewards for posts and votes do not move.">
-							Balances and stakes do. Hive Engine goes on paying rewards in the old token, and
-							nothing earned there after your click counts here.
-						</Notice>
-					{/if}
+					<div class="notices">
+						{#if m.lapsed}
+							<Notice tone="warn">Your last request is more than a day old. Ask again.</Notice>
+						{/if}
+						{#if voided}
+							<Notice tone="warn" title="Our two machines did not get the same list.">
+								Nothing was written. We have been called and are looking into it, so please wait for
+								us before you ask again.
+							</Notice>
+						{/if}
+						{#if m.byApproval}
+							<Notice tone="warn" title={`magi.dao has to approve ${m.name.toUpperCase()}.`}>
+								The token moves over like any other, but it cannot be traded before that. A large
+								coin has this name, or a bridge links the token to another chain. If you run that
+								bridge, close the Hive Engine side first. Otherwise the old and the new token both
+								claim the same coins.
+							</Notice>
+						{/if}
+						{#if seen?.rewards.length}
+							<Notice
+								tone="warn"
+								title={`Rewards for ${seen.rewards.join(' and for ')} do not move.`}
+							>
+								Balances and stakes do. Hive Engine goes on paying rewards in the old token, and
+								nothing earned there after your click counts here.
+							</Notice>
+						{/if}
+						{#if seen && stuck >= 1}
+							<Notice
+								tone="warn"
+								title={`${stuck.toFixed(stuck < 10 ? 1 : 0)}% of all ${token.symbol} is in Hive Engine contracts and does not move.`}
+							>
+								It is in: {seen.contracts.join(', ')}. You cannot mint it here later either. What
+								you can take out or pay out there, do that before you click.
+							</Notice>
+						{/if}
+					</div>
 					{#if seen}
 						<StatRow label="Holders" value={seen.holders.toLocaleString('en-US')} />
 						{#if token.stakingEnabled}
@@ -353,8 +374,13 @@
 							value={seen.inOrders.toLocaleString('en-US')}
 						/>
 						<StatRow
+							label="In other Hive Engine contracts (left out)"
+							hint="Reward pools, distributions and the like. It stays there, also after your click."
+							value={seen.inContracts.toLocaleString('en-US')}
+						/>
+						<StatRow
 							label="Burned (left out)"
-							hint="What @null holds. Tokens held by other Hive Engine contracts are left out too, and named in the list you see before you sign."
+							hint="What @null holds."
 							value={seen.burned.toLocaleString('en-US')}
 						/>
 						<StatRow
@@ -460,6 +486,12 @@
 </div>
 
 <style>
+	.notices:not(:empty) {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		margin-bottom: 10px;
+	}
 	.stack {
 		display: flex;
 		flex-direction: column;

@@ -25,6 +25,7 @@ export type Step =
 	| 'closed' // listing is not open on the router
 	| 'taken' // Magi already has a token of this name
 	| 'unknown' // no such Hive Engine token on the DAO's list
+	| 'stays' // the name of a large coin, or a wrapped coin: never moves
 	| 'not_issuer'
 	| 'stopped' // the DAO stopped new migrations
 	| 'request'
@@ -37,7 +38,7 @@ export type Step =
 	| 'stake_batches'
 	| 'finalize'
 	| 'list_token'
-	| 'approval' // a big-coin name waits for the DAO
+	| 'approval' // waits for the DAO, see `byApproval`
 	| 'pool' // waits for the fee account's deploy
 	| 'init_pool'
 	| 'list_pool'
@@ -51,8 +52,9 @@ export type Migration = {
 	/** The list contract and the network id in its hash chain. */
 	list: string;
 	network: string;
-	/** The ticker of a large coin: vsc.dao approves the listing. */
-	bigCoin?: boolean;
+	/** A large coin's name, or a token that stands for something elsewhere: vsc.dao
+	 *  approves the listing. */
+	byApproval?: boolean;
 	/** Hive block of the open request. */
 	block?: number;
 	/** A request that nobody claimed in time. */
@@ -113,7 +115,7 @@ export function rememberDeploy(name: string, kind: Kind, tx: string, block: numb
  * The issuer's own contract of this kind that no migration uses yet: the one
  * this browser deployed, or any other with the approved code.
  */
-async function deployed(
+export async function deployed(
 	name: string,
 	kind: 'token' | 'stake',
 	owner: string,
@@ -176,10 +178,13 @@ export async function readMigration(symbol: string, me: string): Promise<Migrati
 	const at = (k: string) => l[`${k}|${name}`];
 	const [issuer, dotted] = (at('r') ?? '').split('|');
 	// A name stands for one Hive Engine symbol: A.B is not AB.
-	if (!issuer || (dotted || name.toUpperCase()) !== symbol) return { ...m, step: 'unknown' };
+	if (!issuer || (dotted || name.toUpperCase()) !== symbol) {
+		const wrapped = /^SWAP\.|\.SWAP$/.test(symbol);
+		return { ...m, step: wrapped || (!issuer && router[blocked]) ? 'stays' : 'unknown' };
+	}
 	Object.assign(m, {
 		issuer,
-		bigCoin: !!router[blocked],
+		byApproval: !!router[blocked],
 		network: l['net'] ?? '',
 		block: at('q') ? Number(at('q')) : undefined,
 		entry: parseEntry(at('e')),

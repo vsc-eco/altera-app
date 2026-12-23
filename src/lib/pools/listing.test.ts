@@ -4,8 +4,7 @@ const queryOnceMock = vi.fn();
 vi.mock('$lib/queryOnce', () => ({ queryOnce: (...a: unknown[]) => queryOnceMock(...a) }));
 vi.mock('$houdini', () => ({
 	GetStateByKeysStore: class {},
-	SimulateContractCallsStore: class {},
-	QueuedCodeStore: class {}
+	SimulateContractCallsStore: class {}
 }));
 vi.mock('../../client', () => ({ DEX_ROUTER_CONTRACT_ID: 'vsc1Router' }));
 

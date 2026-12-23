@@ -1,0 +1,34 @@
+diff --git a/dist/chunk-C3PNTDWK.js b/dist/chunk-C3PNTDWK.js
+index c6dec59..edff764 100644
+--- a/dist/chunk-C3PNTDWK.js
++++ b/dist/chunk-C3PNTDWK.js
+@@ -740,7 +740,10 @@ var hbd_default = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"  w
+ // src/components/TokenPicker.tsx
+ import { Fragment as Fragment2, jsx as jsx8, jsxs as jsxs7 } from "react/jsx-runtime";
+ var NATIVE_ICON = { hive: hive_default, hbd: hbd_default };
+-function TokenIcon({ id, symbol }) {
++function TokenIcon({ id, symbol, src }) {
++  if (src) {
++    return /* @__PURE__ */ jsx8("img", { className: "magi-market-token-iconimg", style: { padding: 0 }, src, alt: symbol });
++  }
+   const icon = NATIVE_ICON[id];
+   if (icon) {
+     return /* @__PURE__ */ jsx8("img", { className: "magi-market-token-iconimg", src: icon, alt: symbol });
+@@ -780,7 +783,7 @@ function TokenPicker({ config, value, onChange, label = "Payment token", disable
+           onClick: () => setOpen((o) => !o),
+           children: [
+             selected ? /* @__PURE__ */ jsxs7(Fragment2, { children: [
+-              /* @__PURE__ */ jsx8(TokenIcon, { id: selected.id, symbol: selected.symbol }),
++              /* @__PURE__ */ jsx8(TokenIcon, { id: selected.id, symbol: selected.symbol, src: config.tokenIcon?.(selected) }),
+               /* @__PURE__ */ jsxs7("span", { className: "magi-market-nftpicker-label", children: [
+                 /* @__PURE__ */ jsx8("span", { className: "magi-market-token-symbol", children: selected.symbol }),
+                 /* @__PURE__ */ jsxs7("span", { className: "magi-market-row-sub", children: [
+@@ -806,7 +809,7 @@ function TokenPicker({ config, value, onChange, label = "Payment token", disable
+               setOpen(false);
+             },
+             children: [
+-              /* @__PURE__ */ jsx8(TokenIcon, { id: t.id, symbol: t.symbol }),
++              /* @__PURE__ */ jsx8(TokenIcon, { id: t.id, symbol: t.symbol, src: config.tokenIcon?.(t) }),
+               /* @__PURE__ */ jsx8("span", { className: "magi-market-token-symbol", children: t.symbol }),
+               /* @__PURE__ */ jsx8("span", { className: "magi-market-row-sub", children: t.name }),
+               t.native && /* @__PURE__ */ jsx8("span", { className: "magi-market-token-tag", children: "native" })

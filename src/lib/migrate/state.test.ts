@@ -10,8 +10,7 @@ vi.mock('$lib/queryOnce', () => ({ queryOnce: (...a: unknown[]) => queryOnceMock
 vi.mock('$houdini', () => ({
 	GetStateByKeysStore: class State {},
 	ContractsByStore: class Contracts {},
-	SimulateContractCallsStore: class Simulate {},
-	QueuedCodeStore: class {}
+	SimulateContractCallsStore: class Simulate {}
 }));
 vi.mock('../../client', () => ({
 	DEX_ROUTER_CONTRACT_ID: 'router',
@@ -165,6 +164,11 @@ describe('readMigration', () => {
 		expect((await readMigration('NOPE', 'leofinance')).step).toBe('unknown');
 		// SWAPFIX is another Hive Engine token than SWAP.FIX, with the same name here.
 		expect((await readMigration('SWAPFIX', 'fixture')).step).toBe('unknown');
+		// A blocked name nobody holds a reservation for, and wrapped coins.
+		state.router['lst-block-pepe'] = '1';
+		expect((await readMigration('PEPE', 'leofinance')).step).toBe('stays');
+		expect((await readMigration('SWAP.BTC', 'leofinance')).step).toBe('stays');
+		expect((await readMigration('MOTA.SWAP', 'leofinance')).step).toBe('stays');
 		// LASSECASH came to Magi before: said before the first fee, on the DAO's list or not.
 		state.router['asset-leo'] = state.router['asset-nope'] = '{"chain":"MAGI"}';
 		expect((await leo()).step).toBe('taken');
@@ -177,9 +181,9 @@ describe('readMigration', () => {
 	});
 
 	it('tells a large coin from its own listing', async () => {
-		expect(await leo()).toMatchObject({ step: 'request', bigCoin: false });
+		expect(await leo()).toMatchObject({ step: 'request', byApproval: false });
 		state.router['lst-block-leo'] = '1';
-		expect(await leo()).toMatchObject({ step: 'request', bigCoin: true });
+		expect(await leo()).toMatchObject({ step: 'request', byApproval: true });
 		// Once listed the name is registered, by this very token.
 		Object.assign(state.router, { 'asset-leo': '{}', 'lst-tok-leo': 'live|tok|pool' });
 		expect((await leo()).step).toBe('done');

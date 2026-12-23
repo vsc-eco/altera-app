@@ -15,9 +15,10 @@ vi.mock('$lib/queryOnce', () => ({
 }));
 vi.mock('$houdini', () => ({
 	GetStateByKeysStore: class {},
-	SimulateContractCallsStore: class Simulate {},
-	QueuedCodeStore: class Queued {}
+	SimulateContractCallsStore: class Simulate {}
 }));
+const vscQueryMock = vi.fn();
+vi.mock('$lib/vscQuery', () => ({ vscQuery: (...args: unknown[]) => vscQueryMock(...args) }));
 vi.mock('../../client', () => ({
 	DEX_ROUTER_CONTRACT_ID: 'vsc1Brvi4YZHLkocYNAFd7Gf1JpsPjzNnv4i45'
 }));
@@ -157,11 +158,10 @@ describe('self-listed tokens', () => {
 				if (refusal instanceof Error) throw refusal;
 				return { data: { simulateContractCalls: [{ err_msg: refusal }] } };
 			}
-			if (store.constructor.name === 'Queued')
-				return {
-					data: { findPendingContractUpdates: queued.map((activation_ts) => ({ activation_ts })) }
-				};
 			return { data: { getStateByKeys: state(row) } };
+		});
+		vscQueryMock.mockResolvedValue({
+			findPendingContractUpdates: queued.map((activation_ts) => ({ activation_ts }))
 		});
 	}
 	const ask = async () => (await fetchRouterRegistrations([LEO])).get(LEO_POOL);

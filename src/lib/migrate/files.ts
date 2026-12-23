@@ -28,6 +28,11 @@ export const fetchBuilds = async (): Promise<{ epoch: number; builds: Record<Kin
 export const fetchPools = async (): Promise<Record<string, string>> =>
 	(await get('pools.json')).json();
 
+/** Names with a logo at `iconUrl`, taken from Hive Engine (he-migration, cmd/icons). */
+export const fetchIconNames = async (): Promise<string[]> =>
+	(await get('icons/names.json', 'default')).json();
+export const iconUrl = (name: string) => `${base()}/icons/${name}.png`;
+
 export type Line = { account: string; amount: string; reason: string };
 
 /** The snapshot's files. The lists still have to pass `checkLists`. */

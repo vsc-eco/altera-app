@@ -35,6 +35,7 @@ import { isNativeAsset } from '$lib/pools/assets';
 import { DEX_ROUTER_CONTRACT_ID } from '../../client';
 import { fetchRouterRegistrations } from '$lib/pools/routerRegistry';
 import type { Coin } from '$lib/sendswap/utils/sendOptions';
+import { loadMigratedIcons, migratedIcon } from './migratedIcons';
 
 /** A custom token that can actually be swapped, with everything the swap
  *  flow needs: the symbol the router routes on, the contract `approve`
@@ -86,14 +87,16 @@ const CUSTOM_TOKEN_ICONS: Readonly<Record<string, string>> = {
 };
 
 /** Artwork for a token symbol, or undefined when we have none — for callers
- *  that keep their own fallback (the pool views' lettered badge). */
-export function knownTokenIcon(symbol: string): string | undefined {
-	return CUSTOM_TOKEN_ICONS[symbol?.toLowerCase()];
+ *  that keep their own fallback (the pool views' lettered badge). A token that
+ *  came over from Hive Engine brings its own (`migratedIcons`), and only its
+ *  contract gets it: pass `contractId` wherever it is known. */
+export function knownTokenIcon(symbol: string, contractId?: string): string | undefined {
+	return CUSTOM_TOKEN_ICONS[symbol?.toLowerCase()] ?? migratedIcon(symbol, contractId);
 }
 
 /** Artwork for a token symbol, falling back to the Magi mark. */
-export function customTokenIcon(symbol: string): string {
-	return knownTokenIcon(symbol) ?? CUSTOM_TOKEN_ICON;
+export function customTokenIcon(symbol: string, contractId?: string): string {
+	return knownTokenIcon(symbol, contractId) ?? CUSTOM_TOKEN_ICON;
 }
 
 /** Adapt a discovered token to the `Coin` shape the send/swap flows use.
@@ -103,7 +106,7 @@ export function customTokenCoin(token: CustomToken): Coin {
 	return {
 		value: token.symbol,
 		label: token.label,
-		icon: customTokenIcon(token.symbol),
+		icon: customTokenIcon(token.symbol, token.contractId),
 		unit: token.label,
 		decimalPlaces: token.decimals
 	};
@@ -120,6 +123,7 @@ type TokenOverviewRow = {
 	name: string | null;
 	decimals: number | string | null;
 	paused: boolean | null;
+	owner: string | null;
 };
 
 /** Every token the indexer knows about, keyed by contract id. */
@@ -132,11 +136,17 @@ async function fetchTokenOverview(): Promise<Map<string, TokenOverviewRow>> {
 				name
 				decimals
 				paused
+				owner
 			}
 		}
 	`;
 	const data = await hasuraQuery(query, {});
 	const rows = (data?.magi_token_overview ?? []) as TokenOverviewRow[];
+	// A list never waits long for its logos.
+	await Promise.race([
+		loadMigratedIcons(rows.map((row) => row.symbol)),
+		new Promise((done) => setTimeout(done, 3_000))
+	]);
 	return new Map(rows.map((row) => [row.contract_id, row]));
 }
 
@@ -372,6 +382,8 @@ export type TokenRegistryEntry = {
 	/** The owner has paused the contract: every transfer on it aborts. Shown
 	 *  (a paused token is still held) but refused as a transfer source. */
 	paused: boolean;
+	/** The account that can mint and switch staking on, as a DID. */
+	owner: string;
 };
 
 let registryInFlight: Promise<TokenRegistryEntry[]> | null = null;
@@ -402,7 +414,8 @@ export async function fetchTokenRegistry(): Promise<TokenRegistryEntry[]> {
 						label: symbol.toUpperCase(),
 						name: row.name ?? symbol.toUpperCase(),
 						decimals: Number(row.decimals ?? 0) || 0,
-						paused: row.paused === true
+						paused: row.paused === true,
+						owner: row.owner ?? ''
 					});
 				}
 				if (rows.length) registryCache = rows;

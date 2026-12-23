@@ -18,8 +18,9 @@
  * listing row, and none of this applies to it.
  */
 
-import { GetStateByKeysStore, QueuedCodeStore, SimulateContractCallsStore } from '$houdini';
+import { GetStateByKeysStore, SimulateContractCallsStore } from '$houdini';
 import { queryOnce } from '$lib/queryOnce';
+import { vscQuery } from '$lib/vscQuery';
 import { DEX_ROUTER_CONTRACT_ID } from '../../client';
 
 export const listingKey = (symbol: string) => `lst-tok-${symbol.toLowerCase()}`;
@@ -90,14 +91,17 @@ async function queuedFrom(ids: string[]): Promise<string | undefined> {
 	const times = await Promise.all(
 		ids.filter(Boolean).map(async (id) => {
 			try {
-				const res = await queryOnce(new QueuedCodeStore(), {
-					variables: { id },
-					policy: 'NetworkOnly'
-				});
-				const rows = (res.data?.findPendingContractUpdates ?? []) as Array<{
-					activation_ts?: string | null;
-				}>;
-				return rows.map((r) => r.activation_ts ?? '');
+				const { findPendingContractUpdates: rows } = await vscQuery<{
+					findPendingContractUpdates: Array<{ activation_ts?: string | null }> | null;
+				}>(
+					`query QueuedCode($id: String!) {
+						findPendingContractUpdates(filterOptions: { byId: $id }) {
+							activation_ts
+						}
+					}`,
+					{ id }
+				);
+				return (rows ?? []).map((r) => r.activation_ts ?? '');
 			} catch {
 				return []; // only the date is missing, the block on swaps stands
 			}

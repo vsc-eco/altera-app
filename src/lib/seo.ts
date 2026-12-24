@@ -123,6 +123,11 @@ const CARDS: Record<string, SocialCard> = {
 		description: 'Issue a token or a collection on Magi, and trade it the same day.',
 		image: 'og/custom-tokens.png'
 	},
+	'/migrate': {
+		title: 'Move a Hive Engine token to Magi · OsaSwap',
+		description: 'Everybody who holds it gets the same balance on Magi, and it gets a pool.',
+		image: 'og/migrate.png'
+	},
 	'/witness-assistant': {
 		title: 'Run a Magi witness · OsaSwap',
 		description: 'Announce a node, take a seat and sign blocks on Magi.',

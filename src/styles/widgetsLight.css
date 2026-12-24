@@ -1,0 +1,20 @@
+/*
+ * The token and market widgets in the light theme. They come in dark, and ship these
+ * colours in themes/light.css behind a class of their own. Here they follow the app's
+ * theme instead, and keep its accent and font.
+ */
+html.light-theme :is(.magi-token, .magi-market) {
+	--magi-card-bg: #ffffff;
+	--magi-modal-bg: #ffffff;
+	--magi-card-border: #e2e5e9;
+	--magi-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 0, 0, 0.04);
+	--magi-green: #16a34a;
+	--magi-red: #dc2626;
+	--magi-text: #111827;
+	--magi-text-secondary: #4b5563;
+	--magi-text-muted: #6b7280;
+	--magi-field-bg: #f3f4f6;
+	--magi-field-border: #e5e7eb;
+	--magi-tile-bg: #ffffff;
+	--magi-tile-bg-hover: #f9fafb;
+}

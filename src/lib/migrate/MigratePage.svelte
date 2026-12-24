@@ -505,7 +505,11 @@
 						onclick={next}>{BUTTON[m.step]}</Button
 					>
 				{:else if m.step === 'done'}
-					<Button variant="primary" href="/pools">Open the pools</Button>
+					<p class="note">
+						Holders see it in their Portfolio under Custom{m.stake ? ', and stake it there' : ''}.
+						{m.stake ? '' : 'You can add staking there too.'}
+					</p>
+					<Button variant="primary" href="/pools?kind=custom">Open the pools</Button>
 				{/if}
 				{#if cancelCall(m) && !m.sent}
 					<div class="cancel">

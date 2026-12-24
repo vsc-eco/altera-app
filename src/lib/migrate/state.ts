@@ -143,6 +143,21 @@ export async function deployed(
 	}
 }
 
+/**
+ * Whether a staking contract of this owner already serves the token. The indexer says
+ * so a little later, and in between a second contract would cost a second fee.
+ */
+export async function hasStaking(token: string, owner: string): Promise<boolean> {
+	const { builds } = await fetchBuilds();
+	for (let offset = 0; ; offset += 100) {
+		const { rows } = await contracts({ code: builds.stake.code }, 100, offset);
+		for (const c of rows)
+			if (c.owner === owner && (await readState(c.id, ['cfg']))['cfg']?.split('|')[3] === token)
+				return true;
+		if (rows.length < 100) return false;
+	}
+}
+
 /** Whether two looks show the same thing to sign. */
 export const sameStep = (a: Migration, b: Migration) =>
 	a.step === b.step &&

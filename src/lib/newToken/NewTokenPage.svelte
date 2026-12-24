@@ -5,6 +5,9 @@
 	import { awaitL2Result } from '$lib/magiTransactions/l2Result';
 	import { callFor, DEPLOY_FEE, deployBuild } from '$lib/migrate/calls';
 	import { filesOpen } from '$lib/migrate/files';
+	import { fetchTokenFacts } from '$lib/pools/listing';
+	import StakeDialog, { type StakeToken } from '$lib/staking/StakeDialog.svelte';
+	import { fetchStaking } from '$lib/staking/staking';
 	import Button from '$lib/ui/Button.svelte';
 	import Card from '$lib/ui/Card.svelte';
 	import Notice from '$lib/ui/Notice.svelte';
@@ -34,6 +37,9 @@
 	let form = $state<Form>({ symbol: '', name: '', decimals: '3', max: '', now: '' });
 	let nameNote = $state('');
 	let busy = $state(false);
+	/** Has the picked token staking? Null while that is not known. */
+	let staked = $state<boolean | null>(null);
+	let staking = $state<StakeToken | null>(null);
 	/** Of what was signed, and of the last look at the chain, which mends itself. */
 	let error = $state('');
 	let trouble = $state('');
@@ -94,6 +100,29 @@
 	async function pick(next: Own | null) {
 		[own, t, error, trouble, nameNote] = [next, null, '', '', ''];
 		await look();
+	}
+
+	async function lookForStaking(id: string) {
+		staked = null;
+		try {
+			const found = !!(await fetchStaking([id]))[id];
+			if (own?.id === id) staked = found;
+		} catch (err) {
+			console.error('Failed to look for staking', err);
+		}
+	}
+	$effect(() => {
+		const id = own?.id;
+		if (id) untrack(() => void lookForStaking(id));
+	});
+
+	/** The amounts in the window need the token's decimals: without them it stays shut. */
+	async function openStaking(x: Own) {
+		error = '';
+		const facts = await fetchTokenFacts(x.id);
+		if (own !== x) return;
+		if (facts) staking = { contractId: x.id, label: x.symbol, decimals: facts.decimals };
+		else error = 'Could not read the token. Try again.';
 	}
 
 	let asking = 0;
@@ -285,6 +314,9 @@
 					<span>How many you make now. You can make the rest later.</span>
 					<input inputmode="decimal" autocomplete="off" placeholder="0" bind:value={form.now} />
 				</label>
+				<p class="note">
+					Staking is optional. You can add it here as soon as the token is set up, or later.
+				</p>
 			</Card>
 		{/if}
 
@@ -324,7 +356,22 @@
 				{/if}
 			</Card>
 		{/if}
+
+		{#if own && staked !== null}
+			{@const token = own}
+			<Card title="Staking">
+				<p class="text">
+					{staked
+						? `Holders can stake ${token.symbol}. You set what they earn.`
+						: `Optional, now or any time later. Holders lock ${token.symbol} and earn what you pay out. It needs a contract of its own (${DEPLOY_FEE} ${hbd}), and the time an unstake takes cannot be changed afterwards.`}
+				</p>
+				<Button disabled={busy} onclick={() => openStaking(token)}
+					>{staked ? 'Open staking' : 'Add staking'}</Button
+				>
+			</Card>
+		{/if}
 	{/if}
+	<StakeDialog bind:token={staking} onchange={() => own && lookForStaking(own.id)} />
 </div>
 
 <style>

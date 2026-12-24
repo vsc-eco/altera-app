@@ -101,6 +101,10 @@
 	.alt-ui-btn.full {
 		width: 100%;
 	}
+	/* The global class has none: a button as wide as its label had the text on its border. */
+	.alt-ui-btn:global(.alt-btn-secondary) {
+		padding: 0 18px;
+	}
 	/* `.alt-btn-secondary` and `.alt-btn-soft` have no disabled rule of their
 	   own — without this a dead button looks live. */
 	.alt-ui-btn:disabled {

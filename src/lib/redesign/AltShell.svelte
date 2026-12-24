@@ -15,6 +15,7 @@
 	import { openConnect } from '$lib/auth/connectModal';
 	import { switchUserPanelOpen } from '$lib/auth/switchUserStore';
 	import { isPublicRoute } from './publicRoutes';
+	import { filesOpen } from '$lib/migrate/files';
 	import { compactCount, formatAmountGrouped, maxRc } from '$lib/calc';
 	import { onMount, type Snippet } from 'svelte';
 
@@ -172,7 +173,13 @@
 	];
 	const marketItems = [
 		{ href: '/custom-tokens', title: 'Magi Tokens / NFTs', hint: 'What you hold' },
-		{ href: '/market', title: 'Magi Market', hint: 'Buy and sell' }
+		{ href: '/market', title: 'Magi Market', hint: 'Buy and sell' },
+		...(filesOpen()
+			? [
+					{ href: '/custom-tokens?new', title: 'Make a new token', hint: 'With its own pool' },
+					{ href: '/migrate', title: 'Move from Hive Engine', hint: 'Bring your token over' }
+				]
+			: [])
 	];
 
 	/**

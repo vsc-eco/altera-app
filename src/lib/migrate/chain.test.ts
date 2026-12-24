@@ -80,7 +80,7 @@ vi.mock('./files', async () => {
 	};
 });
 
-const { readMigration } = await import('./state');
+const { hasStaking, readMigration } = await import('./state');
 const { ownTokens, readNewToken } = await import('$lib/newToken/state');
 const { fetchListingState, fetchTokenFacts, parseListing } = await import('$lib/pools/listing');
 const { fetchLiquid, parseStake, totalStaked } = await import('$lib/staking/staking');
@@ -165,6 +165,12 @@ describe('what the site shows', () => {
 		});
 		expect(totalStaked(carol)).toBe(200_000n);
 		expect(parseStake(rows, 'alice')).toMatchObject({ own: 200_000n, received: 40_000n });
+	});
+	it('knows that a token has staking before the indexer does', async () => {
+		at('done');
+		expect(await hasStaking(chain.token, 'hive:leo.tokens')).toBe(true);
+		expect(await hasStaking(chain.token, 'hive:alice')).toBe(false);
+		expect(await hasStaking(chain.pool, 'hive:leo.tokens')).toBe(false);
 	});
 	it.each(['alice', 'carol'] as const)('says what %s can collect, to the unit', async (who) => {
 		now = chain.rewards.at as unknown as Stage;

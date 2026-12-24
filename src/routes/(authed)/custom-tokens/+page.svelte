@@ -9,6 +9,7 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { filesOpen } from '$lib/migrate/files';
+	import TokenStart from '$lib/migrate/TokenStart.svelte';
 	import NewTokenPage from '$lib/newToken/NewTokenPage.svelte';
 	import { customTokenIcon, fetchTokenRegistry } from '$lib/tokens/customTokens';
 	import { heldTokens, refreshHeldTokens } from '$lib/tokens/heldTokens';
@@ -100,22 +101,8 @@
 		const held = $heldTokens.tokens.find((t) => t.contractId === info.contractId);
 		const title = held && stakeLabel(staking, held, did);
 		if (!held || !title || !createElement) return [];
-		const svg = {
-			width: 15,
-			height: 15,
-			viewBox: '0 0 24 24',
-			fill: 'none',
-			stroke: 'currentColor',
-			strokeWidth: 2,
-			strokeLinecap: 'round',
-			strokeLinejoin: 'round'
-		};
-		const icon = createElement(
-			'svg',
-			svg,
-			createElement('rect', { x: 4, y: 11, width: 16, height: 10, rx: 2 }),
-			createElement('path', { d: 'M8 11V7a4 4 0 0 1 8 0v4' })
-		);
+		// In words: nobody reads staking out of a lock, and a phone shows no title.
+		const icon = createElement('span', { className: 'words' }, title);
 		return [{ title, icon, onClick: () => (open = held) }];
 	}
 
@@ -152,6 +139,8 @@
 {#if making}
 	<p><a href="/custom-tokens">Back to your tokens</a></p>
 	<NewTokenPage />
+{:else}
+	<TokenStart />
 {/if}
 
 {#if !username}
@@ -196,6 +185,30 @@
 	}
 	.hidden {
 		display: none;
+	}
+	/* The widget's row buttons are squares for one icon. */
+	.widget-host :global(.magi-token-icon-btn:has(.words)) {
+		width: auto;
+		padding: 0 10px;
+		font: inherit;
+		font-size: 12px;
+		font-weight: 700;
+		white-space: nowrap;
+	}
+	/* What the widget does itself on the narrowest phones: with a word among them the
+	   buttons no longer fit beside the amount on the others either. */
+	@media (max-width: 560px) {
+		.widget-host:has(:global(.words)) :global(.magi-token-token-row) {
+			flex-wrap: wrap;
+		}
+		.widget-host:has(:global(.words)) :global(.magi-token-token-info) {
+			flex: 1 1 0;
+		}
+		.widget-host:has(:global(.words)) :global(.magi-token-token-actions) {
+			flex: 1 1 100%;
+			justify-content: flex-end;
+			margin-left: 0;
+		}
 	}
 	/* Override the widget's internal 720px cap so it fills the main area. */
 	.widget-host :global(.magi-token) {

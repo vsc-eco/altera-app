@@ -16,7 +16,7 @@
 	import { awaitL2Result } from '$lib/magiTransactions/l2Result';
 	import { DEPLOY_FEE, deployBuild } from '$lib/migrate/calls';
 	import { filesOpen } from '$lib/migrate/files';
-	import { chainNow, deployed } from '$lib/migrate/state';
+	import { chainNow, deployed, hasStaking } from '$lib/migrate/state';
 	import { formatUnits } from '$lib/pools/listing';
 	import Button from '$lib/ui/Button.svelte';
 	import Notice from '$lib/ui/Notice.svelte';
@@ -63,7 +63,7 @@
 	let liquid = $state(0n);
 	let owner = $state('');
 	/** The owner's own staking contract, deployed and not open yet. */
-	let fresh = $state<{ id?: string; sent?: boolean; lost?: boolean }>({});
+	let fresh = $state<{ id?: string; sent?: boolean; lost?: boolean; on?: boolean }>({});
 	let loaded = $state(false);
 
 	let mode = $state<'stake' | 'unstake' | 'delegate'>('stake');
@@ -116,7 +116,9 @@
 				: [null, []];
 			let next: typeof fresh = {};
 			if (!s && has.owner === did && filesOpen())
-				next = await deployed(t.contractId, 'stake', did, (await chainNow()).block);
+				next = (await hasStaking(t.contractId, did))
+					? { on: true }
+					: await deployed(t.contractId, 'stake', did, (await chainNow()).block);
 			if (mark !== look) return;
 			[staking, stake, liquid, owner, fresh] = [s, rows, has.liquid, has.owner, next];
 			rewards = earned;
@@ -444,6 +446,10 @@
 						>End rewards</Button
 					>
 				{/if}
+			{:else if fresh.on}
+				<p class="text">
+					This token already has its staking contract. It shows here once the indexer has seen it.
+				</p>
 			{:else if mine && filesOpen()}
 				<p class="text">
 					Staking is off for this token. You can switch it on once. The two numbers cannot be

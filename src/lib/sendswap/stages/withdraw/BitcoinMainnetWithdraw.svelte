@@ -12,6 +12,8 @@
 		type BtcFeeEstimate
 	} from '$lib/magiTransactions/bitcoin/btcFeeEstimate';
 	import BtcVaultRotationNotice from '$lib/sendswap/components/BtcVaultRotationNotice.svelte';
+	import { payoutFeeLimit } from '$lib/sendswap/utils/payoutFeeLimit';
+	import { usdPerUnit } from '$lib/currency/convert';
 	import { BTC_MIN_UNMAP_SATS, numberFormatLanguage } from '$lib/constants';
 	import {
 		belowMinimumMessage,
@@ -52,6 +54,19 @@
 	let deductFee = $state(false);
 	let maxFeeRaw = $state('');
 	let btcFeeEstimate = $state<BtcFeeEstimate | null>(null);
+	let btcUsd = $state(0);
+	$effect(() => {
+		if (!open) return;
+		let live = true;
+		usdPerUnit(Coin.btc)
+			.then((p) => {
+				if (live) btcUsd = p;
+			})
+			.catch(() => {});
+		return () => {
+			live = false;
+		};
+	});
 	$effect(() => {
 		if (!open) return;
 		let cancelled = false;
@@ -83,11 +98,21 @@
 		txState.toUsername = value;
 	}
 
+	/** The limit signed when the field is left empty (payoutFeeLimit): the fee is
+	 *  set when the bridge sends, so a withdrawal never goes out with none. */
+	const autoMaxFee = $derived(
+		payoutFeeLimit({
+			coin: Coin.btc,
+			amount: coinAmount.amount,
+			fee: btcFeeEstimate?.maxSats ?? null,
+			usdPerUnit: btcUsd
+		})
+	);
 	// Sync deductFee and maxFee into state
 	$effect(() => {
-		const maxFee = maxFeeRaw ? parseInt(maxFeeRaw) : undefined;
+		const own = maxFeeRaw ? parseInt(maxFeeRaw) : NaN;
 		txState.deductFee = deductFee;
-		txState.maxFee = maxFee !== undefined && !isNaN(maxFee) ? maxFee : undefined;
+		txState.maxFee = own > 0 ? own : autoMaxFee ? Number(autoMaxFee.maxFee) : undefined;
 	});
 
 	let max = $state(new CoinAmount(0, Coin.btc));
@@ -224,10 +249,12 @@
 					class="max-fee-input"
 					type="number"
 					min="0"
-					placeholder="No limit"
+					placeholder={autoMaxFee ? formatSats(autoMaxFee.units) : ''}
 					bind:value={maxFeeRaw}
 				/>
-				<span class="hint">Transaction reverts if total fee exceeds this amount</span>
+				<span class="hint"
+					>Above this the withdrawal does not go through and your BTC stays on Magi</span
+				>
 			</div>
 		</div>
 	</div>

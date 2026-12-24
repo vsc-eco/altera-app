@@ -86,4 +86,17 @@ describe('Review: BTC withdrawal to Bitcoin', () => {
 		expect(b).toMatch(/From BTC on Magi \([a-z]+\)\s*0\.00007000 BTC/);
 		expect(b).toMatch(/To BTC on BTC Mainnet \(bc1q[a-z0-9]+\)\s*~0\.00006680 - 0\.00006856 BTC/);
 	});
+
+	it('says the fee limit that is signed with it, and nothing when there is none', async () => {
+		const s = btcWithdrawal(false);
+		s.maxFee = 1_300;
+		const first = render(Harness, { txState: s, next: vi.fn(), goHome: vi.fn() });
+		await screen.findByText(/BTC Network Fee/);
+		expect(body()).toMatch(/The Bitcoin fee can be at most 0\.000013\d* BTC\./);
+		expect(body()).toContain('the amount stays on Magi');
+		first.unmount();
+		render(Harness, { txState: btcWithdrawal(false), next: vi.fn(), goHome: vi.fn() });
+		await screen.findByText(/BTC Network Fee/);
+		expect(body()).not.toContain('can be at most');
+	});
 });

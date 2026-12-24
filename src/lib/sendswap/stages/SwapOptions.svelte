@@ -109,9 +109,11 @@
 	import {
 		ethPayoutGasLimit,
 		fetchEvmPayoutGas,
+		gasForLimit,
 		payoutArrival,
 		type EvmPayoutGas
 	} from '$lib/magiTransactions/eth/payoutFee';
+	import { payoutFeeLimit } from '$lib/sendswap/utils/payoutFeeLimit';
 	import { buildEvmSwapInstruction } from '$lib/magiTransactions/eth/evmSwapDeposit';
 	import { loadSwapAdvanced, saveSwapAdvanced } from '$lib/sendswap/utils/swapPersistence';
 
@@ -1303,11 +1305,13 @@
 		const to = txState.to;
 		if (!swapResult || !poolFees || !to) return null;
 		let network: PayoutNetworkFee | null = null;
-		if (payoutView) network = { kind: 'eth', proof: payoutView.proofFee, gas: payoutView.gas };
+		const limit = feeLimit?.units;
+		if (payoutView)
+			network = { kind: 'eth', proof: payoutView.proofFee, gas: payoutView.gas, limit };
 		else if (isBtcPayout)
 			network = btcPayoutFee
-				? { kind: 'btc', low: btcPayoutFee.minSats, high: btcPayoutFee.maxSats }
-				: { kind: 'btc-pending' };
+				? { kind: 'btc', low: btcPayoutFee.minSats, high: btcPayoutFee.maxSats, limit }
+				: { kind: 'btc-pending', limit };
 		return swapFeeRows({
 			protocol: poolFees.protocol,
 			slip: poolFees.slip,
@@ -1358,6 +1362,33 @@
 	const btcPayoutBelowDust = $derived.by(() => {
 		if (!isBtcPayout || !swapResult || !btcPayoutFee) return false;
 		return Number(shownMinAmountOut) - btcPayoutFee.minSats <= BTC_DUST_SATS;
+	});
+
+	/** The most the payout may pay in fees: shown with the fee, signed as max_fee
+	 *  (payoutFeeLimit). Set from the least the swap pays out. */
+	const feeLimit = $derived.by(() => {
+		const to = txState.to;
+		if (!to || !swapResult) return null;
+		const least = Number(shownMinAmountOut);
+		if (evmPayout) {
+			return payoutFeeLimit({
+				coin: to.coin,
+				amount: least - evmPayout.proofFee,
+				...gasForLimit(payoutGas),
+				usdPerUnit: toPriceUsdRaw
+			});
+		}
+		if (!isBtcPayout) return null;
+		return payoutFeeLimit({
+			coin: to.coin,
+			amount: least,
+			fee: btcPayoutFee?.maxSats ?? null,
+			usdPerUnit: toPriceUsdRaw
+		});
+	});
+	$effect(() => {
+		const l = feeLimit ?? undefined;
+		if (txState.payoutFeeLimit?.maxFee !== l?.maxFee) txState.payoutFeeLimit = l;
 	});
 
 	// Review reads the same gas the card shows (it has no fetch of its own).

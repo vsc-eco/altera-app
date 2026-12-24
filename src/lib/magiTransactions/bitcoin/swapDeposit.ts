@@ -51,6 +51,10 @@ export type BtcSwapInstructionInput = {
 	senderRefunds?: boolean;
 	/** An ETH payout's Ethereum gas limit (ethPayoutGasLimit), when estimated. */
 	payoutGasLimit?: number | null;
+	/** The most an Ethereum payout may pay for gas, in wei (payoutFeeLimit). The
+	 *  payout comes an hour or more after this is signed for. A contract from
+	 *  before max_fee ignores it. */
+	payoutMaxFee?: string | null;
 	/**
 	 * Which Bitcoin network this instruction is for, so a refund address on the
 	 * other one is caught here instead of at the mapping bot. Omitted: unchecked.
@@ -328,6 +332,7 @@ function finishBtcSwapInstruction(
 	if (destinationChain === 'ETH' && input.toCoin === Coin.eth.value && input.payoutGasLimit) {
 		params.set('payout_gas_limit', String(input.payoutGasLimit));
 	}
+	if (destinationChain === 'ETH' && input.payoutMaxFee) params.set('max_fee', input.payoutMaxFee);
 
 	if (senderRefunds) {
 		// The contract refunds the address that sent the BTC (the mapping bot

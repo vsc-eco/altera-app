@@ -286,7 +286,8 @@
 						payWithUsdcWallet && usdcDepositV2 ? MAX_DEPOSIT_RECIPIENT_BYTES_V2 : undefined,
 					toCoin: txState.to.coin.value,
 					toNetwork: txState.to.network.value,
-					minAmountOut: asSwap?.minAmountOut
+					minAmountOut: asSwap?.minAmountOut,
+					payoutMaxFee: asSwap?.payoutFeeLimit?.maxFee
 				})
 			: null
 	);
@@ -1164,12 +1165,14 @@
 			network = {
 				kind: 'eth',
 				proof: evmPayoutReview.proofFee,
-				gas: g.status === 'priced' ? g.fee : null
+				gas: g.status === 'priced' ? g.fee : null,
+				limit: asSwap?.payoutFeeLimit?.units
 			};
 		} else if (isToBtcMainnet) {
+			const limit = asSwap?.payoutFeeLimit?.units;
 			network = btcFeeEstimate
-				? { kind: 'btc', low: btcFeeEstimate.minSats, high: btcFeeEstimate.maxSats }
-				: { kind: 'btc-pending' };
+				? { kind: 'btc', low: btcFeeEstimate.minSats, high: btcFeeEstimate.maxSats, limit }
+				: { kind: 'btc-pending', limit };
 		}
 		return swapFeeRows({
 			protocol: BigInt(fees.protocol),
@@ -1181,6 +1184,28 @@
 			unit: toUnit,
 			usdPerUnit: toUsdPerUnit
 		});
+	});
+
+	/** The most the payout's chain may take, signed with it as max_fee. The fee
+	 *  rows above say it themselves; this is for the reviews without them: the
+	 *  dashboard's swap card, and withdrawals and transfers out. */
+	const feeLimitNote = $derived.by(() => {
+		if (reviewFeeRows || !txState.to) return null;
+		const chain = isToBtcMainnet ? 'Bitcoin fee' : 'Ethereum gas';
+		const units = asSwap
+			? asSwap.payoutFeeLimit?.units
+			: evmWithdraw
+				? evmWithdraw.maxFee
+					? evmWithdraw.heldMax
+					: null
+				: isToBtcMainnet && 'maxFee' in txState
+					? txState.maxFee
+					: null;
+		if (!units) return null;
+		const most = prettyWithDisplayUnit(new CoinAmount(units, toCoin, true));
+		return isSwapReview
+			? `The ${chain} can be at most ${most}. Above that the swap does not go through and your coins come back to you.`
+			: `The ${chain} can be at most ${most}. Above that this does not go through and the amount stays on Magi.`;
 	});
 
 	/**
@@ -1569,6 +1594,12 @@
 						{/if}
 					</span>
 				</div>
+				{#if row.limit}
+					<p class="row-note">
+						The network fee can be {row.limit}. Above that the swap does not go through and your
+						coins come back to you.
+					</p>
+				{/if}
 			{/each}
 		{:else}
 			<div class="row">
@@ -1588,6 +1619,9 @@
 					<span class="row-label">Bridge fees (proving + Ethereum gas)</span>
 					<span class="row-value">{@render bridgeFeeValue(evmPayoutReview)}</span>
 				</div>
+			{/if}
+			{#if feeLimitNote}
+				<p class="row-note">{feeLimitNote}</p>
 			{/if}
 			{#if evmWithdrawText}
 				<div class="row">
@@ -1625,6 +1659,9 @@
 			{@render swapLayout()}
 		{:else}
 			{@render tableLayout()}
+			{#if feeLimitNote}
+				<p class="dest-hint sm-caption">{feeLimitNote}</p>
+			{/if}
 		{/if}
 
 		<TxStatus
@@ -1878,6 +1915,7 @@
 			walletCanSend={btcWalletLogin}
 			refundTo={btcRefundTo}
 			minAmountOut={asSwap?.minAmountOut}
+			payoutMaxFee={asSwap?.payoutFeeLimit?.maxFee}
 			callerDid={auth.value?.did}
 			onback={() => (btcDepositOpen = false)}
 			ondone={() => goHome?.()}
@@ -2020,6 +2058,13 @@
 	}
 	.row {
 		line-height: 18px;
+	}
+	/* Under the network fee: the limit signed with the swap. */
+	.swap-layout .row-note {
+		margin: -4px 0 0;
+		font-size: 12px;
+		line-height: 16px;
+		color: var(--dash-text-secondary);
 	}
 	/* An address is one unbroken word: let it wrap anywhere. */
 	.row-value.address {

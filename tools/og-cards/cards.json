@@ -2,8 +2,8 @@
 	{
 		"file": "default",
 		"t": "Swap native assets",
-		"d": "No wrapping, no bridges. Real BTC, real HIVE, real DASH.",
-		"p": "Zero Fees,Non-Custodial,Any Wallet"
+		"d": "No bridges. Real BTC, real ETH, real USDC.",
+		"p": "Zero Transfer Fees,Non-Custodial,Any Wallet"
 	},
 	{
 		"file": "pools",

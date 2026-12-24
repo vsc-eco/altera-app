@@ -201,6 +201,7 @@
 									{#if row.usd}<span class="usd-approx"
 											>{row.usd.startsWith('<') ? row.usd : `≈ ${row.usd}`}</span
 										>{/if}
+									{#if row.limit}<span class="usd-approx">{row.limit}</span>{/if}
 								</span>
 							</StatRow>
 						</div>

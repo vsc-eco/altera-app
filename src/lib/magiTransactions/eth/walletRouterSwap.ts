@@ -66,6 +66,8 @@ export type WalletRouterSwap = {
 	mappedContractId?: string;
 	/** An ETH payout's gas limit sized for its recipient (ethPayoutGasLimit). */
 	payoutGasLimit?: number | null;
+	/** The most a payout on Bitcoin or Ethereum may pay in fees (payoutFeeLimit). */
+	payoutMaxFee?: string | null;
 };
 
 export type WalletRouterSwapOps =
@@ -98,6 +100,9 @@ export function walletRouterSwapInstruction(
 		swap.payoutGasLimit
 	) {
 		instruction.payout_gas_limit = swap.payoutGasLimit;
+	}
+	if ((swap.destinationChain === 'BTC' || swap.destinationChain === 'ETH') && swap.payoutMaxFee) {
+		instruction.max_fee = Number(swap.payoutMaxFee);
 	}
 	if (feeQualifies) {
 		instruction.beneficiary = ALTERA_FEE_BENEFICIARY;
@@ -223,6 +228,8 @@ export function walletSwapFromMagi(args: {
 	fromAmount: string;
 	toUsername?: string;
 	minAmountOut?: string;
+	/** The payout's fee limit, as the card showed it (payoutFeeLimit). */
+	payoutMaxFee?: string | null;
 	/** Every coin the router can swap here (HIVE, HBD, BTC and custom tokens). */
 	swapCoins: string[];
 	/** The input's own contract when it is a custom token. */
@@ -275,6 +282,7 @@ export function walletSwapFromMagi(args: {
 		toCoin: args.toCoin,
 		amount: new CoinAmount(args.fromAmount, args.fromCoin),
 		minAmountOut: args.minAmountOut,
+		payoutMaxFee: args.payoutMaxFee,
 		destinationChain,
 		recipient,
 		mappedContractId: args.customTokenContractId

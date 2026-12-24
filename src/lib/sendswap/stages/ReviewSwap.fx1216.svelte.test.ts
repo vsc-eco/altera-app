@@ -216,6 +216,25 @@ describe("Owner 17.12: Review shows the card's fee rows, as amounts, and their t
 		await screen.findByText(/Bridge fees/);
 		expect(dialogText()).not.toMatch(/Total fee/);
 	});
+
+	it('the fee limit signed with the swap is said on both layouts', async () => {
+		const old = usdcPayout(66_224);
+		old.payoutFeeLimit = { units: 1_100_000, maxFee: '719599389949263' };
+		const first = render(Harness, { txState: old, next: vi.fn(), goHome: vi.fn() });
+		await screen.findByText(/Bridge fees/);
+		expect(dialogText()).toContain(
+			'The Ethereum gas can be at most 1.100000 USDC. Above that the swap does not go through and your coins come back to you.'
+		);
+		first.unmount();
+		const s = usdcPayout(66_224);
+		s.payoutFeeLimit = { units: 1_100_000, maxFee: '719599389949263' };
+		s.swapFees = { protocol: '5', slip: '141' };
+		render(Harness, { txState: s, next: vi.fn(), goHome: vi.fn() });
+		await screen.findByText('Total fee');
+		// with the 0.15 proof fee, as the row above it
+		expect(dialogText()).toContain('The network fee can be at most 1.25 USDC');
+		expect(dialogText()).not.toContain('The Ethereum gas can be');
+	});
 });
 
 describe('FX-3: the fee label is the rate actually charged', () => {

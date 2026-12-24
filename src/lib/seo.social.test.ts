@@ -149,6 +149,18 @@ describe('the shell and the swap', () => {
 		expect(shell).toContain(`${SITE_URL}/${DEFAULT_CARD.image}`);
 	});
 
+	it("the shell's own copy is the swap card's, word for word", () => {
+		// The shell is what a crawler reads if the hook ever stops running, and
+		// the swap copy is written in both places: change one, change the other.
+		const attr = (key: string) =>
+			shell.match(new RegExp(`(?:property|name)="${key}"\\s+content="([^"]*)"`))?.[1];
+		expect(attr('og:title')).toBe(DEFAULT_CARD.title);
+		expect(attr('twitter:title')).toBe(DEFAULT_CARD.title);
+		expect(attr('og:description')).toBe(DEFAULT_CARD.description);
+		expect(attr('twitter:description')).toBe(DEFAULT_CARD.description);
+		expect(attr('description')).toBe(DEFAULT_CARD.description);
+	});
+
 	it('replaces the whole block, leaving exactly one of each tag', () => {
 		const out = withSocialTags(shell, '/pools');
 		expect(out).toContain('og/pools.png');

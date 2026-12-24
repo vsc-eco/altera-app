@@ -3,6 +3,7 @@ import type { CoinAmount } from '$lib/currency/CoinAmount';
 import type { Coin, CoinOnNetwork, Network } from './sendOptions';
 import { getIntermediaryNetwork } from './getNetwork';
 import type { EvmWithdrawFee } from '$lib/magiTransactions/eth/withdrawFee';
+import type { PayoutFeeLimit } from './payoutFeeLimit';
 
 // ─── Base (fields every flow shares) ─────────────────────────────────────────
 
@@ -66,6 +67,10 @@ export class SwapTxState extends TxStateBase {
 	 *  undefined otherwise. Review subtracts it with the proving fee, so it
 	 *  shows what arrives on Ethereum, not the swap's output. */
 	evmPayoutGas: number | undefined = $state(undefined);
+	/** The most a payout on Bitcoin or Ethereum may pay in fees, as the card
+	 *  showed it (payoutFeeLimit): signed as max_fee. undefined for a swap paid
+	 *  out on Magi or Hive, or when no limit can be set. */
+	payoutFeeLimit: PayoutFeeLimit | undefined = $state(undefined);
 }
 
 // ─── Transfer (QuickSend dialog, /transfer page) ──────────────────────────────

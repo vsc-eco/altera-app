@@ -84,7 +84,7 @@
 			h.textContent = q.get('t') || 'Swap native assets';
 			if (h.textContent.length > 26) h.classList.add('long');
 			document.getElementById('p').textContent = q.get('d') || '';
-			const pills = (q.get('p') || 'Zero Fees,Non-Custodial,Any Wallet').split(',').filter(Boolean);
+			const pills = (q.get('p') || 'Zero Transfer Fees,Non-Custodial,Any Wallet').split(',').filter(Boolean);
 			const foot = document.getElementById('foot');
 			for (const label of pills) {
 				const el = document.createElement('span');

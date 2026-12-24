@@ -153,6 +153,9 @@ export type EvmSwapInstructionInput = {
 	 *  `MAX_DEPOSIT_RECIPIENT_BYTES` for MagiDeposit (the default),
 	 *  `MAX_DEPOSIT_RECIPIENT_BYTES_V2` for MagiDepositV2. */
 	recipientCap?: number;
+	/** The most a payout on Bitcoin or Ethereum may pay in fees (payoutFeeLimit):
+	 *  sats, or wei of gas. A bridge from before max_fee ignores it. */
+	payoutMaxFee?: string | null;
 	/**
 	 * Deliberately absent: `payout_gas_limit` only applies to an ETH payout on
 	 * Ethereum, and this route's input is ETH on Ethereum — the same asset on
@@ -296,6 +299,8 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 	const cap = input.recipientCap ?? MAX_DEPOSIT_RECIPIENT_BYTES;
 	const byteLen = (p: string[]) => new TextEncoder().encode(p.join('&')).length;
 	const fits = (p: string[]) => channel !== 'deposit_recipient' || byteLen(p) <= cap;
+	const maxFee =
+		destinationChain === 'BTC' || destinationChain === 'ETH' ? input.payoutMaxFee : null;
 	const assemble = (withFee: boolean): string[] => {
 		const m = withFee ? applyAlteraFeeBig(BigInt(min)).toString() : min;
 		const long = [
@@ -303,6 +308,7 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 			`asset_out=${input.toCoin}`,
 			`min_amount_out=${m}`,
 			`destination_chain=${destinationChain}`,
+			...(maxFee ? [`max_fee=${maxFee}`] : []),
 			...(withFee ? [`beneficiary=${ALTERA_FEE_BENEFICIARY}`, `ref_bps=${ALTERA_FEE_BPS}`] : [])
 		];
 		const short = channel === 'deposit_recipient' && (destinationChain === 'BTC' || !fits(long));
@@ -312,6 +318,7 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 			`a=${input.toCoin}`,
 			`m=${m}`,
 			`c=${destinationChain}`,
+			...(maxFee ? [`f=${maxFee}`] : []),
 			...(withFee ? [`b=${ALTERA_FEE_BENEFICIARY}`, `r=${ALTERA_FEE_BPS}`] : [])
 		];
 	};

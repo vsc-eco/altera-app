@@ -80,9 +80,15 @@
 	import {
 		ethPayoutGasLimit,
 		fetchEvmPayoutGas,
+		gasForLimit,
 		payoutArrival,
 		type EvmPayoutGas
 	} from '$lib/magiTransactions/eth/payoutFee';
+	import {
+		estimateBtcUnmapFee,
+		type BtcFeeEstimate
+	} from '$lib/magiTransactions/bitcoin/btcFeeEstimate';
+	import { payoutFeeLimit } from '$lib/sendswap/utils/payoutFeeLimit';
 	import { executeTx } from '$lib/magiTransactions/hive';
 	import { addLocalTransaction } from '$lib/stores/localStorageTxs';
 	import {
@@ -510,6 +516,55 @@
 			? payoutArrival(evmPayout.minOut, evmPayout.proofFee, payoutGas)
 			: null
 	);
+	// A payout on Bitcoin: its miner fee, as the /swap page reads it.
+	const isBtcPayout = $derived(
+		txState.to?.coin.value === Coin.btc.value &&
+			txState.to.network.value === Network.btcMainnet.value
+	);
+	let btcPayoutFee = $state<BtcFeeEstimate | null>(null);
+	$effect(() => {
+		if (!isBtcPayout) {
+			btcPayoutFee = null;
+			return;
+		}
+		let live = true;
+		const load = () =>
+			estimateBtcUnmapFee().then((est) => {
+				if (live) btcPayoutFee = est;
+			});
+		load();
+		const timer = setInterval(load, 60_000);
+		return () => {
+			live = false;
+			clearInterval(timer);
+		};
+	});
+	/** The most the payout may pay in fees: shown here and on Review, signed as
+	 *  max_fee (payoutFeeLimit). */
+	const feeLimit = $derived.by(() => {
+		const to = txState.to;
+		if (!to || !txState.minAmountOut) return null;
+		const least = Number(txState.minAmountOut);
+		if (evmPayout) {
+			return payoutFeeLimit({
+				coin: to.coin,
+				amount: least - evmPayout.proofFee,
+				...gasForLimit(payoutGas),
+				usdPerUnit: toPriceUsdRaw
+			});
+		}
+		if (!isBtcPayout) return null;
+		return payoutFeeLimit({
+			coin: to.coin,
+			amount: least,
+			fee: btcPayoutFee?.maxSats ?? null,
+			usdPerUnit: toPriceUsdRaw
+		});
+	});
+	$effect(() => {
+		const l = feeLimit ?? undefined;
+		if (txState.payoutFeeLimit?.maxFee !== l?.maxFee) txState.payoutFeeLimit = l;
+	});
 	let swapResult: SwapCalcResult | null = $state(null);
 	// A swap goes out only with a quote (SWAP_NEEDS_QUOTE_MESSAGE), so prices
 	// must not stay unloaded: a failed load is retried (1 s, 2 s), and the
@@ -1240,6 +1295,7 @@
 					refundTo: btcRefundTo,
 					minAmountOut: txState.minAmountOut,
 					payoutGasLimit: btcPayoutGasLimit,
+					payoutMaxFee: txState.payoutFeeLimit?.maxFee,
 					testnet: isVscTestnet()
 				});
 				if (!built.ok) throw new Error(built.error);
@@ -1484,7 +1540,9 @@
 						// Paid from the Hive wallet (deposited above): a swap that
 						// fails goes back there, not into the Magi balance.
 						isNativeIn,
-						payoutGasLimit
+						payoutGasLimit,
+						undefined,
+						txState.payoutFeeLimit?.maxFee
 					)
 				);
 
@@ -1504,6 +1562,7 @@
 						toCoin: toCoinDef,
 						amount,
 						minAmountOut: txState.minAmountOut,
+						payoutMaxFee: txState.payoutFeeLimit?.maxFee,
 						destinationChain: destinationChain || undefined,
 						recipient: routerRecipient || undefined
 					},
@@ -1704,8 +1763,9 @@
 				)}
 				{unit}) and the Ethereum gas come out of the amount.
 				{#if payoutLine?.arrives != null && payoutLine.gas != null}
-					Ethereum gas now: {shortUnits(payoutLine.gas, dec)}
-					{unit}. Arrives: about {shortUnits(payoutLine.arrives, dec)}
+					Ethereum gas now: about {shortUnits(payoutLine.gas, dec)}
+					{unit}{feeLimit ? ` (at most ${shortUnits(feeLimit.units, dec)} ${unit})` : ''}. Arrives:
+					about {shortUnits(payoutLine.arrives, dec)}
 					{unit}.
 				{:else if payoutGas.status === 'legacy'}
 					The bridge takes the most the Ethereum gas can cost{evmPayout.coin.value ===
@@ -1717,11 +1777,25 @@
 					usually within minutes.
 				{/if}
 			</p>
+			{#if feeLimit}
+				<p class="receiver-hint">
+					If the gas would cost more than that limit when the payout is sent, the swap does not go
+					through and your coins come back to you.
+				</p>
+			{/if}
 			{#if payoutLine?.heavy}
 				<p class="receiver-hint receiver-warn">
 					Ethereum gas is more than a tenth of this payout: a larger swap loses less to it.
 				</p>
 			{/if}
+		{:else if isBtcPayout && feeLimit}
+			{@const dec = Coin.btc.decimalPlaces}
+			<p class="receiver-hint">
+				Paid on Bitcoin. The miner fee comes out of the amount: {btcPayoutFee
+					? `about ${shortUnits(btcPayoutFee.minSats, dec)} - ${shortUnits(btcPayoutFee.maxSats, dec)} BTC, `
+					: ''}at most {shortUnits(feeLimit.units, dec)} BTC. Above that the swap does not go through
+				and your coins come back to you.
+			</p>
 		{/if}
 	</div>
 

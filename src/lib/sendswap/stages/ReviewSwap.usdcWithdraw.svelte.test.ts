@@ -91,6 +91,16 @@ describe('Review: USDC withdrawal to Ethereum', () => {
 		expect(b).not.toMatch(/No fee/);
 	});
 
+	it('with a limit signed: Review says it, and that the amount stays on Magi above it', async () => {
+		const quote = { status: 'priced' as const, fee: 66_224, wei: '43322500000000' };
+		const fee = usdcWithdrawFee(3_000_000, 3_000_000, 76_430, 0, 1n, 111_000_000n, quote, 1);
+		render(Harness, { txState: usdcWithdrawal(fee), next: vi.fn(), goHome: vi.fn() });
+		await screen.findByText(/Bridge fees/);
+		expect(body()).toContain(
+			'The Ethereum gas can be at most 1.000000 USDC. Above that this does not go through and the amount stays on Magi.'
+		);
+	});
+
 	it("today's settings: about 1.500000 arrives, as it did on mainnet 12-16", async () => {
 		const fee = usdcWithdrawFee(3_000_000, 3_000_000, 150_000, 200_000, 1_760_000_000n, BASE);
 		render(Harness, { txState: usdcWithdrawal(fee), next: vi.fn(), goHome: vi.fn() });

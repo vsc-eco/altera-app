@@ -17,10 +17,12 @@
 
 import { writable } from 'svelte/store';
 import { hasuraQuery } from '$lib/indexer/query';
+import { fetchStakedIn } from '$lib/staking/staking';
 import { fetchTokenRegistry, type TokenRegistryEntry } from './customTokens';
 
 export type HeldToken = TokenRegistryEntry & {
-	/** Raw smallest units of this token's own `decimals`. */
+	/** Raw smallest units of this token's own `decimals`. 0 for a token that is
+	 *  only held staked. */
 	raw: number;
 };
 
@@ -75,12 +77,19 @@ async function fetchBalanceRows(did: string): Promise<Map<string, number>> {
 export async function fetchHeldTokens(did: string): Promise<HeldToken[]> {
 	if (!did) return [];
 	try {
-		const [balances, registry] = await Promise.all([fetchBalanceRows(did), fetchTokenRegistry()]);
-		if (balances.size === 0) return [];
+		const [balances, registry, staked] = await Promise.all([
+			fetchBalanceRows(did),
+			fetchTokenRegistry(),
+			// Without this the rest of the list still stands.
+			fetchStakedIn(did).catch((err) => {
+				console.error('Failed to look for staked tokens', err);
+				return {} as Record<string, unknown>;
+			})
+		]);
 		const out: HeldToken[] = [];
 		for (const entry of registry) {
-			const raw = balances.get(entry.contractId);
-			if (!raw || raw <= 0) continue;
+			const raw = balances.get(entry.contractId) ?? 0;
+			if (raw <= 0 && !staked[entry.contractId]) continue;
 			out.push({ ...entry, raw });
 		}
 		out.sort((a, b) => a.label.localeCompare(b.label) || a.contractId.localeCompare(b.contractId));

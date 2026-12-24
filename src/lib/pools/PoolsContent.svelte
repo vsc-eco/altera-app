@@ -10,6 +10,7 @@
 	} from '@lucide/svelte';
 	import {
 		cachedPools,
+		depthOf,
 		fetchPools,
 		fetchMyPoolPositions,
 		poolKind,
@@ -328,7 +329,12 @@
 						{#each rows as pool (pool.id)}
 							{@const deprecated = isDeprecatedPool(pool.contractId)}
 							{@const unregistered = !pool.routerRegistered}
-							{@const registration = { registered: false, missing: pool.registrationMissing }}
+							{@const registration = {
+								registered: false,
+								missing: pool.registrationMissing,
+								from: pool.registrationFrom
+							}}
+							{@const depth = depthOf(pool)}
 							{@const addBlocked = deprecated || unregistered}
 							{@const addHint = deprecated
 								? 'Deprecated pool - adding liquidity is disabled'
@@ -356,6 +362,14 @@
 										     and only one of them is true about the chain. -->
 											<span class="deprecated-tag unregistered-tag" title={addHint}
 												>{registrationLabel(registration)}</span
+											>
+										{:else if depth !== 'real'}
+											<span
+												class="deprecated-tag"
+												title={depth === 'empty'
+													? 'Nobody added liquidity yet. The first deposit sets the price.'
+													: 'Less than 1 HBD is in this pool, so its price means nothing.'}
+												>{depth === 'empty' ? 'empty' : 'almost empty'}</span
 											>
 										{/if}
 									</div>

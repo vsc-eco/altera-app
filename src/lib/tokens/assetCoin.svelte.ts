@@ -12,7 +12,12 @@
 
 import { SvelteMap } from 'svelte/reactivity';
 import { Coin } from '$lib/sendswap/utils/sendOptions';
-import { customTokenCoin, customTokenIcon, fetchPoolTokens, fetchTokenRegistry } from './customTokens';
+import {
+	customTokenCoin,
+	customTokenIcon,
+	fetchPoolTokens,
+	fetchTokenRegistry
+} from './customTokens';
 
 const customCoins = new SvelteMap<string, Coin>();
 let loading: Promise<void> | null = null;
@@ -66,12 +71,13 @@ export function loadTokenContracts(): Promise<void> {
 				tokenContracts.set(token.contractId, {
 					value: token.symbol,
 					label: token.label,
-					icon: customTokenIcon(token.symbol),
+					icon: customTokenIcon(token.symbol, token.contractId),
 					unit: token.label,
 					decimalPlaces: token.decimals
 				});
 				// Also by symbol, so `coinForAsset` resolves a token with no pool.
-				if (!customCoins.has(token.symbol)) customCoins.set(token.symbol, tokenContracts.get(token.contractId)!);
+				if (!customCoins.has(token.symbol))
+					customCoins.set(token.symbol, tokenContracts.get(token.contractId)!);
 			}
 			if (!tokens.length) registryLoading = null;
 		});

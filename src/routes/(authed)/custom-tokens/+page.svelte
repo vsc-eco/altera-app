@@ -6,6 +6,14 @@
 	import { vscNetworkId } from '../../../client';
 	import { gqlEndpoints, configuredGqlEndpoints, currentNetwork } from '$lib/nodeSelection/select';
 	import { deployerUrlFor } from '$lib/nodeSelection/env';
+	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
+	import { filesOpen } from '$lib/migrate/files';
+	import NewTokenPage from '$lib/newToken/NewTokenPage.svelte';
+	import { customTokenIcon, fetchTokenRegistry } from '$lib/tokens/customTokens';
+	import { heldTokens, refreshHeldTokens } from '$lib/tokens/heldTokens';
+	import StakeDialog, { type StakeToken } from '$lib/staking/StakeDialog.svelte';
+	import { fetchStaking, stakeLabel, type Staking } from '$lib/staking/staking';
 	import '@vsc.eco/token-widget/styles.css';
 
 	let auth = $derived(getAuth()());
@@ -32,20 +40,48 @@
 		deployerUrl: deployerUrlFor(currentNetwork())
 	};
 
+	// Which of the account's tokens have staking, for the button beside Send and Burn.
+	const did = $derived(auth.value?.did ?? '');
+	let staking = $state.raw<Record<string, Staking> | null>(null);
+	let open = $state<StakeToken | null>(null);
+	/** Bumped to make the widget read its balances again. */
+	let refreshSeq = $state(0);
+	const ids = $derived($heldTokens.tokens.map((t) => t.contractId).join());
+	$effect(() => {
+		if (did) refreshHeldTokens(did);
+	});
+	async function look(list: string) {
+		try {
+			const found = await fetchStaking(list ? list.split(',') : []);
+			if (list === ids) staking = found;
+		} catch (err) {
+			console.error('Failed to look for staking', err);
+		}
+	}
+	$effect(() => {
+		look(ids);
+	});
+
+	/** The form for a new token stands in place of the lists: `?new`, so Back works. */
+	const making = $derived(page.url.searchParams.has('new') && filesOpen());
+
 	let host: HTMLDivElement | undefined = $state();
 	let ready = $state(false);
 	// React root + MagiAssets are loaded dynamically so the SSR bundle stays
 	// react-free and the import only runs once we're in the browser.
 	type ReactRoot = { render: (node: unknown) => void; unmount: () => void };
 	let root: ReactRoot | undefined;
-	let createElement: ((type: unknown, props: Record<string, unknown>) => unknown) | undefined;
+	let createElement:
+		| ((type: unknown, props: Record<string, unknown>, ...children: unknown[]) => unknown)
+		| undefined;
 	let MagiAssets: unknown;
 
 	onMount(async () => {
 		const [react, reactDom, widget] = await Promise.all([
 			import('react'),
 			import('react-dom/client'),
-			import('@vsc.eco/token-widget')
+			import('@vsc.eco/token-widget'),
+			fetchTokenRegistry() // knows the logos; never throws
 		]);
 		if (!host) return;
 		createElement = react.createElement as unknown as typeof createElement;
@@ -59,6 +95,30 @@
 		root = undefined;
 	});
 
+	type TokenInfo = { contractId: string; symbol: string };
+	function tokenActions(info: TokenInfo) {
+		const held = $heldTokens.tokens.find((t) => t.contractId === info.contractId);
+		const title = held && stakeLabel(staking, held, did);
+		if (!held || !title || !createElement) return [];
+		const svg = {
+			width: 15,
+			height: 15,
+			viewBox: '0 0 24 24',
+			fill: 'none',
+			stroke: 'currentColor',
+			strokeWidth: 2,
+			strokeLinecap: 'round',
+			strokeLinejoin: 'round'
+		};
+		const icon = createElement(
+			'svg',
+			svg,
+			createElement('rect', { x: 4, y: 11, width: 16, height: 10, rx: 2 }),
+			createElement('path', { d: 'M8 11V7a4 4 0 0 1 8 0v4' })
+		);
+		return [{ title, icon, onClick: () => (open = held) }];
+	}
+
 	$effect(() => {
 		if (!ready || !root || !createElement || !MagiAssets || !username) return;
 		root.render(
@@ -68,8 +128,16 @@
 				username,
 				config: tokenConfig,
 				enableDeploy: true,
+				// patches/vsc-eco-token-widget.patch: on the Tokens tab the Deploy button opens
+				// our form. The widget's own makes a token its owner can pause, and OsaSwap
+				// takes none of those.
+				onDeployToken: filesOpen() ? () => goto('?new') : undefined,
 				enableRefresh: true,
-				enableUserSearch: true
+				enableUserSearch: true,
+				// patches/vsc-eco-token-widget.patch
+				tokenIcon: (info: TokenInfo) => customTokenIcon(info.symbol, info.contractId),
+				tokenActions,
+				refreshSeq
 			})
 		);
 	});
@@ -81,13 +149,33 @@
 
 <h1>Magi Tokens / NFTs</h1>
 
+{#if making}
+	<p><a href="/custom-tokens">Back to your tokens</a></p>
+	<NewTokenPage />
+{/if}
+
 {#if !username}
 	<p class="error">Connect a Hive wallet to manage Magi tokens and NFTs.</p>
-{:else if !ready}
+{:else if !ready && !making}
 	<p class="muted">Loading widget…</p>
 {/if}
 
-<OsaGlow><div bind:this={host} class="widget-host"></div></OsaGlow>
+<!-- Hidden and not removed: React keeps the lists. -->
+<div class:hidden={making}>
+	<OsaGlow><div bind:this={host} class="widget-host"></div></OsaGlow>
+</div>
+
+<!-- The layout stretches its direct children. -->
+<div class="dialog">
+	<StakeDialog
+		bind:token={open}
+		onchange={() => {
+			refreshSeq++;
+			refreshHeldTokens(did);
+			look(ids);
+		}}
+	/>
+</div>
 
 <style>
 	:global(h1) {
@@ -102,6 +190,12 @@
 	}
 	.widget-host {
 		width: 100%;
+	}
+	.dialog {
+		display: contents;
+	}
+	.hidden {
+		display: none;
 	}
 	/* Override the widget's internal 720px cap so it fills the main area. */
 	.widget-host :global(.magi-token) {

@@ -13,7 +13,10 @@
 	import { CoinAmount } from '$lib/currency/CoinAmount';
 	import { customTokenIcon, customTokenCoin } from './customTokens';
 	import { heldTokens, refreshHeldTokens, type HeldToken } from './heldTokens';
+	import Button from '$lib/ui/Button.svelte';
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
+	import StakeDialog, { type StakeToken } from '$lib/staking/StakeDialog.svelte';
+	import { fetchStaking, stakeLabel, type Staking } from '$lib/staking/staking';
 
 	type Props = {
 		did: string;
@@ -37,6 +40,24 @@
 	   than flashing the previous account's "no tokens". */
 	const ready = $derived($heldTokens.loaded && $heldTokens.did === did);
 	const tokens = $derived(ready ? $heldTokens.tokens : []);
+
+	/** Which of them have staking. Nothing shows until that is known. */
+	let staking = $state<Record<string, Staking> | null>(null);
+	let open = $state<StakeToken | null>(null);
+	const ids = $derived(tokens.map((t) => t.contractId).join());
+	async function look(list: string) {
+		try {
+			const found = await fetchStaking(list ? list.split(',') : []);
+			if (list === ids) staking = found;
+		} catch (err) {
+			console.error('Failed to look for staking', err);
+		}
+	}
+	$effect(() => {
+		staking = null;
+		look(ids);
+	});
+	const label = (t: HeldToken) => stakeLabel(staking, t, did);
 </script>
 
 <div class="balances-list">
@@ -50,7 +71,7 @@
 		{#each tokens as token (token.contractId)}
 			<div class="balance-row">
 				<div class="row-icon">
-					<img src={customTokenIcon(token.symbol)} alt="" />
+					<img src={customTokenIcon(token.symbol, token.contractId)} alt="" />
 				</div>
 				<div class="row-info">
 					<div class="name-row">
@@ -59,10 +80,21 @@
 					</div>
 					<span class="coin-sub">{token.name}</span>
 				</div>
+				{#if label(token)}
+					<Button variant="soft" onclick={() => (open = token)}>{label(token)}</Button>
+				{/if}
 			</div>
 		{/each}
 	{/if}
 </div>
+
+<StakeDialog
+	bind:token={open}
+	onchange={() => {
+		refreshHeldTokens(did);
+		look(ids);
+	}}
+/>
 
 <style lang="scss">
 	.balances-list {

@@ -56,6 +56,26 @@ export function minLpOut(
 	return (expectedLp(a0, a1, s) * (10_000n - bps)) / 10_000n;
 }
 
+/**
+ * Whether (a0, a1) is the pool's own price, within the slippage. Matters where
+ * the price means nothing: a self-listed pool starts empty and anybody can be
+ * first with a cent, at any price. The router cuts a deposit down to that
+ * price, and small swaps then take the depositor's side away (measured on the
+ * real contracts: 99.8% of it).
+ */
+export function isPoolPrice(
+	a0: bigint,
+	a1: bigint,
+	s: PoolLpState,
+	bps: bigint = LIQUIDITY_SLIPPAGE_BPS
+): boolean {
+	if (s.tlp === 0n || s.r0 === 0n || s.r1 === 0n) return true; // the first deposit makes it
+	const x = a0 * s.r1;
+	const y = a1 * s.r0;
+	const [low, high] = x < y ? [x, y] : [y, x];
+	return low * 10_000n >= high * (10_000n - bps);
+}
+
 /** A state value read with `encoding: 'hex'`: big-endian bytes, absent = 0. */
 function hexValue(v: unknown): bigint | null {
 	if (v == null || v === '') return 0n;

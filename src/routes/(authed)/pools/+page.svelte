@@ -2,10 +2,13 @@
 	import PoolsContent from '$lib/pools/PoolsContent.svelte';
 	import Tabs from '$lib/zag/Tabs.svelte';
 	import { page } from '$app/state';
+	import { filesOpen } from '$lib/migrate/files';
 
 	/** The redesign splits Pools out of the swap page, so the old
 	 *  `/swap?tab=custom-pools` link lands here with `?kind=custom`. */
-	const defaultTab = $derived(page.url.searchParams.get('kind') === 'custom' ? 'custom' : 'standard');
+	const defaultTab = $derived(
+		page.url.searchParams.get('kind') === 'custom' ? 'custom' : 'standard'
+	);
 </script>
 
 <svelte:head>
@@ -32,6 +35,12 @@
 <!-- Pools with a Magi custom token on one side. Same table, same actions —
      split out only so they don't crowd the core HIVE/HBD/BTC pools. -->
 {#snippet customContent()}
+	{#if filesOpen()}
+		<p class="move">
+			<a href="/custom-tokens?new">Make a new token</a>, or
+			<a href="/migrate">move yours over from Hive Engine</a>.
+		</p>
+	{/if}
 	<PoolsContent kind="custom" />
 {/snippet}
 
@@ -45,6 +54,13 @@
 		font-size: 26px;
 		font-weight: 700;
 		margin: 0;
+		color: var(--alt-tx);
+	}
+	.move {
+		margin: 12px 0;
+		color: var(--alt-tx-2);
+	}
+	.move a {
 		color: var(--alt-tx);
 	}
 	.pools-page :global([data-part='trigger']) {

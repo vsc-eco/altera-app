@@ -1,0 +1,68 @@
+diff --git a/dist/chunk-MWLSRZHW.js b/dist/chunk-MWLSRZHW.js
+index bd11e31..09bff8a 100644
+--- a/dist/chunk-MWLSRZHW.js
++++ b/dist/chunk-MWLSRZHW.js
+@@ -4263,7 +4263,9 @@ function MagiTokenPanel(props) {
+     knownCodes,
+     deployerUrl,
+     enableRefresh = true,
+-    refreshSeq
++    refreshSeq,
++    tokenIcon,
++    tokenActions
+   } = props;
+   const [deployOpen, setDeployOpen] = useState15(false);
+   const [refreshing, setRefreshing] = useState15(false);
+@@ -4398,7 +4400,7 @@ function MagiTokenPanel(props) {
+       const amt = new TokenAmount4(row.balance, row.info.decimals);
+       const initials = row.info.symbol.slice(0, 3).toUpperCase();
+       return /* @__PURE__ */ jsxs17("div", { className: "magi-token-token-row", children: [
+-        /* @__PURE__ */ jsx17("div", { className: "magi-token-token-icon", children: initials }),
++        tokenIcon?.(row.info) ? /* @__PURE__ */ jsx17("img", { className: "magi-token-token-icon", style: { objectFit: "cover" }, src: tokenIcon(row.info), alt: "" }) : /* @__PURE__ */ jsx17("div", { className: "magi-token-token-icon", children: initials }),
+         /* @__PURE__ */ jsxs17("div", { className: "magi-token-token-info", children: [
+           /* @__PURE__ */ jsx17("span", { className: "magi-token-token-name", children: row.info.name }),
+           /* @__PURE__ */ jsx17("span", { className: "magi-token-token-symbol", children: row.info.symbol })
+@@ -4439,6 +4441,17 @@ function MagiTokenPanel(props) {
+               children: /* @__PURE__ */ jsx17(SendIcon2, {})
+             }
+           ),
++          (tokenActions?.(row.info) ?? []).map((a) => /* @__PURE__ */ jsx17(
++            "button",
++            {
++              type: "button",
++              className: "magi-token-icon-btn",
++              title: a.title,
++              onClick: a.onClick,
++              children: a.icon
++            },
++            a.title
++          )),
+           /* @__PURE__ */ jsx17(
+             "button",
+             {
+@@ -4590,7 +4603,7 @@ function MagiAssets(props) {
+     enableDeploy: false,
+     // Same story for the refresh button - top-level only.
+     enableRefresh: false,
+-    refreshSeq
++    refreshSeq: refreshSeq + (props.refreshSeq ?? 0)
+   };
+   function handleRefresh() {
+     setRefreshing(true);
+@@ -4626,7 +4639,7 @@ function MagiAssets(props) {
+           type: "button",
+           className: "magi-token-toolbar-action",
+           title: "Deploy a new collection or token",
+-          onClick: () => setDeployOpen(true),
++          onClick: () => tab === "tokens" && props.onDeployToken ? props.onDeployToken() : setDeployOpen(true),
+           children: [
+             /* @__PURE__ */ jsxs18("svg", { width: "13", height: "13", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: [
+               /* @__PURE__ */ jsx18("line", { x1: "12", y1: "5", x2: "12", y2: "19" }),
+@@ -4669,6 +4682,7 @@ function MagiAssets(props) {
+         client: props.client,
+         serviceUrl: props.deployerUrl,
+         defaultType: tab === "tokens" ? "token" : "nft",
++        lockType: props.onDeployToken ? "nft" : void 0,
+         onClose: () => setDeployOpen(false),
+         onSuccess: () => setDeployOpen(false)
+       }

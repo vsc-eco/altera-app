@@ -4,6 +4,7 @@ import { getCryptoPrices } from '$lib/sendswap/v4v/api-types/cryptoprices';
 import { fetchTokenDecimals } from '$lib/tokens/customTokens';
 import { isNativeAsset } from './assets';
 import { fetchRouterRegistrations, type RouterRegistration } from './routerRegistry';
+import { poolDepth, type Listing } from './listing';
 import { vscNetworkId } from '../../client';
 
 export { isNativeAsset } from './assets';
@@ -82,6 +83,20 @@ export interface PoolRow {
 	 *  action still has to fail closed, but the UI must not call it a chain
 	 *  fact. Taken from `RouterRegistration` so the two cannot drift. */
 	registrationMissing?: RouterRegistration['missing'];
+	/** When queued code starts to run, with `other_code`. */
+	registrationFrom?: string;
+	/** Set for a token its owner listed: what the pool page warns about. */
+	listing?: Listing;
+}
+
+/** HBD in the pool, in base units; every self-listed pool is an HBD pool. */
+export function hbdReserve(pool: PoolRow): number {
+	return pool.pairSymbols[0].toLowerCase() === 'hbd' ? pool.reserve0Raw : pool.reserve1Raw;
+}
+
+/** `empty` and `dust` pools have no price worth copying, see `poolDepth`. */
+export function depthOf(pool: PoolRow): ReturnType<typeof poolDepth> {
+	return pool.listing ? poolDepth(hbdReserve(pool), pool.totalLpRaw > 0) : 'real';
 }
 
 /** Which pools tab a pair belongs to. */
@@ -606,7 +621,9 @@ async function fetchPoolsUncoalesced(range: TimeRange): Promise<PoolRow[]> {
 			return {
 				...row,
 				routerRegistered: reg?.registered !== false,
-				registrationMissing: reg?.missing
+				registrationMissing: reg?.missing,
+				registrationFrom: reg?.from,
+				listing: reg?.listing
 			};
 		});
 		storePools(range, rows);

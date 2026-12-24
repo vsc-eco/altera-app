@@ -765,6 +765,7 @@ export async function send(
 					fromAmount: details.fromAmount ?? '',
 					toUsername,
 					minAmountOut: details instanceof SwapTxState ? details.minAmountOut : undefined,
+					payoutMaxFee: details instanceof SwapTxState ? details.payoutFeeLimit?.maxFee : undefined,
 					swapCoins: [...nativeSwapCoins(), ...customTokens.map((t) => t.symbol)],
 					customTokenContractId: customTokens.find((t) => t.symbol === fromCoin.coin.value)
 						?.contractId
@@ -804,6 +805,11 @@ export async function send(
 					new CoinAmount(amount, toCoin.coin),
 					details instanceof WithdrawTxState || details instanceof TransferTxState
 						? details.deductFee
+						: undefined,
+					details instanceof WithdrawTxState || details instanceof TransferTxState
+						? toNetwork.value === Network.btcMainnet.value
+							? { maxFee: details.maxFee?.toString() }
+							: details.evmWithdrawFee
 						: undefined
 				);
 
@@ -1179,7 +1185,8 @@ export async function send(
 				// come back to the Magi balance.
 				needsDeposit,
 				payoutGasLimit,
-				hbdRcLimit
+				hbdRcLimit,
+				(details as SwapTxState).payoutFeeLimit?.maxFee
 			);
 			opType = 'swap';
 		} else if (
@@ -1246,6 +1253,7 @@ export async function send(
 			const carriesFeeFields =
 				details instanceof WithdrawTxState || details instanceof TransferTxState;
 			const deductFee = carriesFeeFields ? details.deductFee : false;
+			const limits = carriesFeeFields ? details.evmWithdrawFee : undefined;
 			const { getEvmUnmapCall, getEvmUnmapOp } = await import(
 				'$lib/magiTransactions/hive/vscOperations/evm'
 			);
@@ -1254,7 +1262,7 @@ export async function send(
 			// by its DID (a contact), so it is cut down here as the EVM wallet
 			// path does (getEVMOpType).
 			const ethTo = toUsername.startsWith('did:') ? toUsername.split(':').at(-1)! : toUsername;
-			const call = getEvmUnmapCall(ethTo, unmapAmount, deductFee || undefined);
+			const call = getEvmUnmapCall(ethTo, unmapAmount, deductFee || undefined, limits);
 			setStatus('Estimating network resources…');
 			const estimate = await estimateCallRc({
 				callerDid: auth.value.did,
@@ -1287,7 +1295,8 @@ export async function send(
 				ethTo,
 				unmapAmount,
 				rcLimit,
-				deductFee || undefined
+				deductFee || undefined,
+				limits
 			);
 		} else if (customToken && fromOnMagi && toOnMagi && !differentCoins) {
 			// Sending a custom token to someone, not swapping it.

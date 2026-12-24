@@ -29,6 +29,7 @@
 		walletCanSend = false,
 		refundTo,
 		minAmountOut,
+		payoutMaxFee,
 		callerDid,
 		onback,
 		ondone
@@ -50,6 +51,8 @@
 		refundTo?: string;
 		/** The quote's smallest accepted output, in the output's smallest units. */
 		minAmountOut?: string;
+		/** The most an Ethereum payout may pay for gas, in wei (payoutFeeLimit). */
+		payoutMaxFee?: string;
 		/** The logged-in account (for the bridge's vault, to size an ETH payout's gas). */
 		callerDid?: string;
 		/** Back to the review. */
@@ -86,6 +89,7 @@
 			refundTo,
 			minAmountOut,
 			payoutGasLimit,
+			payoutMaxFee,
 			testnet: isVscTestnet()
 		});
 		if (!built.ok) {

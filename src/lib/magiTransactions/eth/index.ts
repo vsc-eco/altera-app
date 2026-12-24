@@ -10,7 +10,7 @@ import type { TransferInput, UnmapInput } from '../bitcoin/bitcoinContractCalls'
 import { getHiveAssetName, getHbdAssetName } from '../../../client';
 import { BTC_MAPPING_CONTRACT_ID, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants';
 import { isEvmBridgeCoin } from '../evmBridge';
-import { getEvmUnmapCall } from '../hive/vscOperations/evm';
+import { getEvmUnmapCall, type EvmUnmapLimits } from '../hive/vscOperations/evm';
 import { toChainUnits } from '$lib/currency/chainAmount';
 
 export function getEVMOpType(
@@ -21,8 +21,10 @@ export function getEVMOpType(
 	amount: CoinAmount<
 		typeof Coin.hive | typeof Coin.hbd | typeof Coin.btc | typeof Coin.eth | typeof Coin.usdc
 	>,
-	/** ETH/USDC withdrawal to Ethereum: take the bridge fee from the amount. */
-	deductFee?: boolean
+	/** A withdrawal to Bitcoin or Ethereum: take the bridge fee from the amount. */
+	deductFee?: boolean,
+	/** The same withdrawal's max_fee and, for ETH, gas_limit. */
+	limits?: EvmUnmapLimits
 ): TransferTransaction | DepositTransaction | WithdrawTransaction | CallContractTransaction {
 	// ETH/USDC live on the EVM bridge (one contract, the asset named in each call).
 	if (isEvmBridgeCoin(amount.coin)) {
@@ -45,7 +47,7 @@ export function getEVMOpType(
 		}
 		if (toNetwork.value === Network.ethMainnet.value) {
 			const ethAddress = toDid.startsWith('did:') ? toDid.split(':').at(-1)! : toDid;
-			const call = getEvmUnmapCall(ethAddress, amount, deductFee);
+			const call = getEvmUnmapCall(ethAddress, amount, deductFee, limits);
 			return {
 				op: 'call',
 				payload: {
@@ -83,9 +85,14 @@ export function getEVMOpType(
 			return tx;
 		} else if (toNetwork.value === Network.btcMainnet.value) {
 			const btcAddress = toDid.startsWith('did:') ? toDid.split(':').at(-1)! : toDid;
+			// The fee options of the Withdraw page, as a Hive login signs them
+			// (bitcoin.ts): they were left out here, so a wallet login's "Deduct
+			// fee" and "Max fee" did nothing.
 			const payload: UnmapInput = {
 				amount: amount.amount.toString(),
-				to: btcAddress
+				to: btcAddress,
+				...(deductFee ? { deduct_fee: true } : {}),
+				...(limits?.maxFee ? { max_fee: Number(limits.maxFee) } : {})
 			};
 
 			const tx: CallContractTransaction = {

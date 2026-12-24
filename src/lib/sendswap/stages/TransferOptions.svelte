@@ -62,6 +62,8 @@
 		type BtcFeeEstimate
 	} from '$lib/magiTransactions/bitcoin/btcFeeEstimate';
 	import BtcVaultRotationNotice from '../components/BtcVaultRotationNotice.svelte';
+	import { payoutFeeLimit } from '$lib/sendswap/utils/payoutFeeLimit';
+	import { usdPerUnit } from '$lib/currency/convert';
 	import { numberFormatLanguage } from '$lib/constants';
 
 	let {
@@ -431,6 +433,37 @@
 			txState.to?.network.value === Network.btcMainnet.value
 	);
 	let btcFeeEstimate = $state<BtcFeeEstimate | null>(null);
+	let btcUsd = $state(0);
+	$effect(() => {
+		if (!isToBtcMainnet) return;
+		let live = true;
+		usdPerUnit(Coin.btc)
+			.then((p) => {
+				if (live) btcUsd = p;
+			})
+			.catch(() => {});
+		return () => {
+			live = false;
+		};
+	});
+	/** The user's own limit; empty = the automatic one (payoutFeeLimit), as on the
+	 *  Withdraw page: a transfer to Bitcoin never goes out with none. */
+	let ownMaxFee = $state<number | undefined>(undefined);
+	const autoMaxFee = $derived(
+		isToBtcMainnet
+			? payoutFeeLimit({
+					coin: Coin.btc,
+					amount: inputAmt.amount,
+					fee: btcFeeEstimate?.maxSats ?? null,
+					usdPerUnit: btcUsd
+				})
+			: null
+	);
+	$effect(() => {
+		txState.maxFee = isToBtcMainnet
+			? (ownMaxFee ?? (autoMaxFee ? Number(autoMaxFee.maxFee) : undefined))
+			: undefined;
+	});
 	$effect(() => {
 		if (!isToBtcMainnet) {
 			btcFeeEstimate = null;
@@ -781,15 +814,15 @@
 											<span class="fee-label">Max fee (sats)</span>
 											<input
 												type="number"
-												placeholder="No limit"
-												value={txState.maxFee ?? ''}
+												placeholder={autoMaxFee ? formatSats(autoMaxFee.units) : ''}
+												value={ownMaxFee ?? ''}
 												onchange={(e) => {
 													const val = parseInt(e.currentTarget.value);
-													txState.maxFee = isNaN(val) ? undefined : val;
+													ownMaxFee = val > 0 ? val : undefined;
 												}}
 											/>
 											<span class="fee-hint"
-												>Transaction reverts if total fee exceeds this amount</span
+												>Above this it does not go through and your BTC stays on Magi</span
 											>
 										</div>
 									</div>

@@ -55,10 +55,14 @@ async function readOnce(txId: string): Promise<Row | null | 'error'> {
 	}
 }
 
-/** A status the node will not change its mind about. */
+/**
+ * A status the node will not change its mind about. `INCLUDED` is none: the node
+ * writes it when it reads the call from Hive, before carrying it out, and the call
+ * can still fail.
+ */
 function isSettled(status: string | null): boolean {
 	const s = (status ?? '').toUpperCase();
-	return s === 'CONFIRMED' || s === 'FAILED' || s === 'INCLUDED';
+	return s === 'CONFIRMED' || s === 'FAILED';
 }
 
 /**

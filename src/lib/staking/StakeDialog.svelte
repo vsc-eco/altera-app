@@ -145,8 +145,10 @@
 		[busy, error, done] = [what, '', ''];
 		try {
 			const tx = await act();
+			if (tx && mark === look) done = 'Sent. Magi carries it out within a minute.';
 			const r = tx ? await awaitL2Result(tx) : null;
 			if (mark !== look) return;
+			done = '';
 			if (r?.state === 'failed') error = r.error;
 			else if (r && r.state !== 'confirmed')
 				done = 'Sent. It takes longer than usual, this page shows it once it is in.';
@@ -157,7 +159,7 @@
 			await load();
 			onchange?.();
 		} catch (e) {
-			if (mark === look) error = e instanceof Error ? e.message : String(e);
+			if (mark === look) [error, done] = [e instanceof Error ? e.message : String(e), ''];
 		} finally {
 			if (mark === look) busy = '';
 		}

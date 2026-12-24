@@ -53,6 +53,16 @@ export type TaxRow = {
 	/** The same instant in the browser's timezone, which is the one whose day
 	 *  boundaries a tax year is cut on. Keychain exports only this one. */
 	dateLocal: string;
+	/**
+	 * Which ledger the row came from.
+	 *
+	 * One file covers three, and they are genuinely different chains with
+	 * different ids and different assets — a `HIVE` row from L1 and a `HIVE` row
+	 * on Magi are not the same balance. Without this column a reader cannot tell
+	 * them apart, and the point of one file is that they do not have to keep
+	 * three.
+	 */
+	network: TaxNetwork;
 	/** The ledger's own type: transfer, deposit, withdraw, stake, unstake,
 	 *  consensus_stake, consensus_unstake, interest, pendulum_distribute… */
 	operationType: string;
@@ -87,9 +97,13 @@ export type TaxRow = {
 	recordId: string;
 };
 
+/** The ledgers this export can read. */
+export type TaxNetwork = 'Magi' | 'Hive' | 'Hive Engine';
+
 export const CSV_COLUMNS = [
 	'Date (UTC)',
 	'Date (local)',
+	'Network',
 	'Operation Type',
 	'Action',
 	'Direction',
@@ -324,6 +338,7 @@ export function ledgerRows(
 		rows.push({
 			dateUtc: formatUtc(when),
 			dateLocal: formatLocal(when),
+			network: 'Magi',
 			operationType: record.type,
 			action: '',
 			direction,
@@ -560,6 +575,7 @@ export function tokenRows(
 			rows.push({
 				dateUtc: formatUtc(when),
 				dateLocal: formatLocal(when),
+				network: 'Magi',
 				operationType: !event.from ? 'token_mint' : !event.to ? 'token_burn' : 'token_transfer',
 				action: '',
 				direction,
@@ -656,6 +672,8 @@ function btcRow(
 	return {
 		dateUtc: formatUtc(when),
 		dateLocal: formatLocal(when),
+		// BTC on Magi is a Magi balance; the Bitcoin side of an unmap is in the memo.
+		network: 'Magi',
 		operationType: parts.type,
 		action: parts.action,
 		direction,
@@ -771,6 +789,364 @@ export function btcRows(
 	return rows;
 }
 
+// ─── Hive L1 ─────────────────────────────────────────────────────────────────
+//
+// This is Keychain's own export, ported. Its operation set and its per-operation
+// mapping are copied from hive-keychain-commons
+// (src/utils/export-transactions.utils.ts) so that the Hive half of this file
+// says exactly what Keychain's file would — the point being that nobody has to
+// run both.
+//
+// One deliberate improvement: Keychain writes an unsigned amount and leaves
+// direction to be inferred from `from`/`to`, which does not work for the
+// operations where both sides are the account (a conversion, a power-up). Every
+// movement here carries its own direction, so `Amount` can be summed.
+
+/** `@@…` asset identifiers, for nodes that answer in the nai form. */
+const NAI_ASSETS: Record<string, { symbol: string; precision: number }> = {
+	'@@000000021': { symbol: 'HIVE', precision: 3 },
+	'@@000000013': { symbol: 'HBD', precision: 3 },
+	'@@000000037': { symbol: 'VESTS', precision: 6 }
+};
+
+/** An amount as a Hive API gives it: `"5.453 HIVE"`, or the nai object. */
+export type HiveAssetValue =
+	| string
+	| { amount: string | number; precision: number; nai: string }
+	| null
+	| undefined;
+
+/**
+ * A Hive asset → its figure and its symbol, both verbatim.
+ *
+ * The legacy string already carries the chain's own precision ("5.453"), so it
+ * is kept as written rather than parsed into a number and printed again — that
+ * round trip is where a 3-decimal figure turns into 5.452999999999999.
+ */
+export function parseHiveAsset(value: HiveAssetValue): { amount: string; symbol: string } | null {
+	if (value === null || value === undefined) return null;
+	if (typeof value === 'string') {
+		const m = /^(-?\d+(?:\.\d+)?)\s+([A-Z0-9.]+)$/.exec(value.trim());
+		return m ? { amount: m[1], symbol: m[2] } : null;
+	}
+	if (typeof value === 'object' && 'nai' in value) {
+		const meta = NAI_ASSETS[value.nai];
+		const precision = meta?.precision ?? (Number(value.precision) || 0);
+		const amount = formatBaseUnits(value.amount, precision);
+		if (!amount) return null;
+		return { amount, symbol: meta?.symbol ?? value.nai };
+	}
+	return null;
+}
+
+/** A decimal figure, signed by direction. Anything unreadable gives ''. */
+export function signedDecimal(amount: string, direction: 'IN' | 'OUT' | ''): string {
+	const raw = String(amount ?? '').trim();
+	if (!/^-?\d+(\.\d+)?$/.test(raw)) return '';
+	const magnitude = raw.replace(/^-/, '');
+	return direction === 'OUT' ? `-${magnitude}` : magnitude;
+}
+
+/** One entry of `condenser_api.get_account_history`. */
+export type HiveHistoryEntry = [
+	number,
+	{
+		trx_id: string;
+		block: number;
+		timestamp: string;
+		op: [string, Record<string, unknown>];
+	}
+];
+
+/** One asset moving, as a Hive operation declares it. */
+type HiveMovement = {
+	value: HiveAssetValue;
+	from: string;
+	to: string;
+	direction: 'IN' | 'OUT' | '';
+	/** Overrides the operation name when one op means two things. */
+	label?: string;
+};
+
+function dir(account: string, from: string, to: string): 'IN' | 'OUT' | '' {
+	if (sameAccount(to, account) && !sameAccount(from, account)) return 'IN';
+	if (sameAccount(from, account) && !sameAccount(to, account)) return 'OUT';
+	return '';
+}
+
+/**
+ * The asset movements a Hive operation performs for this account.
+ *
+ * Returns [] for an operation that moves nothing of ours — the history filter
+ * is a bitmask over operation TYPES, so a page still contains operations where
+ * we are a bystander.
+ */
+export function hiveMovements(
+	type: string,
+	op: Record<string, unknown>,
+	account: string
+): HiveMovement[] {
+	const str = (v: unknown) => (typeof v === 'string' ? v : '');
+	const asset = (v: unknown) => v as HiveAssetValue;
+	switch (type) {
+		case 'transfer':
+		case 'fill_recurrent_transfer': {
+			const from = str(op.from);
+			const to = str(op.to);
+			const d = dir(account, from, to);
+			// A transfer to oneself is two movements that cancel, as everywhere
+			// else in this file.
+			if (d === '' && sameAccount(from, account)) {
+				return [
+					{ value: asset(op.amount), from, to, direction: 'OUT' },
+					{ value: asset(op.amount), from, to, direction: 'IN' }
+				];
+			}
+			return [{ value: asset(op.amount), from, to, direction: d }];
+		}
+		case 'interest':
+			return [{ value: asset(op.interest), from: '', to: str(op.owner), direction: 'IN' }];
+		case 'transfer_to_vesting': {
+			// HIVE leaving the liquid balance to become VESTS. `to` is empty when
+			// powering up one's own account.
+			const from = str(op.from);
+			const to = str(op.to) || from;
+			return [{ value: asset(op.amount), from, to, direction: dir(account, from, to) || 'OUT' }];
+		}
+		case 'fill_vesting_withdraw':
+			return [
+				{
+					value: asset(op.deposited),
+					from: str(op.from_account),
+					to: str(op.to_account),
+					direction: dir(account, str(op.from_account), str(op.to_account)) || 'IN'
+				}
+			];
+		case 'fill_convert_request':
+			return [
+				{ value: asset(op.amount_in), from: str(op.owner), to: '', direction: 'OUT' },
+				{ value: asset(op.amount_out), from: '', to: str(op.owner), direction: 'IN' }
+			];
+		case 'fill_collateralized_convert_request':
+			return [
+				{ value: asset(op.amount_in), from: str(op.owner), to: '', direction: 'OUT' },
+				{ value: asset(op.amount_out), from: '', to: str(op.owner), direction: 'IN' },
+				{
+					value: asset(op.excess_collateral),
+					from: '',
+					to: str(op.owner),
+					direction: 'IN',
+					label: 'fill_collateralized_convert_request_excess'
+				}
+			];
+		case 'producer_reward':
+			return [
+				{
+					value: asset(op.vesting_shares ?? op.producer_reward),
+					from: '',
+					to: str(op.producer),
+					direction: 'IN'
+				}
+			];
+		case 'claim_reward_balance':
+			return [
+				{ value: asset(op.reward_hive), from: '', to: str(op.account), direction: 'IN' },
+				{ value: asset(op.reward_hbd), from: '', to: str(op.account), direction: 'IN' },
+				{ value: asset(op.reward_vests), from: '', to: str(op.account), direction: 'IN' }
+			];
+		case 'escrow_release':
+			return [
+				{
+					value: asset(op.hbd_amount),
+					from: str(op.from),
+					to: str(op.to),
+					direction: dir(account, str(op.from), str(op.to))
+				},
+				{
+					value: asset(op.hive_amount),
+					from: str(op.from),
+					to: str(op.to),
+					direction: dir(account, str(op.from), str(op.to))
+				}
+			];
+		case 'account_create':
+		case 'account_create_with_delegation':
+			return [{ value: asset(op.fee), from: str(op.creator), to: '', direction: 'OUT' }];
+		case 'proposal_pay':
+			return [
+				{
+					value: asset(op.payment),
+					from: str(op.payer),
+					to: str(op.receiver),
+					direction: dir(account, str(op.payer), str(op.receiver))
+				}
+			];
+		case 'proposal_fee':
+			return [
+				{
+					value: asset(op.fee),
+					from: str(op.creator),
+					to: str(op.treasury),
+					direction: dir(account, str(op.creator), str(op.treasury))
+				}
+			];
+		case 'fill_order':
+			return [
+				{
+					value: asset(op.current_pays),
+					from: str(op.current_owner),
+					to: str(op.open_owner),
+					direction: dir(account, str(op.current_owner), str(op.open_owner))
+				},
+				{
+					value: asset(op.open_pays),
+					from: str(op.open_owner),
+					to: str(op.current_owner),
+					direction: dir(account, str(op.open_owner), str(op.current_owner))
+				}
+			];
+		default:
+			return [];
+	}
+}
+
+/**
+ * Hive L1 history entries → rows, one per asset moved.
+ *
+ * A movement of zero is dropped (a reward claim names all three assets whether
+ * or not each is there), and so is one that does not touch this account.
+ */
+export function hiveRows(
+	entries: readonly (HiveHistoryEntry | null | undefined)[],
+	account: string
+): TaxRow[] {
+	const rows: TaxRow[] = [];
+	const seen = new Set<string>();
+	for (const entry of entries) {
+		if (!entry || !Array.isArray(entry)) continue;
+		const [index, info] = entry;
+		if (!info?.op) continue;
+		const [type, payload] = info.op;
+		const when = parseTs(String(info.timestamp ?? ''));
+		let leg = 0;
+		for (const movement of hiveMovements(type, payload ?? {}, account)) {
+			const parsed = parseHiveAsset(movement.value);
+			leg += 1;
+			if (!parsed) continue;
+			if (!movement.direction) continue;
+			const amount = signedDecimal(parsed.amount, movement.direction);
+			// "0.000" is how the chain writes an asset that is not part of this
+			// operation; it is not a movement.
+			if (!amount || /^-?0(\.0+)?$/.test(amount)) continue;
+			// One history index can produce several rows; the leg makes each unique.
+			const recordId = `hive:${index}:${leg}`;
+			if (seen.has(recordId)) continue;
+			seen.add(recordId);
+			rows.push({
+				dateUtc: formatUtc(when),
+				dateLocal: formatLocal(when),
+				network: 'Hive',
+				operationType: movement.label ?? type,
+				action: '',
+				direction: movement.direction,
+				amount,
+				currency: parsed.symbol,
+				asset: parsed.symbol.toLowerCase(),
+				from: movement.from,
+				to: movement.to,
+				memo: cleanMemo(typeof payload?.memo === 'string' ? payload.memo : ''),
+				account,
+				transactionId: String(info.trx_id ?? ''),
+				blockNumber: String(info.block ?? ''),
+				recordId
+			});
+		}
+	}
+	return rows;
+}
+
+// ─── Hive Engine ─────────────────────────────────────────────────────────────
+
+/** One row of Hive Engine's `accountHistory`. */
+export type HiveEngineEvent = {
+	_id?: string;
+	blockNumber: number;
+	transactionId: string;
+	/** Unix SECONDS, not milliseconds. */
+	timestamp: number;
+	operation: string;
+	from?: string | null;
+	to?: string | null;
+	symbol: string;
+	/** Already a decimal figure at the token's own precision. */
+	quantity: string | number;
+	memo?: string | null;
+	account?: string;
+	authorperm?: string | null;
+};
+
+/**
+ * Hive Engine history → rows.
+ *
+ * Every row is exported as the side chain records it, operation name and all
+ * (`tokens_transfer`, `comments_curationReward`, `market_buy`…). Hive Engine
+ * splits some events in two — a curation reward paid partly liquid and partly
+ * staked is two rows with two amounts — and both are real credits, so both are
+ * kept rather than one being guessed at as a duplicate of the other.
+ *
+ * Direction is read off which side the account is on; a `contract_*`
+ * counterparty is Hive Engine's own name for a contract and is kept as written.
+ */
+export function hiveEngineRows(
+	events: readonly (HiveEngineEvent | null | undefined)[],
+	account: string
+): TaxRow[] {
+	const rows: TaxRow[] = [];
+	// The history service pages by offset and hands the same event out twice at
+	// some page boundaries (seen live: 8 repeats in a 41k-row year), so the id
+	// decides what is already in the file.
+	const seen = new Set<string>();
+	for (const event of events) {
+		if (!event) continue;
+		const from = String(event.from ?? '');
+		const to = String(event.to ?? '');
+		const sides: ('IN' | 'OUT')[] = [];
+		if (sameAccount(to, account)) sides.push('IN');
+		if (sameAccount(from, account)) sides.push('OUT');
+		if (sides.length === 0) continue;
+		const seconds = Number(event.timestamp);
+		const when = new Date((Number.isFinite(seconds) ? seconds : 0) * 1000);
+		for (const direction of sides) {
+			const amount = signedDecimal(String(event.quantity ?? ''), direction);
+			if (!amount) continue;
+			const recordId = `he:${event._id ?? event.transactionId}:${direction.toLowerCase()}`;
+			if (seen.has(recordId)) continue;
+			seen.add(recordId);
+			rows.push({
+				dateUtc: formatUtc(when),
+				dateLocal: formatLocal(when),
+				network: 'Hive Engine',
+				operationType: String(event.operation ?? ''),
+				// The post a comment reward was paid for: the only context these
+				// rows have, and worth keeping when they run to thousands.
+				action: String(event.authorperm ?? ''),
+				direction,
+				amount,
+				currency: String(event.symbol ?? '').toUpperCase(),
+				asset: String(event.symbol ?? '').toLowerCase(),
+				from,
+				to,
+				memo: cleanMemo(event.memo ?? ''),
+				account,
+				transactionId: String(event.transactionId ?? ''),
+				blockNumber: String(event.blockNumber ?? ''),
+				recordId
+			});
+		}
+	}
+	return rows;
+}
+
 // ─── Assembly ────────────────────────────────────────────────────────────────
 
 /** Newest first — the order the transactions page shows, and Keychain's. */
@@ -827,6 +1203,7 @@ export function toCsv(rows: readonly TaxRow[]): string {
 			[
 				csvCell(row.dateUtc, false),
 				csvCell(row.dateLocal, false),
+				csvCell(row.network, false),
 				csvCell(row.operationType, true),
 				csvCell(row.action, true),
 				csvCell(row.direction, false),
@@ -848,13 +1225,14 @@ export function toCsv(rows: readonly TaxRow[]): string {
 }
 
 /**
- * `<account>-magi-transactions-<start>-<end>.csv`, after Keychain's
- * `<username>-transactions-<start>-<end>.csv`. An absent start is "start",
+ * `<account>-transactions-<start>-<end>.csv`, the same shape as Keychain's
+ * `<username>-transactions-<start>-<end>.csv`. The file can hold Magi, Hive and
+ * Hive Engine rows, so the name says none of them. An absent start is "start",
  * meaning the beginning of the account's history.
  */
 export function taxFileName(account: string, start: Date | null, end: Date | null): string {
 	const safe = account.replace(/[^a-z0-9._-]+/gi, '-').replace(/^-+|-+$/g, '') || 'account';
 	const from = start ? formatDay(start) : 'start';
 	const to = end ? formatDay(end) : formatDay(new Date());
-	return `${safe}-magi-transactions-${from}-${to}.csv`;
+	return `${safe}-transactions-${from}-${to}.csv`;
 }

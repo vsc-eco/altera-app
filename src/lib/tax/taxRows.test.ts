@@ -3,6 +3,11 @@ import {
 	CSV_COLUMNS,
 	btcRows,
 	cleanMemo,
+	hiveEngineRows,
+	hiveMovements,
+	hiveRows,
+	parseHiveAsset,
+	signedDecimal,
 	directionOf,
 	enrichRows,
 	formatBaseUnits,
@@ -21,6 +26,7 @@ import {
 	tokenRows,
 	txContext,
 	withinRange,
+	type HiveHistoryEntry,
 	type HydratedTx,
 	type LedgerExportRecord,
 	type TaxRow,
@@ -608,6 +614,311 @@ describe('btcRows', () => {
 	});
 });
 
+describe('parseHiveAsset', () => {
+	it('keeps the chain\u2019s own figure verbatim, never through a float', () => {
+		// "5.453" parsed to a number and printed again is where 5.452999999999999
+		// comes from; the string already has the precision the chain wrote.
+		expect(parseHiveAsset('5.453 HIVE')).toEqual({ amount: '5.453', symbol: 'HIVE' });
+		expect(parseHiveAsset('0.001 HBD')).toEqual({ amount: '0.001', symbol: 'HBD' });
+		expect(parseHiveAsset('123456.789012 VESTS')).toEqual({
+			amount: '123456.789012',
+			symbol: 'VESTS'
+		});
+	});
+
+	it('reads the nai form a node may answer with instead', () => {
+		expect(parseHiveAsset({ amount: '5453', precision: 3, nai: '@@000000021' })).toEqual({
+			amount: '5.453',
+			symbol: 'HIVE'
+		});
+		expect(parseHiveAsset({ amount: '1000000', precision: 6, nai: '@@000000037' })).toEqual({
+			amount: '1.000000',
+			symbol: 'VESTS'
+		});
+	});
+
+	it('gives null for anything it cannot read', () => {
+		expect(parseHiveAsset('not an asset')).toBeNull();
+		expect(parseHiveAsset(null)).toBeNull();
+		expect(parseHiveAsset(undefined)).toBeNull();
+	});
+});
+
+describe('signedDecimal', () => {
+	it('signs by direction and leaves the precision alone', () => {
+		expect(signedDecimal('5.453', 'OUT')).toBe('-5.453');
+		expect(signedDecimal('5.453', 'IN')).toBe('5.453');
+		expect(signedDecimal('0.000', 'IN')).toBe('0.000');
+	});
+
+	it('refuses anything that is not a decimal figure', () => {
+		expect(signedDecimal('abc', 'IN')).toBe('');
+		expect(signedDecimal('', 'OUT')).toBe('');
+	});
+});
+
+describe('hiveMovements', () => {
+	const ACC = 'tibfox';
+
+	it('reads a transfer from whichever side we are on', () => {
+		expect(hiveMovements('transfer', { from: ACC, to: 'bob', amount: '1.000 HIVE' }, ACC)).toEqual([
+			{ value: '1.000 HIVE', from: ACC, to: 'bob', direction: 'OUT' }
+		]);
+		expect(hiveMovements('transfer', { from: 'bob', to: ACC, amount: '1.000 HIVE' }, ACC)).toEqual([
+			{ value: '1.000 HIVE', from: 'bob', to: ACC, direction: 'IN' }
+		]);
+	});
+
+	it('gives a transfer to oneself both legs', () => {
+		const m = hiveMovements('transfer', { from: ACC, to: ACC, amount: '1.000 HIVE' }, ACC);
+		expect(m.map((x) => x.direction)).toEqual(['OUT', 'IN']);
+	});
+
+	it('splits a conversion into the leg that left and the leg that arrived', () => {
+		// Keychain emits both with from = to = owner and no direction, which cannot
+		// be summed; a conversion is a disposal and an acquisition.
+		const m = hiveMovements(
+			'fill_convert_request',
+			{ owner: ACC, amount_in: '10.000 HBD', amount_out: '30.000 HIVE' },
+			ACC
+		);
+		expect(m.map((x) => [x.value, x.direction])).toEqual([
+			['10.000 HBD', 'OUT'],
+			['30.000 HIVE', 'IN']
+		]);
+	});
+
+	it('names the excess collateral of a collateralized convert separately', () => {
+		const m = hiveMovements(
+			'fill_collateralized_convert_request',
+			{
+				owner: ACC,
+				amount_in: '10.000 HIVE',
+				amount_out: '3.000 HBD',
+				excess_collateral: '1.000 HIVE'
+			},
+			ACC
+		);
+		expect(m).toHaveLength(3);
+		expect(m[2].label).toBe('fill_collateralized_convert_request_excess');
+	});
+
+	it('credits interest, producer rewards and reward claims', () => {
+		expect(hiveMovements('interest', { owner: ACC, interest: '0.046 HBD' }, ACC)[0]).toMatchObject({
+			direction: 'IN',
+			to: ACC
+		});
+		expect(
+			hiveMovements(
+				'producer_reward',
+				{ producer: ACC, vesting_shares: '400.000000 VESTS' },
+				ACC
+			)[0]
+		).toMatchObject({ direction: 'IN' });
+		const claim = hiveMovements(
+			'claim_reward_balance',
+			{
+				account: ACC,
+				reward_hive: '0.000 HIVE',
+				reward_hbd: '1.234 HBD',
+				reward_vests: '55.000000 VESTS'
+			},
+			ACC
+		);
+		expect(claim).toHaveLength(3);
+		expect(claim.every((m) => m.direction === 'IN')).toBe(true);
+	});
+
+	it('debits an account-creation fee', () => {
+		expect(
+			hiveMovements('account_create', { creator: ACC, fee: '3.000 HIVE' }, ACC)[0]
+		).toMatchObject({ direction: 'OUT' });
+	});
+
+	it('gives both sides of a market fill', () => {
+		const m = hiveMovements(
+			'fill_order',
+			{
+				current_owner: ACC,
+				current_pays: '10.000 HIVE',
+				open_owner: 'bob',
+				open_pays: '3.000 HBD'
+			},
+			ACC
+		);
+		expect(m.map((x) => x.direction)).toEqual(['OUT', 'IN']);
+	});
+
+	it('returns nothing for an operation it does not price', () => {
+		expect(hiveMovements('vote', { voter: ACC }, ACC)).toEqual([]);
+	});
+});
+
+describe('hiveRows', () => {
+	const ACC = 'tibfox';
+	const entry = (
+		index: number,
+		op: [string, Record<string, unknown>],
+		over: Partial<{ trx_id: string; block: number; timestamp: string }> = {}
+	) =>
+		[
+			index,
+			{ trx_id: 'abc', block: 1000, timestamp: '2026-06-01T12:00:00', op, ...over }
+		] as HiveHistoryEntry;
+
+	it('writes a transfer as a Hive row with the symbol the chain used', () => {
+		const [row] = hiveRows(
+			[entry(5, ['transfer', { from: ACC, to: 'bob', amount: '1.500 HIVE', memo: 'rent' }])],
+			ACC
+		);
+		expect(row.network).toBe('Hive');
+		expect(row.direction).toBe('OUT');
+		expect(row.amount).toBe('-1.500');
+		expect(row.currency).toBe('HIVE');
+		expect(row.asset).toBe('hive');
+		expect(row.memo).toBe('rent');
+		expect(row.dateUtc).toBe('2026-06-01 12:00:00');
+		expect(row.transactionId).toBe('abc');
+		expect(row.blockNumber).toBe('1000');
+	});
+
+	it('drops the zero legs a reward claim always names', () => {
+		const rows = hiveRows(
+			[
+				entry(6, [
+					'claim_reward_balance',
+					{
+						account: ACC,
+						reward_hive: '0.000 HIVE',
+						reward_hbd: '1.234 HBD',
+						reward_vests: '0.000000 VESTS'
+					}
+				])
+			],
+			ACC
+		);
+		expect(rows).toHaveLength(1);
+		expect(rows[0].currency).toBe('HBD');
+	});
+
+	it('gives every leg of one history index its own record id', () => {
+		const rows = hiveRows(
+			[
+				entry(7, [
+					'fill_convert_request',
+					{ owner: ACC, amount_in: '10.000 HBD', amount_out: '30.000 HIVE' }
+				])
+			],
+			ACC
+		);
+		expect(rows).toHaveLength(2);
+		expect(new Set(rows.map((r) => r.recordId)).size).toBe(2);
+	});
+
+	it('ignores an operation that does not touch this account', () => {
+		expect(
+			hiveRows([entry(8, ['transfer', { from: 'a', to: 'b', amount: '1.000 HIVE' }])], ACC)
+		).toEqual([]);
+	});
+
+	it('survives a malformed entry rather than failing the export', () => {
+		expect(hiveRows([null, undefined, [9, {}] as unknown as HiveHistoryEntry], ACC)).toEqual([]);
+	});
+});
+
+describe('hiveEngineRows', () => {
+	const ACC = 'tibfox';
+	const event = {
+		_id: 'id1',
+		blockNumber: 65703408,
+		transactionId: 'b8fcb5d9',
+		timestamp: 1798113450,
+		operation: 'comments_curationReward',
+		authorperm: '@godfish/medvedi-trh',
+		from: 'contract_comments',
+		to: ACC,
+		symbol: 'CURE',
+		quantity: '0.00000934',
+		memo: null
+	};
+
+	it('credits a reward, keeping the token\u2019s own precision', () => {
+		const [row] = hiveEngineRows([event], ACC);
+		expect(row.network).toBe('Hive Engine');
+		expect(row.direction).toBe('IN');
+		expect(row.amount).toBe('0.00000934');
+		expect(row.currency).toBe('CURE');
+		expect(row.asset).toBe('cure');
+		expect(row.operationType).toBe('comments_curationReward');
+		// The post it was paid for is the only context these rows have.
+		expect(row.action).toBe('@godfish/medvedi-trh');
+	});
+
+	it('reads the unix SECONDS timestamp as a date', () => {
+		const [row] = hiveEngineRows([event], ACC);
+		expect(row.dateUtc).toBe(formatUtc(new Date(1798113450 * 1000)));
+	});
+
+	it('signs a transfer out', () => {
+		const [row] = hiveEngineRows(
+			[{ ...event, operation: 'tokens_transfer', from: ACC, to: 'bob', quantity: '12.5' }],
+			ACC
+		);
+		expect(row.direction).toBe('OUT');
+		expect(row.amount).toBe('-12.5');
+	});
+
+	it('gives a transfer to oneself both legs', () => {
+		const rows = hiveEngineRows([{ ...event, from: ACC, to: ACC }], ACC);
+		expect(rows.map((r) => r.direction)).toEqual(['IN', 'OUT']);
+		expect(new Set(rows.map((r) => r.recordId)).size).toBe(2);
+	});
+
+	it('ignores an event that does not name this account', () => {
+		expect(hiveEngineRows([{ ...event, to: 'bob' }], ACC)).toEqual([]);
+	});
+
+	it('keeps both halves of a split curation reward', () => {
+		// Hive Engine pays part liquid and part staked, as two events with two
+		// amounts; neither is a duplicate of the other.
+		const rows = hiveEngineRows(
+			[
+				event,
+				{
+					...event,
+					_id: 'id2',
+					operation: 'comments_curationReward_stake',
+					from: 'contract_tokens',
+					quantity: '0.00002801'
+				}
+			],
+			ACC
+		);
+		expect(rows.map((r) => r.amount)).toEqual(['0.00000934', '0.00002801']);
+	});
+});
+
+describe('hiveEngineRows deduplication', () => {
+	const event = (id: string) => ({
+		_id: id,
+		blockNumber: 1,
+		transactionId: 'tx',
+		timestamp: 1798113450,
+		operation: 'comments_curationReward',
+		from: 'contract_comments',
+		to: 'tibfox',
+		symbol: 'GROWTH',
+		quantity: '0.00000046'
+	});
+
+	it('keeps an event the service served twice only once', () => {
+		// Live: offset paging repeats a row at some page boundaries.
+		const rows = hiveEngineRows([event('a'), event('a'), event('b')], 'tibfox');
+		expect(rows).toHaveLength(2);
+		expect(rows.map((r) => r.recordId)).toEqual(['he:a:in', 'he:b:in']);
+	});
+});
+
 describe('ordering and range', () => {
 	const mk = (dateUtc: string, recordId = dateUtc): TaxRow =>
 		({ dateUtc, recordId }) as unknown as TaxRow;
@@ -653,6 +964,7 @@ describe('toCsv', () => {
 	const row = (over: Partial<TaxRow> = {}): TaxRow => ({
 		dateUtc: '2026-12-21 08:24:42',
 		dateLocal: '2026-12-21 09:24:42',
+		network: 'Magi',
 		operationType: 'transfer',
 		action: '',
 		direction: 'OUT',
@@ -706,6 +1018,7 @@ describe('toCsv', () => {
 		expect(line.split(',')).toEqual([
 			'2026-12-21 08:24:42',
 			'2026-12-21 09:24:42',
+			'Magi',
 			'transfer',
 			'swap',
 			'OUT',
@@ -737,26 +1050,28 @@ describe('toCsv', () => {
 		// Keychain's single "Date" is split in two, both of them named.
 		expect(CSV_COLUMNS).toContain('Date (UTC)');
 		expect(CSV_COLUMNS).toContain('Date (local)');
-		// And one Keychain has no equivalent for: the chain's own asset name.
+		// And two Keychain has no equivalent for: the chain's own asset name, and
+		// which of the three ledgers a row came from.
 		expect(CSV_COLUMNS).toContain('Asset');
+		expect(CSV_COLUMNS).toContain('Network');
 	});
 });
 
 describe('taxFileName', () => {
 	it('names the account and the range, after Keychain\u2019s filename', () => {
 		expect(taxFileName('tibfox', new Date(2026, 0, 1), new Date(2026, 11, 31))).toBe(
-			'tibfox-magi-transactions-2026-01-01-2026-12-31.csv'
+			'tibfox-transactions-2026-01-01-2026-12-31.csv'
 		);
 	});
 
 	it('calls an open start "start", as Keychain does', () => {
 		expect(taxFileName('tibfox', null, new Date(2026, 11, 31))).toBe(
-			'tibfox-magi-transactions-start-2026-12-31.csv'
+			'tibfox-transactions-start-2026-12-31.csv'
 		);
 	});
 
 	it('strips what a filesystem would choke on out of an address', () => {
 		const name = taxFileName('did:pkh:eip155:1:0xAbC', new Date(2026, 0, 1), new Date(2026, 0, 2));
-		expect(name).toBe('did-pkh-eip155-1-0xAbC-magi-transactions-2026-01-01-2026-01-02.csv');
+		expect(name).toBe('did-pkh-eip155-1-0xAbC-transactions-2026-01-01-2026-01-02.csv');
 	});
 });

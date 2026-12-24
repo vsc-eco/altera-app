@@ -22,7 +22,9 @@
  * (fetchTaxExport.test.ts).
  */
 
+import { utils as dhiveUtils } from '@hiveio/dhive';
 import { GetTaxLedgerStore, GetTransactionsByIdsStore } from '$houdini';
+import { DHive } from '$lib/magiTransactions/dhive';
 import { queryOnce } from '$lib/queryOnce';
 import { fetchAllEventRows } from '$lib/indexer/query';
 import { recipientForms } from '$lib/indexer/evmMappingQueries';
@@ -31,6 +33,8 @@ import { getBlockHeightFromDate } from '../../routes/(authed)/transactions/getDa
 import {
 	btcRows,
 	enrichRows,
+	hiveEngineRows,
+	hiveRows,
 	ledgerRows,
 	parseTs,
 	sortRowsNewestFirst,
@@ -45,7 +49,9 @@ import {
 	type TxContext,
 	type BtcDepositEventRow,
 	type BtcTransferEventRow,
-	type BtcUnmapEventRow
+	type BtcUnmapEventRow,
+	type HiveEngineEvent,
+	type HiveHistoryEntry
 } from './taxRows';
 
 /** The node's own ceiling: "limit must be between 1 and 100". */
@@ -64,7 +70,7 @@ export const MAX_LEDGER_PAGES = 400;
 /** Blocks of slack above the estimated end-date height. See `startingToBlock`. */
 const END_BLOCK_MARGIN = 2 * 24 * 60 * 20; // ~2 days at 3s blocks
 
-export type TaxExportPhase = 'ledger' | 'transactions' | 'tokens' | 'done';
+export type TaxExportPhase = 'ledger' | 'transactions' | 'tokens' | 'hive' | 'hive-engine' | 'done';
 
 export type TaxProgress = {
 	phase: TaxExportPhase;
@@ -83,9 +89,13 @@ export type TaxExportOptions = {
 	/**
 	 * Include the assets held in CONTRACTS rather than the core ledger — Magi
 	 * tokens and BTC. They come from the indexer, so a node without one returns
-	 * nothing and `indexerFailed` says so. Default on.
+	 * nothing and a warning says so. Default on.
 	 */
 	includeContractAssets?: boolean;
+	/** Include the Hive L1 account's own history. Default on. */
+	includeHive?: boolean;
+	/** Include the account's Hive Engine history. Default on. */
+	includeHiveEngine?: boolean;
 	onProgress?: (progress: TaxProgress) => void;
 	/** Polled between round trips so a closed dialog stops the walk. */
 	isCancelled?: () => boolean;
@@ -93,10 +103,16 @@ export type TaxExportOptions = {
 
 export type TaxExportResult = {
 	rows: TaxRow[];
-	/** The page ceiling was reached: `rows` is the newest part, not all of it. */
-	truncated: boolean;
-	/** The indexer could not be reached, so Magi tokens and BTC are missing. */
-	indexerFailed: boolean;
+	/**
+	 * What the file does NOT contain, in words, one entry per source that could
+	 * not be read in full.
+	 *
+	 * A list of sentences rather than a flag per source: the thing that knows
+	 * what went wrong is the code that asked, and a tax file has to be able to
+	 * say "Hive Engine stopped at 60 000 rows" without this type growing a field
+	 * for every ledger that is ever added.
+	 */
+	warnings: string[];
 	/** Oldest row actually reached, for the "covers … to …" line. */
 	oldestUtc: string | null;
 };
@@ -368,80 +384,453 @@ export async function fetchTokenMeta(): Promise<Map<string, TokenMeta>> {
 	return meta;
 }
 
+// ─── Hive L1 ─────────────────────────────────────────────────────────────────
+
+/** `get_account_history`'s own ceiling. */
+export const HIVE_PAGE_SIZE = 1000;
+
+/** 200 pages ≈ 200 000 operations. Reported as truncation when reached. */
+export const MAX_HIVE_PAGES = 200;
+
+/**
+ * The Hive account behind a DID, or null when there is not one.
+ *
+ * A Magi account can be an Ethereum or Bitcoin DID, which has no Hive L1 and no
+ * Hive Engine history at all — the dialog hides both options for those rather
+ * than offering an export that can only come back empty.
+ */
+export function hiveAccountOf(did: string): string | null {
+	if (!did.startsWith('hive:')) return null;
+	const name = did.slice('hive:'.length).trim().toLowerCase();
+	return /^[a-z0-9.-]{3,16}$/.test(name) ? name : null;
+}
+
+/**
+ * The operation types worth a row, exactly Keychain's set.
+ *
+ * Hive's history is mostly votes and comments, so it is filtered by a bitmask
+ * over operation types — otherwise an active account's year is hundreds of
+ * thousands of operations that move nothing. 87 and 88 are `proposal_fee` and
+ * the immediate conversion of a collateralized convert, neither of which dhive
+ * names.
+ */
+const PROPOSAL_FEE = 87;
+const COLLATERALIZED_CONVERT_IMMEDIATE = 88;
+
+function hiveOperationBitmask(): [string, string] {
+	const op = dhiveUtils.operationOrders as unknown as Record<string, number>;
+	return dhiveUtils.makeBitMaskFilter([
+		op.transfer,
+		op.interest,
+		op.transfer_to_vesting,
+		op.fill_vesting_withdraw,
+		op.fill_convert_request,
+		op.fill_collateralized_convert_request,
+		COLLATERALIZED_CONVERT_IMMEDIATE,
+		op.fill_recurrent_transfer,
+		op.fill_order,
+		op.producer_reward,
+		op.claim_reward_balance,
+		op.escrow_release,
+		op.account_create,
+		op.account_create_with_delegation,
+		op.proposal_pay,
+		op.escrow_approve,
+		PROPOSAL_FEE
+	]) as [string, string];
+}
+
+export type HivePageFetcher = (start: number, limit: number) => Promise<HiveHistoryEntry[]>;
+
+/**
+ * Walk a Hive account's history backwards until the range is covered.
+ *
+ * `get_account_history` answers with the `limit` operations ENDING at `start`,
+ * ascending by history index, so a page is read back to front and the cursor
+ * moves to one below the page's first index. `start: -1` means "from the
+ * newest", which is how the walk finds where to begin.
+ */
+/**
+ * Public history services drop a request now and then — Hive Engine answers a
+ * plain 503 under load. A whole year of rows is dozens of requests, so one bad
+ * page must not throw the other thousands away: try a page three times with a
+ * short backoff, and let the caller decide what to do if it still fails.
+ */
+async function fetchPageWithRetry<T>(
+	run: () => Promise<T>,
+	isCancelled?: () => boolean,
+	attempts = 3
+): Promise<T> {
+	let lastError: unknown;
+	for (let attempt = 0; attempt < attempts; attempt++) {
+		if (attempt > 0) {
+			if (isCancelled?.()) throw lastError ?? new Error('cancelled');
+			await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
+		}
+		try {
+			return await run();
+		} catch (err) {
+			lastError = err;
+		}
+	}
+	throw lastError ?? new Error('the service did not answer');
+}
+
+export async function walkHiveHistory(
+	fetchPage: HivePageFetcher,
+	opts: {
+		start: Date | null;
+		end: Date | null;
+		onPage?: (total: number, oldest: Date | null) => void;
+		isCancelled?: () => boolean;
+		maxPages?: number;
+		pageSize?: number;
+	}
+): Promise<{ entries: HiveHistoryEntry[]; truncated: boolean }> {
+	const pageSize = opts.pageSize ?? HIVE_PAGE_SIZE;
+	const maxPages = opts.maxPages ?? MAX_HIVE_PAGES;
+	const startMs = opts.start ? opts.start.getTime() : -Infinity;
+	const endMs = opts.end ? opts.end.getTime() : Infinity;
+
+	const out: HiveHistoryEntry[] = [];
+	// -1 is the node's "newest"; after the first page the cursor is a real index.
+	let cursor = -1;
+	let reachedStart = false;
+
+	for (let page = 0; page < maxPages; page++) {
+		if (opts.isCancelled?.()) return { entries: out, truncated: false };
+		const limit = cursor < 0 ? pageSize : Math.min(pageSize, cursor);
+		if (cursor === 0 || limit <= 0) return { entries: out, truncated: false };
+		let entries: HiveHistoryEntry[];
+		try {
+			entries = await fetchPageWithRetry(() => fetchPage(cursor, limit), opts.isCancelled);
+		} catch (err) {
+			// Keep what we already read; the caller turns `truncated` into a warning.
+			if (out.length === 0) throw err;
+			console.warn('tax export: a Hive history page failed, the export stops there', err);
+			return { entries: out, truncated: true };
+		}
+		if (!entries || entries.length === 0) return { entries: out, truncated: false };
+
+		let oldest: Date | null = null;
+		// Newest first: the node sends a page ascending by history index.
+		for (let i = entries.length - 1; i >= 0; i--) {
+			const entry = entries[i];
+			if (!entry || !entry[1]) continue;
+			const when = parseTs(String(entry[1].timestamp ?? ''));
+			const ms = when.getTime();
+			if (!Number.isNaN(ms)) oldest = when;
+			if (!Number.isNaN(ms) && ms > endMs) continue;
+			if (!Number.isNaN(ms) && ms < startMs) {
+				reachedStart = true;
+				continue;
+			}
+			out.push(entry);
+		}
+		opts.onPage?.(out.length, oldest);
+		if (reachedStart) return { entries: out, truncated: false };
+
+		const firstIndex = Number(entries[0]?.[0]);
+		if (!Number.isFinite(firstIndex) || firstIndex <= 0) {
+			return { entries: out, truncated: false };
+		}
+		cursor = firstIndex - 1;
+	}
+	return { entries: out, truncated: true };
+}
+
+/** The account's Hive L1 history, or null when the node could not be reached. */
+export async function fetchHiveHistory(
+	account: string,
+	start: Date | null,
+	end: Date | null,
+	opts: {
+		onPage?: (total: number, oldest: Date | null) => void;
+		isCancelled?: () => boolean;
+		fetchPage?: HivePageFetcher;
+	} = {}
+): Promise<{ entries: HiveHistoryEntry[]; truncated: boolean } | null> {
+	const [low, high] = hiveOperationBitmask();
+	const fetchPage: HivePageFetcher =
+		opts.fetchPage ??
+		(async (cursor, limit) =>
+			(await DHive.call('condenser_api', 'get_account_history', [
+				account,
+				cursor,
+				limit,
+				low,
+				high
+			])) as HiveHistoryEntry[]);
+	try {
+		return await walkHiveHistory(fetchPage, {
+			start,
+			end,
+			onPage: opts.onPage,
+			isCancelled: opts.isCancelled
+		});
+	} catch (err) {
+		console.warn('tax export: the Hive node did not answer, Hive L1 is missing', err);
+		return null;
+	}
+}
+
+// ─── Hive Engine ─────────────────────────────────────────────────────────────
+
+/**
+ * Hive Engine's history service.
+ *
+ * Not part of the app's node selection — Hive Engine is one side chain with one
+ * public history API, and it answers with `Access-Control-Allow-Origin: *`, so
+ * the browser calls it directly. `accounts.` and `history.` serve the same data;
+ * the second is the fallback.
+ */
+export const HIVE_ENGINE_HISTORY_HOSTS = [
+	'https://accounts.hive-engine.com',
+	'https://history.hive-engine.com'
+];
+
+/** Hive Engine caps a page at 500 however much is asked for. */
+export const HE_PAGE_SIZE = 500;
+
+/**
+ * 200 pages = 100 000 rows.
+ *
+ * Higher than the other ceilings on purpose: Hive Engine pays curation rewards
+ * per vote per token, so an active poster's year runs to tens of thousands of
+ * rows on its own.
+ */
+export const MAX_HE_PAGES = 200;
+
+export type HePageFetcher = (offset: number, limit: number) => Promise<HiveEngineEvent[]>;
+
+/**
+ * Page Hive Engine's history, which filters by date on the server.
+ *
+ * Offset paging over a server-filtered window, so every page is inside the
+ * range and the walk stops on the first short page.
+ */
+export async function walkHiveEngine(
+	fetchPage: HePageFetcher,
+	opts: {
+		onPage?: (total: number) => void;
+		isCancelled?: () => boolean;
+		maxPages?: number;
+		pageSize?: number;
+	} = {}
+): Promise<{ events: HiveEngineEvent[]; truncated: boolean }> {
+	const pageSize = opts.pageSize ?? HE_PAGE_SIZE;
+	const maxPages = opts.maxPages ?? MAX_HE_PAGES;
+	const out: HiveEngineEvent[] = [];
+	for (let page = 0; page < maxPages; page++) {
+		if (opts.isCancelled?.()) return { events: out, truncated: false };
+		let events: HiveEngineEvent[];
+		try {
+			events = await fetchPageWithRetry(() => fetchPage(out.length, pageSize), opts.isCancelled);
+		} catch (err) {
+			if (out.length === 0) throw err;
+			console.warn('tax export: a Hive Engine page failed, the export stops there', err);
+			return { events: out, truncated: true };
+		}
+		if (!events || events.length === 0) return { events: out, truncated: false };
+		out.push(...events);
+		opts.onPage?.(out.length);
+		if (events.length < pageSize) return { events: out, truncated: false };
+	}
+	return { events: out, truncated: true };
+}
+
+/** The account's Hive Engine history, or null when the service did not answer. */
+export async function fetchHiveEngineHistory(
+	account: string,
+	start: Date | null,
+	end: Date | null,
+	opts: {
+		onPage?: (total: number) => void;
+		isCancelled?: () => boolean;
+		fetchPage?: HePageFetcher;
+	} = {}
+): Promise<{ events: HiveEngineEvent[]; truncated: boolean } | null> {
+	const fetchPage: HePageFetcher =
+		opts.fetchPage ??
+		(async (offset, limit) => {
+			const params = new URLSearchParams({
+				account,
+				limit: String(limit),
+				offset: String(offset)
+			});
+			// Unix SECONDS, which is what the service's own timestamps are in.
+			if (start) params.set('timestampStart', String(Math.floor(start.getTime() / 1000)));
+			if (end) params.set('timestampEnd', String(Math.floor(end.getTime() / 1000)));
+			let lastError: unknown;
+			for (const host of HIVE_ENGINE_HISTORY_HOSTS) {
+				try {
+					const res = await fetch(`${host}/accountHistory?${params}`, {
+						headers: { accept: 'application/json' }
+					});
+					if (!res.ok) throw new Error(`${host} answered ${res.status}`);
+					const json = await res.json();
+					return Array.isArray(json) ? (json as HiveEngineEvent[]) : [];
+				} catch (err) {
+					lastError = err;
+				}
+			}
+			throw lastError ?? new Error('no Hive Engine host answered');
+		});
+	try {
+		return await walkHiveEngine(fetchPage, {
+			onPage: opts.onPage,
+			isCancelled: opts.isCancelled
+		});
+	} catch (err) {
+		console.warn('tax export: Hive Engine did not answer, its rows are missing', err);
+		return null;
+	}
+}
+
 // ─── The whole export ────────────────────────────────────────────────────────
 
 /**
  * Gather every movement in the range and return the rows a CSV is written from.
  *
- * Progress is spent 0–70 on the ledger walk, 70–90 on hydrating transactions and
- * 90–100 on Magi tokens, because the walk is where the round trips are.
+ * Five sources, three ledgers, one file — which is the whole point: nobody
+ * should have to run this export AND Keychain's AND a Hive Engine tool and
+ * stitch three CSVs together at tax time. Each source is optional, each reports
+ * its own shortfall in `warnings`, and a source that fails never takes the rest
+ * of the file down with it.
+ *
+ * Progress is spent on where the round trips are: the Magi ledger walk 0-40,
+ * hydrating transactions 40-55, Magi tokens and BTC 55-65, Hive L1 65-85, Hive
+ * Engine 85-100.
  */
 export async function buildTaxExport(opts: TaxExportOptions): Promise<TaxExportResult> {
 	const { did, start, end, onProgress, isCancelled } = opts;
-	const report = (phase: TaxExportPhase, percent: number, records: number) =>
-		onProgress?.({ phase, percent: Math.max(0, Math.min(100, Math.round(percent))), records });
+	const warnings: string[] = [];
+	let rows: TaxRow[] = [];
+	// `count` defaults to the rows built so far; the ledger walk passes its own,
+	// since during the walk there are records but not yet rows.
+	const report = (phase: TaxExportPhase, percent: number, count = rows.length) =>
+		onProgress?.({
+			phase,
+			percent: Math.max(0, Math.min(100, Math.round(percent))),
+			records: count
+		});
+	const stopped = (): TaxExportResult => ({ rows: [], warnings: [], oldestUtc: null });
 
-	report('ledger', 0, 0);
+	report('ledger', 0);
 
-	// Progress over the ledger walk is "how much of the asked-for time span have
-	// we passed", the same measure Keychain uses. With no start date there is no
+	// Progress over a walk is "how much of the asked-for time span have we
+	// passed", the same measure Keychain uses. With no start date there is no
 	// span to measure against, so it counts pages towards the ceiling instead.
 	const endMs = (end ?? new Date()).getTime();
 	const spanMs = start ? Math.max(1, endMs - start.getTime()) : 0;
-	let pages = 0;
+	const covered = (oldest: Date | null, pages: number, maxPages: number) =>
+		spanMs ? (oldest ? Math.min((endMs - oldest.getTime()) / spanMs, 1) : 0) : pages / maxPages;
 
+	// ── Magi core ledger ────────────────────────────────────────────────────
+	let ledgerPages = 0;
 	const walk = await walkLedger(ledgerPageFetcher(did), {
 		start,
 		end,
 		toBlock: startingToBlock(end),
 		isCancelled,
 		onPage: (records, oldest) => {
-			pages += 1;
-			const fraction = spanMs
-				? oldest
-					? (endMs - oldest.getTime()) / spanMs
-					: 0
-				: pages / MAX_LEDGER_PAGES;
-			report('ledger', Math.min(fraction, 1) * 70, records.length);
+			ledgerPages += 1;
+			report('ledger', covered(oldest, ledgerPages, MAX_LEDGER_PAGES) * 40, records.length);
 		}
 	});
+	if (isCancelled?.()) return stopped();
+	rows = ledgerRows(walk.records, did);
+	if (walk.truncated) {
+		warnings.push(
+			`The Magi ledger was longer than one export can walk (${MAX_LEDGER_PAGES} pages). This file holds the NEWEST part of it - run it again over smaller date ranges to get the rest.`
+		);
+	}
 
-	if (isCancelled?.()) return { rows: [], truncated: false, indexerFailed: false, oldestUtc: null };
-
-	let rows = ledgerRows(walk.records, did);
-
-	// Counterparties, memos and contract actions.
+	// ── Counterparties, memos and contract actions ──────────────────────────
 	const txIds = [...new Set(rows.map((r) => r.transactionId).filter(Boolean))];
-	report('transactions', 70, rows.length);
+	report('transactions', 40);
 	const contexts = await fetchTxContexts(txIds, {
 		isCancelled,
-		onChunk: (done, total) =>
-			report('transactions', 70 + (done / Math.max(1, total)) * 20, rows.length)
+		onChunk: (done, total) => report('transactions', 40 + (done / Math.max(1, total)) * 15)
 	});
 	rows = enrichRows(rows, contexts);
+	if (isCancelled?.()) return stopped();
 
-	if (isCancelled?.()) return { rows: [], truncated: false, indexerFailed: false, oldestUtc: null };
-
-	// Magi tokens and BTC — both contract state, neither in the core ledger.
-	let indexerFailed = false;
+	// ── Magi tokens and BTC: contract state, not the core ledger ────────────
 	if (opts.includeContractAssets !== false) {
-		report('tokens', 90, rows.length);
+		report('tokens', 55);
 		const [events, meta, btc] = await Promise.all([
 			fetchTokenTransfers(did, start, end),
 			fetchTokenMeta(),
 			fetchBtcEvents(did, start, end)
 		]);
-		if (events === null || btc === null) indexerFailed = true;
+		if (events === null || btc === null) {
+			warnings.push(
+				'The Magi indexer did not answer, so Magi token and BTC movements are NOT in this file.'
+			);
+		}
 		if (events) rows = rows.concat(tokenRows(events, did, (id) => meta.get(id) ?? null));
 		if (btc) rows = rows.concat(btcRows(btc, did));
+		report('tokens', 65);
 	}
+	if (isCancelled?.()) return stopped();
+
+	// ── Hive L1 and Hive Engine ─────────────────────────────────────────────
+	// Only for a Hive account: an Ethereum or Bitcoin DID has neither.
+	const hiveAccount = hiveAccountOf(did);
+
+	if (hiveAccount && opts.includeHive !== false) {
+		report('hive', 65);
+		let pages = 0;
+		const history = await fetchHiveHistory(hiveAccount, start, end, {
+			isCancelled,
+			onPage: (_total, oldest) => {
+				pages += 1;
+				report('hive', 65 + covered(oldest, pages, MAX_HIVE_PAGES) * 20);
+			}
+		});
+		if (history === null) {
+			warnings.push('The Hive node did not answer, so Hive L1 rows are NOT in this file.');
+		} else {
+			rows = rows.concat(hiveRows(history.entries, hiveAccount));
+			if (history.truncated) {
+				warnings.push(
+					`Hive L1 history was longer than one export can walk (${MAX_HIVE_PAGES} pages). This file holds the NEWEST part of it.`
+				);
+			}
+		}
+	}
+	if (isCancelled?.()) return stopped();
+
+	if (hiveAccount && opts.includeHiveEngine !== false) {
+		report('hive-engine', 85);
+		let pages = 0;
+		const he = await fetchHiveEngineHistory(hiveAccount, start, end, {
+			isCancelled,
+			onPage: () => {
+				pages += 1;
+				report('hive-engine', 85 + Math.min(pages / MAX_HE_PAGES, 1) * 15);
+			}
+		});
+		if (he === null) {
+			warnings.push('Hive Engine did not answer, so its rows are NOT in this file.');
+		} else {
+			rows = rows.concat(hiveEngineRows(he.events, hiveAccount));
+			if (he.truncated) {
+				warnings.push(
+					`Hive Engine history hit ${MAX_HE_PAGES * HE_PAGE_SIZE} rows, which is as far as one export goes. This file holds the NEWEST part of it - curation rewards are paid per vote per token, so narrow the dates to get the rest.`
+				);
+			}
+		}
+	}
+	if (isCancelled?.()) return stopped();
 
 	const sorted = sortRowsNewestFirst(withinRange(rows, start, end));
-	report('done', 100, sorted.length);
+	rows = sorted;
+	report('done', 100);
 	return {
 		rows: sorted,
-		truncated: walk.truncated,
-		indexerFailed,
+		warnings,
 		oldestUtc: sorted.length > 0 ? sorted[sorted.length - 1].dateUtc : null
 	};
 }

@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
 	fetchTxContexts,
+	hiveAccountOf,
 	startingToBlock,
+	walkHiveEngine,
+	walkHiveHistory,
 	walkLedger,
 	type LedgerPageArgs
 } from './fetchTaxExport';
-import type { HydratedTx, LedgerExportRecord } from './taxRows';
+import type { HiveEngineEvent, HiveHistoryEntry, HydratedTx, LedgerExportRecord } from './taxRows';
 
 const DID = 'hive:tibfox';
 
@@ -224,5 +227,216 @@ describe('fetchTxContexts', () => {
 		const fetchChunk = vi.fn(async (ids: string[]) => ids.map(tx));
 		await fetchTxContexts(['a', 'b', 'c'], { chunkSize: 1, fetchChunk, isCancelled: () => true });
 		expect(fetchChunk).not.toHaveBeenCalled();
+	});
+});
+
+describe('hiveAccountOf', () => {
+	it('gives the Hive name behind a hive DID', () => {
+		expect(hiveAccountOf('hive:tibfox')).toBe('tibfox');
+		expect(hiveAccountOf('hive:tibfox.vsc')).toBe('tibfox.vsc');
+	});
+
+	it('gives null for an account that has no Hive history at all', () => {
+		// An Ethereum or Bitcoin DID: offering it a Hive export would only ever
+		// come back empty.
+		expect(hiveAccountOf('did:pkh:eip155:1:0xAbC')).toBeNull();
+		expect(hiveAccountOf('did:pkh:bip122:0000:bc1qxyz')).toBeNull();
+		expect(hiveAccountOf('hive:')).toBeNull();
+		expect(hiveAccountOf('hive:NOT A NAME')).toBeNull();
+	});
+});
+
+describe('walkHiveHistory', () => {
+	const entry = (index: number, iso: string): HiveHistoryEntry => [
+		index,
+		{ trx_id: `t${index}`, block: 1000 + index, timestamp: iso, op: ['transfer', {}] }
+	];
+
+	it('starts at the node\u2019s "newest" cursor, then walks real indexes back', async () => {
+		const calls: [number, number][] = [];
+		const pages: HiveHistoryEntry[][] = [
+			// A page is ASCENDING by history index.
+			[entry(10, '2026-06-01T00:00:00'), entry(11, '2026-06-02T00:00:00')],
+			[entry(8, '2026-05-01T00:00:00')]
+		];
+		let i = 0;
+		const out = await walkHiveHistory(
+			async (cursor, limit) => {
+				calls.push([cursor, limit]);
+				return pages[i++] ?? [];
+			},
+			{ start: null, end: null, pageSize: 2 }
+		);
+		expect(calls[0][0]).toBe(-1);
+		// One below the first index of the previous page.
+		expect(calls[1][0]).toBe(9);
+		expect(out.entries).toHaveLength(3);
+	});
+
+	it('never asks for more operations than the cursor has behind it', async () => {
+		const calls: [number, number][] = [];
+		await walkHiveHistory(
+			async (cursor, limit) => {
+				calls.push([cursor, limit]);
+				return calls.length === 1
+					? [entry(4, '2026-06-01T00:00:00'), entry(5, '2026-06-02T00:00:00')]
+					: [];
+			},
+			{ start: null, end: null, pageSize: 100 }
+		);
+		// Second call: cursor 3, so limit 3 — asking for 100 would be rejected.
+		expect(calls[1]).toEqual([3, 3]);
+	});
+
+	it('reads a page newest-first and stops below the start date', async () => {
+		const out = await walkHiveHistory(
+			async () => [entry(10, '2025-06-01T00:00:00'), entry(11, '2026-06-02T00:00:00')],
+			{ start: new Date('2026-01-01T00:00:00Z'), end: null, pageSize: 2 }
+		);
+		expect(out.entries.map((e) => e[0])).toEqual([11]);
+	});
+
+	it('skips operations newer than the end date', async () => {
+		let served = false;
+		const out = await walkHiveHistory(
+			async () => {
+				if (served) return [];
+				served = true;
+				return [entry(10, '2026-06-01T00:00:00'), entry(11, '2026-12-02T00:00:00')];
+			},
+			{ start: null, end: new Date('2026-07-01T00:00:00Z'), pageSize: 2 }
+		);
+		expect(out.entries.map((e) => e[0])).toEqual([10]);
+	});
+
+	it('stops at index 0 rather than asking for a negative cursor', async () => {
+		let calls = 0;
+		await walkHiveHistory(
+			async () => {
+				calls += 1;
+				return [entry(0, '2026-06-01T00:00:00'), entry(1, '2026-06-02T00:00:00')];
+			},
+			{ start: null, end: null, pageSize: 2 }
+		);
+		expect(calls).toBe(1);
+	});
+
+	it('reports truncation at the page ceiling', async () => {
+		let index = 100000;
+		const out = await walkHiveHistory(
+			async () => {
+				index -= 2;
+				return [entry(index, '2026-06-01T00:00:00'), entry(index + 1, '2026-06-01T00:00:00')];
+			},
+			{ start: null, end: null, pageSize: 2, maxPages: 3 }
+		);
+		expect(out.truncated).toBe(true);
+	});
+
+	it('stops when the caller cancels', async () => {
+		let calls = 0;
+		await walkHiveHistory(
+			async () => {
+				calls += 1;
+				return [entry(500, '2026-06-01T00:00:00'), entry(501, '2026-06-01T00:00:00')];
+			},
+			{ start: null, end: null, pageSize: 2, isCancelled: () => calls >= 1 }
+		);
+		expect(calls).toBe(1);
+	});
+});
+
+describe('walkHiveEngine', () => {
+	const event = (id: string): HiveEngineEvent => ({
+		_id: id,
+		blockNumber: 1,
+		transactionId: id,
+		timestamp: 1798113450,
+		operation: 'tokens_transfer',
+		from: 'a',
+		to: 'b',
+		symbol: 'BEE',
+		quantity: '1'
+	});
+
+	it('pages by offset until a short page, which is the end', async () => {
+		const offsets: number[] = [];
+		const out = await walkHiveEngine(
+			async (offset) => {
+				offsets.push(offset);
+				return offsets.length === 1 ? [event('a'), event('b')] : [event('c')];
+			},
+			{ pageSize: 2 }
+		);
+		expect(offsets).toEqual([0, 2]);
+		expect(out.events).toHaveLength(3);
+		expect(out.truncated).toBe(false);
+	});
+
+	it('stops on an empty page', async () => {
+		const out = await walkHiveEngine(async () => [], { pageSize: 2 });
+		expect(out.events).toEqual([]);
+	});
+
+	it('reports truncation at the ceiling, since curation rewards run to thousands', async () => {
+		const out = await walkHiveEngine(async () => [event('a'), event('b')], {
+			pageSize: 2,
+			maxPages: 3
+		});
+		expect(out.truncated).toBe(true);
+		expect(out.events).toHaveLength(6);
+	});
+
+	it('retries a dropped page, since the service answers 503 under load', async () => {
+		let calls = 0;
+		const out = await walkHiveEngine(
+			async () => {
+				calls += 1;
+				if (calls === 2) throw new Error('accounts.hive-engine.com answered 503');
+				return calls >= 3 ? [event('c')] : [event('a'), event('b')];
+			},
+			{ pageSize: 2 }
+		);
+		expect(calls).toBe(3);
+		expect(out.events).toHaveLength(3);
+		expect(out.truncated).toBe(false);
+	});
+
+	it('keeps the rows it already has when a page fails for good', async () => {
+		let calls = 0;
+		const out = await walkHiveEngine(
+			async () => {
+				calls += 1;
+				if (calls === 1) return [event('a'), event('b')];
+				throw new Error('503');
+			},
+			{ pageSize: 2 }
+		);
+		// Thousands of curation rewards must not be thrown away over one bad page.
+		expect(out.events).toHaveLength(2);
+		expect(out.truncated).toBe(true);
+	});
+
+	it('gives up loudly when the very first page fails', async () => {
+		await expect(
+			walkHiveEngine(
+				async () => {
+					throw new Error('503');
+				},
+				{ pageSize: 2 }
+			)
+		).rejects.toThrow('503');
+	});
+
+	it('stops when the caller cancels', async () => {
+		let calls = 0;
+		await walkHiveEngine(
+			async () => {
+				calls += 1;
+				return [event('a'), event('b')];
+			},
+			{ pageSize: 2, isCancelled: () => calls >= 1 }
+		);
+		expect(calls).toBe(1);
 	});
 });

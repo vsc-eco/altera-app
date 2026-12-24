@@ -1,9 +1,12 @@
 <!--
-	"Export CSV" — a tax export of this account's Magi history.
+	"Export" — a tax export of this account's history on Magi, Hive L1 and Hive
+	Engine, in one file.
 
 	Modelled on Hive Keychain's Settings → Export transactions: pick a date
 	range, press Download, get one CSV with one row per value movement. The
 	differences are Magi's, not taste — see the header of $lib/tax/taxRows.ts.
+	Hive and Hive Engine are in the same file on purpose: nobody should have to
+	run three exports and stitch them together for one tax year.
 
 	The account is not a field here, unlike Keychain's dropdown: the
 	transactions page already decides whose history is on screen (`?account=`),
@@ -16,12 +19,24 @@
 	import { Spinner } from '$lib/ui';
 	import { Download } from '@lucide/svelte';
 	import { getAccountNameFromDid } from '$lib/getAccountName';
-	import { buildTaxExport, downloadCsv, type TaxProgress } from '$lib/tax/fetchTaxExport';
+	import {
+		buildTaxExport,
+		downloadCsv,
+		hiveAccountOf,
+		type TaxProgress
+	} from '$lib/tax/fetchTaxExport';
 	import { formatDay, taxFileName, toCsv } from '$lib/tax/taxRows';
 
 	let { did }: { did: string } = $props();
 
 	const accountName = $derived(getAccountNameFromDid(did) || did);
+	/**
+	 * The Hive account behind this DID, if there is one.
+	 *
+	 * An Ethereum or Bitcoin DID has no Hive L1 and no Hive Engine history at
+	 * all, so those two options are not offered rather than offered and empty.
+	 */
+	const hiveAccount = $derived(hiveAccountOf(did));
 
 	// ── Range ────────────────────────────────────────────────────────────────
 	// Defaults to the current calendar year, the range a tax export is asked for
@@ -29,7 +44,11 @@
 	const today = new Date();
 	let startText = $state(formatDay(new Date(today.getFullYear(), 0, 1)));
 	let endText = $state(formatDay(today));
+	// All three on by default: the point of one export is that nobody has to run
+	// this, Keychain's and a Hive Engine tool and stitch the three together.
 	let includeContractAssets = $state(true);
+	let includeHive = $state(true);
+	let includeHiveEngine = $state(true);
 
 	/** `YYYY-MM-DD` → local midnight, the day's first instant. */
 	function startOfDay(text: string): Date | null {
@@ -69,11 +88,14 @@
 	let progress = $state<TaxProgress | null>(null);
 	let error = $state('');
 	let result = $state('');
+	let warnings = $state<string[]>([]);
 
 	const phaseLabel: Record<TaxProgress['phase'], string> = {
-		ledger: 'Reading the ledger',
+		ledger: 'Reading the Magi ledger',
 		transactions: 'Filling in counterparties',
 		tokens: 'Reading Magi tokens and BTC',
+		hive: 'Reading Hive',
+		'hive-engine': 'Reading Hive Engine',
 		done: 'Done'
 	};
 
@@ -85,6 +107,7 @@
 		}
 		error = '';
 		result = '';
+		warnings = [];
 		cancelled = false;
 		busy = true;
 		progress = { phase: 'ledger', percent: 0, records: 0 };
@@ -94,6 +117,8 @@
 				start,
 				end,
 				includeContractAssets,
+				includeHive,
+				includeHiveEngine,
 				onProgress: (p) => (progress = p),
 				isCancelled: () => cancelled
 			});
@@ -109,19 +134,20 @@
 				return;
 			}
 			downloadCsv(toCsv(built.rows), taxFileName(accountName, start, end));
+			// A plain record, not a Map: svelte/prefer-svelte-reactivity flags every
+			// mutable Map in a component, and this one is a local tally, not state.
+			const byNetwork: Record<string, number> = {};
+			for (const row of built.rows) byNetwork[row.network] = (byNetwork[row.network] ?? 0) + 1;
 			const parts = [`${built.rows.length.toLocaleString()} movements exported`];
+			parts.push(
+				Object.entries(byNetwork)
+					.map(([net, n]) => `${net} ${n.toLocaleString()}`)
+					.join(', ')
+			);
 			if (built.oldestUtc) parts.push(`oldest ${built.oldestUtc.slice(0, 10)}`);
-			if (built.truncated) {
-				parts.push(
-					'⚠ the history was longer than one export can walk - the file holds the NEWEST part only, so run it again in smaller date ranges'
-				);
-			}
-			if (built.indexerFailed) {
-				parts.push(
-					'⚠ the indexer did not answer, so Magi token and BTC movements are NOT in this file'
-				);
-			}
 			result = parts.join(' · ');
+			// Every shortfall, in the words of whatever could not be read in full.
+			warnings = built.warnings;
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		} finally {
@@ -142,9 +168,10 @@
 	{#snippet content()}
 		<div class="body">
 			<p class="lead">
-				One CSV row per value movement in or out of <strong>{accountName}</strong> - HIVE, HBD and sHBD
-				transfers, deposits, withdrawals, swap legs, stake and unstake, HBD interest, pendulum payouts,
-				Magi tokens and BTC. Amounts are signed: negative left the account.
+				One CSV row per value movement in or out of <strong>{accountName}</strong>, across every
+				ledger it has - so this is the only export you need at tax time. Amounts are signed
+				(negative left the account) and a <strong>Network</strong> column says which chain each row is
+				from.
 			</p>
 
 			<div class="presets">
@@ -170,14 +197,47 @@
 				<p class="bad">The start date is after the end date.</p>
 			{/if}
 
-			<label class="check">
-				<input type="checkbox" bind:checked={includeContractAssets} disabled={busy} />
-				<span>
-					Include Magi tokens and BTC. These live in their own contracts rather than the core
-					ledger, so they come from the indexer - a node without one returns nothing, and the export
-					says so instead of implying there was none.
-				</span>
-			</label>
+			<fieldset class="sources" disabled={busy}>
+				<legend>Include</legend>
+				<label class="check">
+					<input type="checkbox" checked disabled />
+					<span>
+						<strong>Magi</strong> - HIVE, HBD and sHBD transfers, deposits, withdrawals, swap and LP legs,
+						stake and unstake, HBD interest, pendulum payouts. Always on; it is this page's own ledger.
+					</span>
+				</label>
+				<label class="check">
+					<input type="checkbox" bind:checked={includeContractAssets} />
+					<span>
+						<strong>Magi tokens and BTC</strong> - these live in their own contracts rather than the core
+						ledger, so they come from the indexer. A node without one returns nothing, and the export
+						says so instead of implying there was none.
+					</span>
+				</label>
+				{#if hiveAccount}
+					<label class="check">
+						<input type="checkbox" bind:checked={includeHive} />
+						<span>
+							<strong>Hive</strong> - the L1 account's own history: transfers, power-up and power-down,
+							savings interest, conversions, market fills, witness and reward claims. The same operations
+							Hive Keychain's own export writes.
+						</span>
+					</label>
+					<label class="check">
+						<input type="checkbox" bind:checked={includeHiveEngine} />
+						<span>
+							<strong>Hive Engine</strong> - token transfers, stakes, market trades and rewards on the
+							side chain. Curation rewards are paid per vote per token, so an active poster's year can
+							be tens of thousands of rows and take a while.
+						</span>
+					</label>
+				{:else}
+					<p class="hint">
+						Hive and Hive Engine are not offered for this account: it is an Ethereum or Bitcoin
+						address, which has no history on either.
+					</p>
+				{/if}
+			</fieldset>
 
 			{#if busy && progress}
 				<div class="progress" role="status" aria-live="polite">
@@ -193,6 +253,9 @@
 
 			{#if error}<p class="bad">{error}</p>{/if}
 			{#if result}<p class="good">{result}</p>{/if}
+			{#each warnings as warning (warning)}
+				<p class="warn">⚠ {warning}</p>
+			{/each}
 
 			<div class="actions">
 				{#if busy}
@@ -301,6 +364,35 @@
 		border: 1px solid var(--dash-input-border, var(--dash-card-border));
 		background: var(--dash-swap-field-bg, var(--dash-chip));
 		color: var(--dash-text-primary);
+	}
+	.sources {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		margin: 0;
+		padding: 0.6rem 0.75rem 0.75rem;
+		border: 1px solid var(--dash-card-border);
+		border-radius: 12px;
+		min-width: 0;
+	}
+	.sources legend {
+		padding: 0 0.35rem;
+		font-size: 0.72rem;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		color: var(--dash-text-muted);
+	}
+	.sources:disabled {
+		opacity: 0.6;
+	}
+	.sources .hint {
+		margin: 0;
+	}
+	.warn {
+		margin: 0;
+		font-size: 0.75rem;
+		line-height: 1.4;
+		color: var(--dash-warning, #e8b339);
 	}
 	.check {
 		display: flex;

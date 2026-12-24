@@ -95,6 +95,8 @@
 		(r.yearly === null ? '' : `, ${r.yearly.toFixed(r.yearly < 10 ? 1 : 0)}% a year now`);
 	const okRules = $derived(whole(days) !== null && whole(parts) !== null);
 	const now = () => Date.now() / 1000;
+	/** Our payouts program collects for everybody, but not from a contract with other code. */
+	const dueNow = $derived(staking?.otherCode ? 'Ready to collect' : 'Due now, arrives by itself');
 	const when = (seconds: number) =>
 		new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -294,8 +296,10 @@
 					</p>
 				{/if}
 				<p class="note">
-					Unstaking takes {duration(staking.cooldown)}{staking.installments > 1
-						? `, paid out in ${staking.installments} equal parts`
+					Unstaking takes {duration(staking.cooldown)}, paid out{staking.otherCode
+						? ''
+						: ' by itself'}{staking.installments > 1
+						? ` in ${staking.installments} equal parts`
 						: ''}, as the token's owner set it for good.{mode === 'delegate'
 						? ' What you delegate stays yours. Whoever has it gets its rewards.'
 						: ''}
@@ -320,7 +324,7 @@
 							<div>
 								<strong>{show(u.left)}</strong>
 								<span class="note">
-									{u.next <= now() ? 'Ready now' : `Next part ${when(u.next)}`}{u.parts > 1
+									{u.next <= now() ? dueNow : `Next part ${when(u.next)}`}{u.parts > 1
 										? `, ${u.parts} parts left`
 										: ''}
 								</span>
@@ -350,7 +354,7 @@
 								<strong>{show(w.amount)}</strong>
 								<span class="note">
 									{w.at <= now()
-										? 'Back from a delegation'
+										? `Back from a delegation. ${dueNow}`
 										: `Back from a delegation ${when(w.at)}`}
 								</span>
 							</div>

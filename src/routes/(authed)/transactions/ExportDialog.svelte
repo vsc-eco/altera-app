@@ -16,7 +16,7 @@
 <script lang="ts">
 	import Dialog from '$lib/zag/Dialog.svelte';
 	import PillButton from '$lib/PillButton.svelte';
-	import { Spinner } from '$lib/ui';
+	import { Hint, Spinner } from '$lib/ui';
 	import { Download } from '@lucide/svelte';
 	import { getAccountNameFromDid } from '$lib/getAccountName';
 	import {
@@ -168,10 +168,12 @@
 	{#snippet content()}
 		<div class="body">
 			<p class="lead">
-				One CSV row per value movement in or out of <strong>{accountName}</strong>, across every
-				ledger it has - so this is the only export you need at tax time. Amounts are signed
-				(negative left the account) and a <strong>Network</strong> column says which chain each row is
-				from.
+				One row per value movement in or out of <strong>{accountName}</strong>, across every ledger
+				it has.
+				<Hint
+					label="About the file"
+					text="Plain CSV, newest first, one row per movement. Amounts are signed - negative left the account - and a Network column says which chain each row came from. Opens in Excel, Numbers or any tax tool."
+				/>
 			</p>
 
 			<div class="presets">
@@ -191,7 +193,11 @@
 				</label>
 			</div>
 			<p class="hint">
-				Both days are included, counted in your own timezone. Empty means no limit on that side.
+				Both days included, your own timezone.
+				<Hint
+					label="About the dates"
+					text="Leave a date empty for no limit on that side - an empty From means the beginning of the account's history."
+				/>
 			</p>
 			{#if datesBackwards}
 				<p class="bad">The start date is after the end date.</p>
@@ -202,39 +208,47 @@
 				<label class="check">
 					<input type="checkbox" checked disabled />
 					<span>
-						<strong>Magi</strong> - HIVE, HBD and sHBD transfers, deposits, withdrawals, swap and LP legs,
-						stake and unstake, HBD interest, pendulum payouts. Always on; it is this page's own ledger.
+						Magi <em>(always)</em>
+						<Hint
+							label="About Magi rows"
+							text="HIVE, HBD and sHBD transfers, deposits, withdrawals, swap and LP legs, stake and unstake, HBD interest and pendulum payouts. Always on: it is this page's own ledger."
+						/>
 					</span>
 				</label>
 				<label class="check">
 					<input type="checkbox" bind:checked={includeContractAssets} />
 					<span>
-						<strong>Magi tokens and BTC</strong> - these live in their own contracts rather than the core
-						ledger, so they come from the indexer. A node without one returns nothing, and the export
-						says so instead of implying there was none.
+						Magi tokens and BTC
+						<Hint
+							label="About Magi tokens and BTC"
+							text="Token mints, burns and transfers, and BTC deposits, transfers and unmaps. These live in their own contracts rather than the core ledger, so they come from the indexer. A node without one returns nothing, and the export says so instead of implying there was none."
+						/>
 					</span>
 				</label>
 				{#if hiveAccount}
 					<label class="check">
 						<input type="checkbox" bind:checked={includeHive} />
 						<span>
-							<strong>Hive</strong> - the L1 account's own history: transfers, power-up and power-down,
-							savings interest, conversions, market fills, witness and reward claims. The same operations
-							Hive Keychain's own export writes.
+							Hive
+							<Hint
+								label="About Hive rows"
+								text="The L1 account's own history: transfers, power-up and power-down, savings interest, conversions, market fills, recurrent transfers and reward claims - the same operations Hive Keychain's own export writes."
+							/>
 						</span>
 					</label>
 					<label class="check">
 						<input type="checkbox" bind:checked={includeHiveEngine} />
 						<span>
-							<strong>Hive Engine</strong> - token transfers, stakes, market trades and rewards on the
-							side chain. Curation rewards are paid per vote per token, so an active poster's year can
-							be tens of thousands of rows and take a while.
+							Hive Engine
+							<Hint
+								label="About Hive Engine rows"
+								text="Token transfers and stakes, and author, curation and beneficiary rewards on the side chain. Curation is paid per vote per token, so an active poster's year can be tens of thousands of rows and take a while."
+							/>
 						</span>
 					</label>
 				{:else}
 					<p class="hint">
-						Hive and Hive Engine are not offered for this account: it is an Ethereum or Bitcoin
-						address, which has no history on either.
+						Hive and Hive Engine need a Hive account; this one is an Ethereum or Bitcoin address.
 					</p>
 				{/if}
 			</fieldset>
@@ -276,11 +290,11 @@
 			</div>
 
 			<p class="hint">
-				A long history is read 100 records at a time - the node's own cap - so a full year can take
-				a minute. Leave this open while it runs. This covers Magi only, not your Hive L1 account
-				(Keychain exports that one), and not ETH or USDC: the indexer records their deposits but not
-				their withdrawals, and a file holding inflows alone would be wrong in the direction that
-				matters.
+				A full year can take a minute. Leave this open while it runs.
+				<Hint
+					label="About the wait, and what is left out"
+					text="The node serves 100 ledger records at a time and Hive Engine 500, so a long history is many round trips. ETH and USDC are not in the file: the indexer records their deposits but not their withdrawals, and a file holding inflows alone would be wrong in the direction that matters."
+				/>
 			</p>
 		</div>
 	{/snippet}
@@ -291,8 +305,24 @@
 	   has to be a DEFINITE length (see NewProposalDialog for the bug that is). */
 	.body {
 		box-sizing: border-box;
-		width: 30rem;
-		max-width: 100%;
+		/* `max-width: 100%` is NOT enough: the positioner is `width: max-content`,
+		   so 100% resolves against this very width and a phone scrolls sideways.
+		   The viewport is the only honest bound here (1.25rem of card padding
+		   each side, 0.5rem of positioner padding each side). */
+		width: min(30rem, calc(100vw - 4.75rem));
+		/* `Hint` paints from the redesign's `--alt-*` tokens, which live on
+		   `.alt-root`. This dialog is portalled out of it, so its (?) would fall
+		   back to white-on-white in the light theme. Map them to this page's own
+		   palette; custom properties still inherit into a popover, which sits in
+		   the top layer but stays here in the DOM. */
+		--alt-card-border: var(--dash-card-border);
+		--alt-chip: var(--dash-chip);
+		--alt-tx: var(--dash-text-primary);
+		--alt-tx-2: var(--dash-text-secondary);
+		--alt-modal: var(--dash-modal-bg);
+		--alt-accent: var(--dash-accent-purple);
+		--alt-acc-soft: var(--dash-accent-purple-light);
+		--alt-acc-tx: #fff;
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
@@ -394,19 +424,34 @@
 		line-height: 1.4;
 		color: var(--dash-warning, #e8b339);
 	}
+	/* One short name per source now, with the detail behind its (?) — so these
+	   are a row of names, not four paragraphs on a phone. */
 	.check {
 		display: flex;
-		align-items: flex-start;
+		align-items: center;
 		width: auto;
 		margin: 0;
 		padding: 0;
 		gap: 0.5rem;
-		font-size: 0.75rem;
+		font-size: 0.82rem;
 		line-height: 1.4;
+		color: var(--dash-text-secondary);
+		cursor: pointer;
+	}
+	.check span {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.check em {
+		font-style: normal;
+		font-size: 0.72rem;
 		color: var(--dash-text-muted);
 	}
 	.check input {
-		margin: 0.15rem 0 0;
+		margin: 0;
 		flex: none;
 	}
 	.progress .bar {

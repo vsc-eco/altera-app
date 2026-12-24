@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import type { Aioha } from '@aioha/aioha';
+	import { openConnect } from '$lib/auth/connectModal';
 	import { getAuth } from '$lib/auth/store';
 	import { sendCalls } from '$lib/magiTransactions/contractCalls';
 	import { awaitL2Result } from '$lib/magiTransactions/l2Result';
@@ -310,7 +311,16 @@
 	{#if !filesOpen() || m?.step === 'closed'}
 		<Notice title={TEXT.closed} />
 	{:else if !me}
-		<Notice tone="warn" title="Connect the Hive account that issued the token." />
+		{#if auth.status === 'pending'}
+			<Spinner label="Looking for your wallet" />
+		{:else}
+			<Notice tone="warn" title="Connect the Hive account that issued the token.">
+				{#if auth.value}You are connected with another wallet. Disconnect it first.{/if}
+			</Notice>
+			{#if !auth.value}
+				<Button variant="primary" onclick={() => openConnect()}>Connect</Button>
+			{/if}
+		{/if}
 	{:else}
 		{#each [error, trouble].filter(Boolean) as text (text)}
 			<Notice tone="error">{text}</Notice>

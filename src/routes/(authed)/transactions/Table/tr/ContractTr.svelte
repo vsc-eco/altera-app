@@ -353,6 +353,9 @@
 			return 'contract';
 		});
 
+	/** A call that may not take anything, like a stake: there is no amount to show. */
+	const takesNothing = $derived(direction === 'contract' && amount.amount === 0);
+
 	const popupTitle = $derived(
 		displayType
 			.replace(/_/g, ' ')
@@ -413,7 +416,7 @@
 				{/if}
 			{:else if opKind === 'remove-liquidity' && lpAmount}
 				{lpAmount} LP tokens
-			{:else}
+			{:else if !takesNothing}
 				{amount.toPrettyString()}
 			{/if}
 			<span class="approx-usd">
@@ -428,7 +431,7 @@
 						<span class="settle-floor">You'll receive at least {minReceived.toPrettyString()}.</span
 						>
 					{/if}
-				{:else}
+				{:else if !takesNothing}
 					Approx. {formatUsd(inUsd)}
 				{/if}
 			</span>

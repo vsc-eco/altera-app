@@ -11,11 +11,12 @@
 	import { filesOpen } from '$lib/migrate/files';
 	import TokenStart from '$lib/migrate/TokenStart.svelte';
 	import NewTokenPage from '$lib/newToken/NewTokenPage.svelte';
-	import { customTokenIcon, fetchTokenRegistry } from '$lib/tokens/customTokens';
+	import { fetchTokenRegistry, knownTokenIcon } from '$lib/tokens/customTokens';
 	import { heldTokens, refreshHeldTokens } from '$lib/tokens/heldTokens';
 	import StakeDialog, { type StakeToken } from '$lib/staking/StakeDialog.svelte';
 	import { fetchStaking, stakeLabel, type Staking } from '$lib/staking/staking';
 	import '@vsc.eco/token-widget/styles.css';
+	import '@styles/widgetsLight.css';
 
 	let auth = $derived(getAuth()());
 	let username = $derived(auth.value?.username);
@@ -121,8 +122,8 @@
 				onDeployToken: filesOpen() ? () => goto('?new') : undefined,
 				enableRefresh: true,
 				enableUserSearch: true,
-				// patches/vsc-eco-token-widget.patch
-				tokenIcon: (info: TokenInfo) => customTokenIcon(info.symbol, info.contractId),
+				// patches/vsc-eco-token-widget.patch. Without a logo: the widget's own initials.
+				tokenIcon: (info: TokenInfo) => knownTokenIcon(info.symbol, info.contractId),
 				tokenActions,
 				refreshSeq
 			})

@@ -15,9 +15,12 @@
  * that never asks who you are. A visitor who needs to point the app at the
  * testnet has to do it BEFORE signing in, which is exactly when it was shut.
  *
+ * `/migrate` because its link is what issuers are sent. Without an account it says what it
+ * does and whom to connect. The guard put them on the swap screen, which said neither.
+ *
  * The `(authed)` guard reads this list, so a page is public here or nowhere.
  */
-export const PUBLIC_ROUTES = ['/', '/pools', '/preferences'] as const;
+export const PUBLIC_ROUTES = ['/', '/pools', '/preferences', '/migrate'] as const;
 
 export function isPublicRoute(pathname: string): boolean {
 	return (PUBLIC_ROUTES as readonly string[]).includes(pathname);

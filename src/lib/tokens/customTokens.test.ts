@@ -268,9 +268,10 @@ describe('customTokenIcon', () => {
 		expect(customTokenIcon('STARPRO')).toBe(customTokenIcon('starpro'));
 	});
 
-	it('falls back to the Magi mark for an unknown token', () => {
+	it('leaves an unknown token without a logo', () => {
 		expect(customTokenIcon('diy')).toBe(CUSTOM_TOKEN_ICON);
 		expect(customTokenIcon('')).toBe(CUSTOM_TOKEN_ICON);
+		expect(CUSTOM_TOKEN_ICON).not.toContain('magi'); // it is not our token
 	});
 
 	it('puts the logo on the coin the swap and liquidity forms render', async () => {

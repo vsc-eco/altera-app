@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const queryOnceMock = vi.fn();
 vi.mock('$lib/queryOnce', () => ({ queryOnce: (...a: unknown[]) => queryOnceMock(...a) }));
+const hive = vi.hoisted(() => ({ getAccounts: vi.fn() }));
+vi.mock('$lib/magiTransactions/dhive', () => ({ DHive: { database: hive } }));
 vi.mock('$houdini', () => ({
 	GetStateByKeysStore: class State {},
 	ContractsByStore: class Contracts {},
@@ -186,7 +188,13 @@ describe('what is signed', () => {
 				return { success: true, result: 'cd'.repeat(20) };
 			}
 		};
-		await deployBuild(wallet as never, 'alice', 'new', NEW, { name: 'MYCOIN', description: '' });
+		const go = () =>
+			deployBuild(wallet as never, 'alice', 'new', NEW, { name: 'MYCOIN', description: '' });
+		hive.getAccounts.mockResolvedValueOnce([{ hbd_balance: '9.999 HBD' }]);
+		await expect(go()).rejects.toThrow('@alice has 9.999 there');
+		expect(signed).toEqual([]);
+		hive.getAccounts.mockRejectedValueOnce(new Error('node down')); // stops nobody
+		await go();
 		const [[, create], [, fee]] = signed as Array<[string, Record<string, string>]>;
 		expect(JSON.parse(create.json)).toMatchObject({ code: 'code-new', owner: 'alice' });
 		expect(fee).toMatchObject({ amount: '10.000 HBD', from: 'alice' });

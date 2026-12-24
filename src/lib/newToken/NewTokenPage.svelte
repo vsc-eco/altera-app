@@ -66,7 +66,7 @@
 	};
 	const TEXT: Partial<Record<Step, string>> = {
 		closed: 'Listing new tokens is not open yet.',
-		deploy_token: 'You own the contract. Nobody can stop its transfers, you included.',
+		deploy_token: `You own the contract. Nobody can stop its transfers, you included. It costs ${DEPLOY_FEE} ${hbd} now, and ${DEPLOY_FEE} ${hbd} for the pool once magi.dao has said yes, both from your Hive wallet.`,
 		init_token: 'The contract is there. This gives it its name for good.',
 		list_token: 'This asks magi.dao to let the token onto OsaSwap.',
 		approval:
@@ -311,7 +311,8 @@
 					/>
 				</label>
 				<label class="field">
-					<span>How many you make now. You can make the rest later.</span>
+					<span>How many you make now. You can make the rest later, with + on the tokens page.</span
+					>
 					<input inputmode="decimal" autocomplete="off" placeholder="0" bind:value={form.now} />
 				</label>
 				<p class="note">

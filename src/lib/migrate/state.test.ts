@@ -7,6 +7,9 @@ import expected from './fixture/expected.json';
 
 const queryOnceMock = vi.fn();
 vi.mock('$lib/queryOnce', () => ({ queryOnce: (...a: unknown[]) => queryOnceMock(...a) }));
+vi.mock('$lib/magiTransactions/dhive', () => ({
+	DHive: { database: { getAccounts: async () => [{ hbd_balance: '20.000 HBD' }] } }
+}));
 vi.mock('$houdini', () => ({
 	GetStateByKeysStore: class State {},
 	ContractsByStore: class Contracts {},

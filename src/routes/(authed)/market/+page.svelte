@@ -6,8 +6,9 @@
 	import HiveLogin from '$lib/auth/HiveLogin.svelte';
 	import { vscNetworkId } from '../../../client';
 	import { gqlEndpoints, configuredGqlEndpoints } from '$lib/nodeSelection/select';
-	import { customTokenIcon, fetchTokenRegistry } from '$lib/tokens/customTokens';
+	import { fetchTokenRegistry, knownTokenIcon } from '$lib/tokens/customTokens';
 	import '@vsc.eco/market-widget/styles.css';
+	import '@styles/widgetsLight.css';
 
 	let auth = $derived(getAuth()());
 	let username = $derived(auth.value?.username);
@@ -41,9 +42,9 @@
 		marketContractId,
 		indexerHasuraUrls,
 		gqlUrls,
-		// patches/vsc-eco-market-widget.patch
+		// patches/vsc-eco-market-widget.patch. Without a logo: the widget's own initials.
 		tokenIcon: (t: { id: string; symbol: string }) =>
-			t.id === 'hive' || t.id === 'hbd' ? undefined : customTokenIcon(t.symbol, t.id)
+			t.id === 'hive' || t.id === 'hbd' ? undefined : knownTokenIcon(t.symbol, t.id)
 	};
 
 	let host: HTMLDivElement | undefined = $state();

@@ -60,10 +60,10 @@ export type CustomToken = {
 	routerRegistered: boolean;
 };
 
-/** Fallback artwork. A custom token carries no icon on chain, so anything we
- *  don't have a logo for gets the Magi mark: it reads as "a token on this
- *  chain" rather than the `unk.svg` error glyph. */
-export const CUSTOM_TOKEN_ICON = '/magi.svg';
+/** What a token without a logo gets: an empty circle. Never the Magi mark, with
+ *  which somebody's token looks like one of ours. */
+export const CUSTOM_TOKEN_ICON =
+	"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Ccircle cx='18' cy='18' r='17.5' fill='%23888' fill-opacity='.15'/%3E%3C/svg%3E";
 
 /**
  * Known token artwork, keyed by lowercase symbol.
@@ -94,7 +94,7 @@ export function knownTokenIcon(symbol: string, contractId?: string): string | un
 	return CUSTOM_TOKEN_ICONS[symbol?.toLowerCase()] ?? migratedIcon(symbol, contractId);
 }
 
-/** Artwork for a token symbol, falling back to the Magi mark. */
+/** Artwork for a token symbol, or an empty circle. */
 export function customTokenIcon(symbol: string, contractId?: string): string {
 	return knownTokenIcon(symbol, contractId) ?? CUSTOM_TOKEN_ICON;
 }

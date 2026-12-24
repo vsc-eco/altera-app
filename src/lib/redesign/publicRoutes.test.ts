@@ -16,6 +16,10 @@ describe('isPublicRoute', () => {
 		expect(isPublicRoute('/preferences')).toBe(true);
 	});
 
+	it('lets the link issuers are sent explain itself', () => {
+		expect(isPublicRoute('/migrate')).toBe(true);
+	});
+
 	it('keeps everything that shows an account behind the guard', () => {
 		for (const p of [
 			'/portfolio',

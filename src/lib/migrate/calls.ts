@@ -3,6 +3,7 @@ import type { Aioha } from '@aioha/aioha';
 import type { Operation } from '@hiveio/dhive';
 import { vscGateway } from '$lib/constants';
 import { callOp, noRc, signHive, tryOut, type Call } from '$lib/magiTransactions/contractCalls';
+import { DHive } from '$lib/magiTransactions/dhive';
 import { DEX_ROUTER_CONTRACT_ID, getHbdAssetName, vscNetworkId } from '../../client';
 import { chainNow, rememberDeploy, type Migration } from './state';
 import { fetchBuilds, type Kind } from './files';
@@ -132,6 +133,20 @@ export function deploy(aioha: Aioha, me: string, m: Migration): Promise<void> {
 	});
 }
 
+/**
+ * The fee leaves the Hive account, not its balance on Magi, and people often have their HBD
+ * on Magi. Says so before the wallet opens. A node that does not answer stops nobody.
+ */
+async function hasFee(me: string): Promise<void> {
+	const [account] = await DHive.database.getAccounts([me]).catch(() => []);
+	const has = parseFloat(String(account?.hbd_balance));
+	if (has < +DEPLOY_FEE)
+		throw new Error(
+			`This costs ${DEPLOY_FEE} ${getHbdAssetName()} from your Hive wallet, and @${me} has ${has.toFixed(3)} there. ` +
+				`What you have on Magi does not count: withdraw it to Hive first.`
+		);
+}
+
 /** `as`: what `deployed` finds it by. */
 export async function deployBuild(
 	aioha: Aioha,
@@ -140,7 +155,7 @@ export async function deployBuild(
 	as: string,
 	label: { name: string; description: string }
 ): Promise<void> {
-	const [{ epoch, builds }, now] = await Promise.all([fetchBuilds(), chainNow()]);
+	const [{ epoch, builds }, now] = await Promise.all([fetchBuilds(), chainNow(), hasFee(me)]);
 	// Proofs count for the election that signed them. With an old one the deploy
 	// fails, and the fee comes back on Magi instead of on Hive.
 	if (epoch !== now.epoch)

@@ -398,8 +398,8 @@ let registryCache: TokenRegistryEntry[] | null = null;
  *
  * Never throws; an empty result is not cached, so the next caller retries.
  */
-export async function fetchTokenRegistry(): Promise<TokenRegistryEntry[]> {
-	if (registryCache) return registryCache;
+export async function fetchTokenRegistry(fresh = false): Promise<TokenRegistryEntry[]> {
+	if (registryCache && !fresh) return registryCache;
 	if (!registryInFlight) {
 		registryInFlight = (async () => {
 			try {

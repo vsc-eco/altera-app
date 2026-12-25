@@ -6,26 +6,29 @@
 	 * a CSS ring written inline. They disagreed on size and colour, so a
 	 * screen with two of them looked like two bugs.
 	 *
-	 * `label` is read out to a screen reader and is otherwise invisible;
-	 * pass `inline` to sit it next to text instead of centred in a block.
+	 * `label` is read out to a screen reader and is otherwise invisible, unless
+	 * `show` puts it under the ring: a wait of more than a moment has to say
+	 * what it is for. Pass `inline` to sit it next to text instead of centred in a block.
 	 */
 	let {
 		size = 20,
 		label = 'Loading',
+		show = false,
 		inline = false
 	}: {
 		/** Diameter in px. */
 		size?: number;
-		/** What is loading — announced, not drawn. */
+		/** What is loading — announced, and drawn with `show`. */
 		label?: string;
+		show?: boolean;
 		/** Flow with surrounding text instead of centring in its own row. */
 		inline?: boolean;
 	} = $props();
 </script>
 
-<span class="wrap" class:inline role="status" aria-live="polite">
+<span class="wrap" class:inline class:show role="status" aria-live="polite">
 	<span class="ring" style:--spinner-size="{size}px"></span>
-	<span class="sr">{label}</span>
+	<span class={show ? 'said' : 'sr'}>{label}</span>
 </span>
 
 <style lang="scss">
@@ -42,6 +45,16 @@
 		width: auto;
 		padding: 0;
 		vertical-align: middle;
+	}
+	.wrap.show {
+		flex-direction: column;
+		gap: 8px;
+	}
+	.said {
+		color: var(--dash-text-secondary);
+		font-size: 14px;
+		line-height: 1.45;
+		text-align: center;
 	}
 	.ring {
 		box-sizing: border-box;

@@ -59,7 +59,8 @@ it('adds up what moves, what goes back and what stays', async () => {
 		contracts: ['distribution', 'comments'],
 		rewards: ['NFTs or pool shares'],
 		earn: [{ pays: 'FUN', staked: 'FUN', units: 7000n, hours: 6, decimals: 3 }],
-		rc: 81
+		batches: 2,
+		rc: 4581
 	});
 	expect(asked['mining.pools']).toContainEqual({ minedToken: 'FUN', active: true });
 });

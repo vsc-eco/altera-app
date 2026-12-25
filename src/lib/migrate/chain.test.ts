@@ -80,6 +80,8 @@ vi.mock('./files', async () => {
 	};
 });
 
+vi.mock('$lib/magiTransactions/dhive', () => ({ DHive: { call: async () => [] } }));
+
 const { hasStaking, readMigration } = await import('./state');
 const { ownTokens, readNewToken } = await import('$lib/newToken/state');
 const { fetchListingState, fetchTokenFacts, parseListing } = await import('$lib/pools/listing');
@@ -118,7 +120,9 @@ describe('the new-token page', () => {
 		now = s;
 		const [own] = await ownTokens('hive:leo.tokens');
 		if (own) expect(own).toEqual({ id: chain.token, symbol: 'NEWCOIN' });
-		expect((await readNewToken(own ?? null, 'hive:leo.tokens')).step).toBe(s.step);
+		const t = await readNewToken(own ?? null, 'hive:leo.tokens');
+		expect(t.step).toBe(s.step);
+		expect(t.why).toBe(s.step === 'declined' ? 'No website.' : undefined);
 	});
 });
 

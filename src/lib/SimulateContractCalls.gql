@@ -9,4 +9,7 @@ query SimulateContractCalls($input: SimulateContractCallsInput!, $account: Strin
 	getAccountRC(account: $account) {
 		amount
 	}
+	localNodeInfo {
+		last_processed_block
+	}
 }

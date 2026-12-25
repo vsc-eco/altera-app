@@ -18,3 +18,19 @@ html.light-theme :is(.magi-token, .magi-market) {
 	--magi-tile-bg: #ffffff;
 	--magi-tile-bg-hover: #f9fafb;
 }
+
+/* patches/vsc-eco-token-widget.patch: a call that Magi refused. */
+.magi-token-success.failed {
+	background: rgba(255, 107, 107, 0.12);
+	border-color: rgba(255, 107, 107, 0.32);
+	line-height: 1.5;
+}
+.magi-token-success.failed :is(.magi-token-success-tx, .magi-token-icon-btn) {
+	background: none;
+	border-color: currentColor;
+	color: inherit;
+}
+.magi-token-success.failed,
+.magi-token-success.failed .magi-token-status {
+	color: var(--alt-red, #ff6b6b);
+}

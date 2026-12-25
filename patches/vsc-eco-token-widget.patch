@@ -1,8 +1,218 @@
 diff --git a/dist/chunk-MWLSRZHW.js b/dist/chunk-MWLSRZHW.js
-index bd11e31..09bff8a 100644
+index bd11e31..2f0deda 100644
 --- a/dist/chunk-MWLSRZHW.js
 +++ b/dist/chunk-MWLSRZHW.js
-@@ -4263,7 +4263,9 @@ function MagiTokenPanel(props) {
+@@ -8,11 +8,32 @@ import { resolveMagiAccount, normalizeMagiAccount } from "@vsc.eco/token-core";
+ // src/components/BroadcastResult.tsx
+ import { useState } from "react";
+ import { jsx, jsxs } from "react/jsx-runtime";
++var outside = {};
++/** What has gone out of a send in parts, and to whom: nobody gets it twice because of the others. */
++function useParts() {
++  const [parts, setParts] = useState([]);
++  return {
++    parts,
++    went: (id, to) => setParts((p) => [...p, { id, to }]),
++    drop: (part) => setParts((p) => p.filter((x) => x !== part))
++  };
++}
++var partly = (err, sent, rest) => sent ? new Error(`${err?.title ?? err?.message ?? err} The first ${sent} are on their way, see below. ${rest}`) : err;
+ function BroadcastResult({
+   txId,
+-  explorerBase = "https://vsc.techcoderx.com"
++  to,
++  onAgain,
++  explorerBase = outside.explorerBase ?? "https://vsc.techcoderx.com"
+ }) {
+   const [copied, setCopied] = useState(false);
++  const [came, setCame] = useState(null);
++  useEffect(() => {
++    let on = true;
++    outside.whatCameOf?.(txId).then((r) => on && setCame(r));
++    return () => {
++      on = false;
++    };
++  }, [txId]);
+   const explorerUrl = `${explorerBase.replace(/\/$/, "")}/tx/${txId}`;
+   const shortId = txId.length > 18 ? `${txId.slice(0, 8)}\u2026${txId.slice(-6)}` : txId;
+   async function copy() {
+@@ -34,8 +55,10 @@ function BroadcastResult({
+     } catch {
+     }
+   }
+-  return /* @__PURE__ */ jsxs("div", { className: "magi-token-success", children: [
+-    /* @__PURE__ */ jsx("span", { className: "magi-token-success-label", children: "Broadcast:" }),
++  return /* @__PURE__ */ jsxs("div", { className: came && !came.ok ? "magi-token-success failed" : "magi-token-success", role: "status", children: [
++    /* @__PURE__ */ jsx("span", { className: came && !came.ok ? "magi-token-status error" : "magi-token-success-label", children: came ? came.text : outside.whatCameOf ? "Signed. Magi carries it out, this takes about a minute:" : "Broadcast:" }),
++    to && /* @__PURE__ */ jsx("span", { className: "magi-token-success-to", style: { flexBasis: "100%", overflowWrap: "anywhere" }, children: `${came && !came.ok ? "Not sent to" : "To"} ${to.map((x) => x.replace(/^hive:/, "@")).join(", ")}` }),
++    came && !came.ok && onAgain && /* @__PURE__ */ jsx("button", { type: "button", className: "magi-token-submit ghost", style: { width: "auto" }, onClick: onAgain, children: "Try them again" }),
+     /* @__PURE__ */ jsx("code", { className: "magi-token-success-tx", title: txId, children: shortId }),
+     /* @__PURE__ */ jsxs("div", { className: "magi-token-success-actions", children: [
+       /* @__PURE__ */ jsx(
+@@ -166,6 +189,13 @@ function NftTransferForm({
+   const [to, setTo] = useState2("");
+   const [amountStr, setAmountStr] = useState2("1");
+   const [recipientsText, setRecipientsText] = useState2("");
++  const { parts, went, drop } = useParts();
++  function again(part) {
++    drop(part);
++    setRecipientsText((rest) => [...part.to, rest].filter(Boolean).join("\n"));
++    setError(null);
++    setTxIds([]);
++  }
+   const [submitting, setSubmitting] = useState2(false);
+   const [txIds, setTxIds] = useState2([]);
+   const [progress, setProgress] = useState2(null);
+@@ -236,16 +266,24 @@ function NftTransferForm({
+     );
+     const totalChunks = Math.ceil(bundles.length / CHUNK_SIZE);
+     setProgress({ phase: "signing", done: 0, total: totalChunks });
++    let sent = 0;
+     const res = await client.broadcastBatch(bundles, {
+       chunkSize: CHUNK_SIZE,
+       delayBetweenChunksMs: CHUNK_DELAY_MS,
+-      onProgress: (i) => setProgress({ phase: "signing", done: i + 1, total: totalChunks }),
++      onProgress: (i, _of, id) => {
++        setProgress({ phase: "signing", done: i + 1, total: totalChunks });
++        went(id, recipients.slice(sent, sent + CHUNK_SIZE));
++        sent = Math.min(sent + CHUNK_SIZE, recipients.length);
++        setRecipientsText(recipients.slice(sent).join("\n"));
++      },
+       onWaiting: (next, total, remainingMs) => setProgress({
+         phase: "waiting",
+         nextChunk: next + 1,
+         total,
+         remainingMs
+       })
++    }).catch((err) => {
++      throw partly(err, sent, `The other ${recipients.length - sent} are still in the field above, sign again for them only.`);
+     });
+     setTxIds(res.txIds);
+     setProgress(null);
+@@ -375,9 +413,10 @@ function NftTransferForm({
+             children: distributeChunks === 1 ? `Will sign 1 transaction with ${recipients.length} transfer${recipients.length === 1 ? "" : "s"}.` : `Will sign ${distributeChunks} transactions (${CHUNK_SIZE} transfers each, last one ${recipients.length % CHUNK_SIZE || CHUNK_SIZE}). Pauses ~${Math.round(CHUNK_DELAY_MS / 1e3)}s between batches so each lands in a fresh Hive block - total ~${Math.round((distributeChunks - 1) * CHUNK_DELAY_MS / 1e3)}s of waits plus one signature each.`
+           }
+         ),
+-        (error || validation.err) && /* @__PURE__ */ jsx4("p", { className: "magi-token-status error", children: error ?? validation.err }),
++        (error || !parts.length && validation.err) && /* @__PURE__ */ jsx4("p", { className: "magi-token-status error", children: error ?? validation.err }),
++        parts.map((p) => /* @__PURE__ */ jsx4(BroadcastResult, { txId: p.id, to: p.to, onAgain: submitting ? void 0 : () => again(p) }, p.id)),
+         txIds.length > 0 ? /* @__PURE__ */ jsxs4(Fragment, { children: [
+-          txIds.map((id) => /* @__PURE__ */ jsx4(BroadcastResult, { txId: id }, id)),
++          !parts.length && txIds.map((id) => /* @__PURE__ */ jsx4(BroadcastResult, { txId: id }, id)),
+           /* @__PURE__ */ jsx4("button", { type: "button", className: "magi-token-submit ghost", onClick: onClose, children: "Done" })
+         ] }) : /* @__PURE__ */ jsx4(
+           "button",
+@@ -506,6 +545,7 @@ function NftBatchTransferForm({
+   const [mode, setMode] = useState4("same");
+   const [to, setTo] = useState4("");
+   const [recipientsText, setRecipientsText] = useState4("");
++  const { parts, went } = useParts();
+   const [rows, setRows] = useState4(
+     () => items.map((it) => ({
+       tokenId: it.tokenId,
+@@ -611,16 +651,23 @@ function NftBatchTransferForm({
+     }
+     const totalChunks = Math.ceil(bundles.length / CHUNK_SIZE2);
+     setProgress({ phase: "signing", done: 0, total: totalChunks });
++    let sent = 0;
+     const res = await client.broadcastBatch(bundles, {
+       chunkSize: CHUNK_SIZE2,
+       delayBetweenChunksMs: CHUNK_DELAY_MS2,
+-      onProgress: (i) => setProgress({ phase: "signing", done: i + 1, total: totalChunks }),
++      onProgress: (i, _of, id) => {
++        setProgress({ phase: "signing", done: i + 1, total: totalChunks });
++        went(id, recipients.slice(sent, sent + CHUNK_SIZE2));
++        sent = Math.min(sent + CHUNK_SIZE2, recipients.length);
++      },
+       onWaiting: (next, total, remainingMs) => setProgress({
+         phase: "waiting",
+         nextChunk: next + 1,
+         total,
+         remainingMs
+       })
++    }).catch((err) => {
++      throw partly(err, sent, `Not sent to ${recipients.slice(sent).map((x) => x.replace(/^hive:/, "@")).join(", ")}: open this window again for them.`);
+     });
+     setTxIds(res.txIds);
+     setProgress(null);
+@@ -775,8 +822,9 @@ function NftBatchTransferForm({
+           }
+         ),
+         (error || validation.err) && /* @__PURE__ */ jsx6("p", { className: "magi-token-status error", children: error ?? validation.err }),
+-        txIds.length > 0 ? /* @__PURE__ */ jsxs6(Fragment3, { children: [
+-          txIds.map((id) => /* @__PURE__ */ jsx6(BroadcastResult, { txId: id }, id)),
++        parts.map((p) => /* @__PURE__ */ jsx6(BroadcastResult, { txId: p.id, to: p.to }, p.id)),
++        txIds.length > 0 || parts.length > 0 && !submitting ? /* @__PURE__ */ jsxs6(Fragment3, { children: [
++          !parts.length && txIds.map((id) => /* @__PURE__ */ jsx6(BroadcastResult, { txId: id }, id)),
+           /* @__PURE__ */ jsx6("button", { type: "button", className: "magi-token-submit ghost", onClick: onClose, children: "Done" })
+         ] }) : /* @__PURE__ */ jsx6(
+           "button",
+@@ -2972,7 +3020,10 @@ function MagiNftPanel(props) {
+     ] }),
+     !account && /* @__PURE__ */ jsx13("div", { className: "magi-token-state", children: "Connect your Hive wallet to load NFTs." }),
+     account && items === null && !error && /* @__PURE__ */ jsx13("div", { className: "magi-token-state", children: "Loading\u2026" }),
+-    error && /* @__PURE__ */ jsx13("div", { className: "magi-token-state magi-token-status error", children: error }),
++    error && /* @__PURE__ */ jsxs13("div", { className: "magi-token-state", children: [
++      outside.loadError ?? error,
++      /* @__PURE__ */ jsx13("button", { type: "button", className: "magi-token-submit ghost", style: { display: "block", width: "auto", margin: "0.75rem auto 0" }, onClick: handleRefresh, children: "Try again" })
++    ] }),
+     account && items && items.length === 0 && /* @__PURE__ */ jsxs13("div", { className: "magi-token-state", children: [
+       "No NFTs found for @",
+       account.replace(/^hive:/, ""),
+@@ -3788,6 +3839,13 @@ function TokenTransferForm({
+   const [mode, setMode] = useState12("single");
+   const [to, setTo] = useState12("");
+   const [recipientsText, setRecipientsText] = useState12("");
++  const { parts, went, drop } = useParts();
++  function again(part) {
++    drop(part);
++    setRecipientsText((rest) => [...part.to, rest].filter(Boolean).join("\n"));
++    setError(null);
++    setTxIds([]);
++  }
+   const [amountStr, setAmountStr] = useState12("");
+   const [submitting, setSubmitting] = useState12(false);
+   const [txIds, setTxIds] = useState12([]);
+@@ -3880,16 +3938,24 @@ function TokenTransferForm({
+     );
+     const chunks = Math.ceil(bundles.length / CHUNK_SIZE3);
+     setProgress({ phase: "signing", done: 0, total: chunks });
++    let sent = 0;
+     const res = await client.broadcastBatch(bundles, {
+       chunkSize: CHUNK_SIZE3,
+       delayBetweenChunksMs: CHUNK_DELAY_MS3,
+-      onProgress: (i) => setProgress({ phase: "signing", done: i + 1, total: chunks }),
++      onProgress: (i, _of, id) => {
++        setProgress({ phase: "signing", done: i + 1, total: chunks });
++        went(id, recipients.slice(sent, sent + CHUNK_SIZE3));
++        sent = Math.min(sent + CHUNK_SIZE3, recipients.length);
++        setRecipientsText(recipients.slice(sent).join("\n"));
++      },
+       onWaiting: (next, total, remainingMs) => setProgress({
+         phase: "waiting",
+         nextChunk: next + 1,
+         total,
+         remainingMs
+       })
++    }).catch((err) => {
++      throw partly(err, sent, `The other ${recipients.length - sent} are still in the field above, sign again for them only.`);
+     });
+     setTxIds(res.txIds);
+     setProgress(null);
+@@ -4022,9 +4088,10 @@ function TokenTransferForm({
+             children: distributeChunks === 1 ? `Will sign 1 transaction with ${recipients.length} transfer${recipients.length === 1 ? "" : "s"}.` : `Will sign ${distributeChunks} transactions (${CHUNK_SIZE3} transfers each, last one ${recipients.length % CHUNK_SIZE3 || CHUNK_SIZE3}). Pauses ~${Math.round(CHUNK_DELAY_MS3 / 1e3)}s between batches so each lands in a fresh Hive block - total ~${Math.round((distributeChunks - 1) * CHUNK_DELAY_MS3 / 1e3)}s of waits plus one signature each.`
+           }
+         ),
+-        (error || validation.err) && /* @__PURE__ */ jsx14("p", { className: "magi-token-status error", children: error ?? validation.err }),
++        (error || !parts.length && validation.err) && /* @__PURE__ */ jsx14("p", { className: "magi-token-status error", children: error ?? validation.err }),
++        parts.map((p) => /* @__PURE__ */ jsx14(BroadcastResult, { txId: p.id, to: p.to, onAgain: submitting ? void 0 : () => again(p) }, p.id)),
+         txIds.length > 0 ? /* @__PURE__ */ jsxs14(Fragment11, { children: [
+-          txIds.map((id) => /* @__PURE__ */ jsx14(BroadcastResult, { txId: id }, id)),
++          !parts.length && txIds.map((id) => /* @__PURE__ */ jsx14(BroadcastResult, { txId: id }, id)),
+           /* @__PURE__ */ jsx14("button", { type: "button", className: "magi-token-submit ghost", onClick: onClose, children: "Done" })
+         ] }) : /* @__PURE__ */ jsx14(
+           "button",
+@@ -4263,7 +4330,9 @@ function MagiTokenPanel(props) {
      knownCodes,
      deployerUrl,
      enableRefresh = true,
@@ -13,7 +223,19 @@ index bd11e31..09bff8a 100644
    } = props;
    const [deployOpen, setDeployOpen] = useState15(false);
    const [refreshing, setRefreshing] = useState15(false);
-@@ -4398,7 +4400,7 @@ function MagiTokenPanel(props) {
+@@ -4388,7 +4457,10 @@ function MagiTokenPanel(props) {
+     ] }),
+     !account && /* @__PURE__ */ jsx17("div", { className: "magi-token-state", children: "Connect your Hive wallet to load tokens." }),
+     account && rows === null && !error && /* @__PURE__ */ jsx17("div", { className: "magi-token-state", children: "Loading\u2026" }),
+-    error && /* @__PURE__ */ jsx17("div", { className: "magi-token-state magi-token-status error", children: error }),
++    error && /* @__PURE__ */ jsxs17("div", { className: "magi-token-state", children: [
++      outside.loadError ?? error,
++      /* @__PURE__ */ jsx17("button", { type: "button", className: "magi-token-submit ghost", style: { display: "block", width: "auto", margin: "0.75rem auto 0" }, onClick: handleRefresh, children: "Try again" })
++    ] }),
+     account && rows && rows.length === 0 && /* @__PURE__ */ jsxs17("div", { className: "magi-token-state", children: [
+       "No token balances for @",
+       account.replace(/^hive:/, ""),
+@@ -4398,7 +4470,7 @@ function MagiTokenPanel(props) {
        const amt = new TokenAmount4(row.balance, row.info.decimals);
        const initials = row.info.symbol.slice(0, 3).toUpperCase();
        return /* @__PURE__ */ jsxs17("div", { className: "magi-token-token-row", children: [
@@ -22,7 +244,7 @@ index bd11e31..09bff8a 100644
          /* @__PURE__ */ jsxs17("div", { className: "magi-token-token-info", children: [
            /* @__PURE__ */ jsx17("span", { className: "magi-token-token-name", children: row.info.name }),
            /* @__PURE__ */ jsx17("span", { className: "magi-token-token-symbol", children: row.info.symbol })
-@@ -4439,6 +4441,17 @@ function MagiTokenPanel(props) {
+@@ -4439,6 +4511,17 @@ function MagiTokenPanel(props) {
                children: /* @__PURE__ */ jsx17(SendIcon2, {})
              }
            ),
@@ -40,7 +262,35 @@ index bd11e31..09bff8a 100644
            /* @__PURE__ */ jsx17(
              "button",
              {
-@@ -4590,7 +4603,7 @@ function MagiAssets(props) {
+@@ -4459,7 +4542,7 @@ function MagiTokenPanel(props) {
+         client,
+         username,
+         info: action.row.info,
+-        balance: action.row.balance,
++        balance: (rows?.find((r) => r.contractId === action.row.contractId) ?? action.row).balance,
+         onSuccess: handleSuccess,
+         onClose: () => setAction(null)
+       }
+@@ -4515,7 +4598,7 @@ function MagiTokenPanel(props) {
+         client,
+         username,
+         info: action.row.info,
+-        balance: action.row.balance,
++        balance: (rows?.find((r) => r.contractId === action.row.contractId) ?? action.row).balance,
+         onSuccess: handleSuccess,
+         onClose: () => setAction(null)
+       }
+@@ -4548,7 +4631,8 @@ function BurnIcon2() {
+ import { useMemo as useMemo15, useState as useState16 } from "react";
+ import { jsx as jsx18, jsxs as jsxs18 } from "react/jsx-runtime";
+ function MagiAssets(props) {
+-  const [tab, setTab] = useState16("nfts");
++  outside = props;
++  const [tab, setTab] = useState16(props.firstTab ?? "nfts");
+   const enableUserSearch = props.enableUserSearch !== false;
+   const enableDeploy = props.enableDeploy !== false;
+   const enableRefresh = props.enableRefresh !== false;
+@@ -4590,7 +4674,7 @@ function MagiAssets(props) {
      enableDeploy: false,
      // Same story for the refresh button - top-level only.
      enableRefresh: false,
@@ -49,7 +299,7 @@ index bd11e31..09bff8a 100644
    };
    function handleRefresh() {
      setRefreshing(true);
-@@ -4626,7 +4639,7 @@ function MagiAssets(props) {
+@@ -4626,7 +4710,7 @@ function MagiAssets(props) {
            type: "button",
            className: "magi-token-toolbar-action",
            title: "Deploy a new collection or token",
@@ -58,7 +308,7 @@ index bd11e31..09bff8a 100644
            children: [
              /* @__PURE__ */ jsxs18("svg", { width: "13", height: "13", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", children: [
                /* @__PURE__ */ jsx18("line", { x1: "12", y1: "5", x2: "12", y2: "19" }),
-@@ -4669,6 +4682,7 @@ function MagiAssets(props) {
+@@ -4669,6 +4753,7 @@ function MagiAssets(props) {
          client: props.client,
          serviceUrl: props.deployerUrl,
          defaultType: tab === "tokens" ? "token" : "nft",

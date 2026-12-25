@@ -67,7 +67,7 @@ export const BTC_MIN_DEPOSIT_SATS = 1000;
  */
 export const BTC_MIN_UNMAP_SATS = 547;
 
-function vscExplorerBase(): string {
+export function vscExplorerBase(): string {
 	return isVscTestnet() ? 'https://magi-test.techcoderx.com' : 'https://vsc.techcoderx.com';
 }
 

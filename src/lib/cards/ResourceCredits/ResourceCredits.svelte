@@ -27,9 +27,7 @@
 	});
 
 	let customPercentage = $derived(
-		$accountBalance.loading
-			? undefined
-			: rcPercent($accountBalance.bal.resource_credits, maxRCs)
+		$accountBalance.loading ? undefined : rcPercent($accountBalance.bal.resource_credits, maxRCs)
 	);
 
 	$effect(() => {
@@ -98,9 +96,9 @@
 				</div>
 				<span class="info-button">
 					<InfoToolip>
-						Magi Resource Credits are non-transferable credits that let you perform blockchain
-						actions. They regenerate over 5 days after use and are based on your deposited HBD. Hive
-						account holders receive an extra 5.000 credits.
+						Magi Resource Credits (RC) let you send, swap and stake on Magi. Every HBD you hold on
+						Magi gives 1,000 of them, and a Hive account has 10,000 more for free. Used ones come
+						back within 5 days. HBD you take off Magi takes its RC with it.
 					</InfoToolip>
 				</span>
 			</div>

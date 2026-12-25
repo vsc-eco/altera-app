@@ -1,12 +1,28 @@
 /** The transactions of a migration. Each is tried on the node before the wallet is asked. */
 import type { Aioha } from '@aioha/aioha';
 import type { Operation } from '@hiveio/dhive';
+import { RC_ASIDE } from '$lib/calc';
 import { vscGateway } from '$lib/constants';
-import { callOp, noRc, signHive, tryOut, type Call } from '$lib/magiTransactions/contractCalls';
-import { DHive } from '$lib/magiTransactions/dhive';
+import {
+	assertAccepted,
+	callOp,
+	limits,
+	signHive,
+	tryOut,
+	type Call
+} from '$lib/magiTransactions/contractCalls';
+import {
+	enoughHbd,
+	enoughHiveRoom,
+	enoughRc,
+	hiveRoom,
+	nodeIsCurrent
+} from '$lib/magiTransactions/needs';
+import { explain, Problem } from '$lib/magiTransactions/problem';
 import { DEX_ROUTER_CONTRACT_ID, getHbdAssetName, vscNetworkId } from '../../client';
-import { chainNow, rememberDeploy, type Migration } from './state';
+import { chainNow, deploysOnHive, rememberDeploy, type Migration } from './state';
 import { fetchBuilds, type Kind } from './files';
+import { RC_PER_ROW, RC_STEPS } from './hiveEngine';
 import type { Payloads } from './lists';
 
 export const DEPLOY_FEE = '10.000';
@@ -19,6 +35,8 @@ const OPS_PER_BLOCK = 5;
  * before it, and their RC are gone. The other half is for everybody else.
  */
 const SLOT_RC = 7_500;
+/** Until Hive's account history shows what was just signed. */
+const HISTORY_LATE = 12_000;
 
 /** What each step signs. The batches and deploys have their own functions. */
 export function callFor(
@@ -47,6 +65,7 @@ export function callFor(
 		case 'finalize':
 			return { contract: m.token!, action: 'finalize', payload: '' };
 		case 'list_token':
+		case 'declined': // asked again
 			return router('list_token', { name: m.name, contract: m.token });
 		case 'init_pool': {
 			const hbdFirst = 'hbd' < m.name;
@@ -87,37 +106,70 @@ export function cancelCall(m: Migration): Call | null {
 	}
 }
 
-/** One signed step. Answers the Hive transaction. */
-export async function send(aioha: Aioha, me: string, c: Call): Promise<string> {
-	const { need, refused, have } = await tryOut(`hive:${me}`, [c], true);
-	if (refused[0]) throw new Error(`Magi would refuse this: ${refused[0]}`);
-	if (have < need[0]) throw noRc(need[0], have);
-	return signHive(aioha, [callOp(me, c, need[0], true)], true);
+/** About the RC of everything the issuer still signs, so that one top-up is enough. */
+export function rcLeft(m: Migration): number {
+	if (!m.entry) return 0;
+	const holders = ['deploy_token', 'start', 'deploy_stake', 'attach_stake', 'token_batches'];
+	const rows =
+		(holders.includes(m.step) ? m.entry.holders : 0) +
+		(holders.includes(m.step) || m.step === 'stake_batches' ? (m.entry.stake?.lines ?? 0) : 0);
+	return rows * RC_PER_ROW + (rows ? RC_STEPS : 0);
 }
 
-/** Sends the next batches, as many as half a slot and the account's RC allow. The posting key is enough. */
+/** One signed step. Answers the Hive transaction. */
+export async function send(aioha: Aioha, me: string, c: Call, all = 0): Promise<string> {
+	const { need, refused, have, block } = await tryOut(`hive:${me}`, [c], true);
+	await nodeIsCurrent(block);
+	assertAccepted(refused);
+	await enoughRc(`hive:${me}`, need, have, all);
+	const ops = [callOp(me, c, limits(need, have)[0], true)];
+	await enoughHiveRoom(me, ops);
+	return signHive(aioha, ops, true);
+}
+
+/**
+ * Sends the next batches: as many as half a slot, the account's RC and its room on Hive
+ * allow. The posting key is enough, and any account can do it.
+ */
 export async function sendBatches(
 	aioha: Aioha,
 	me: string,
 	m: Migration,
 	list: Payloads
 ): Promise<string> {
+	const did = `hive:${me}`;
 	const contract = m.step === 'stake_batches' ? m.stake! : m.token!;
 	const action = m.step === 'stake_batches' ? 'stake_mint' : 'migrate_mint';
 	const calls = list.payloads
 		.slice(m.batch!, m.batch! + OPS_PER_BLOCK)
 		.map((payload) => ({ contract, action, payload }));
-	const { used, need, refused, have } = await tryOut(`hive:${me}`, calls, false);
-	if (refused[0]) throw new Error(`Magi would refuse this: ${refused[0]}`);
+	const { used, need, refused, have, block } = await tryOut(did, calls, false);
+	await nodeIsCurrent(block);
+	assertAccepted(refused.slice(0, 1));
 	const ops: Operation[] = [];
-	let [sum, slot] = [0, 0];
+	let [sum, slot] = [RC_ASIDE, 0];
 	for (let i = 0; i < calls.length && !refused[i] && sum + need[i] <= have; i++) {
 		slot += used[i];
 		if (i && slot > SLOT_RC) break;
 		sum += need[i];
 		ops.push(callOp(me, calls[i], need[i], false));
 	}
-	if (!ops.length) throw noRc(need[0], have);
+	if (!ops.length) {
+		const each = need.reduce((a, b) => a + b, 0) / need.length;
+		const all = m.helper ? 0 : rcLeft(m);
+		await enoughRc(
+			did,
+			need.slice(0, 1),
+			have,
+			Math.max(all, each * (list.payloads.length - m.batch!))
+		);
+	}
+	while (ops.length > 1) {
+		const room = await hiveRoom(me, ops).catch(() => null);
+		if (!room || room.have >= room.need) break;
+		ops.pop();
+	}
+	await enoughHiveRoom(me, ops);
 	return signHive(aioha, ops, false);
 }
 
@@ -133,20 +185,6 @@ export function deploy(aioha: Aioha, me: string, m: Migration): Promise<void> {
 	});
 }
 
-/**
- * The fee leaves the Hive account, not its balance on Magi, and people often have their HBD
- * on Magi. Says so before the wallet opens. A node that does not answer stops nobody.
- */
-async function hasFee(me: string): Promise<void> {
-	const [account] = await DHive.database.getAccounts([me]).catch(() => []);
-	const has = parseFloat(String(account?.hbd_balance));
-	if (has < +DEPLOY_FEE)
-		throw new Error(
-			`This costs ${DEPLOY_FEE} ${getHbdAssetName()} from your Hive wallet, and @${me} has ${has.toFixed(3)} there. ` +
-				`What you have on Magi does not count: withdraw it to Hive first.`
-		);
-}
-
 /** `as`: what `deployed` finds it by. */
 export async function deployBuild(
 	aioha: Aioha,
@@ -155,39 +193,69 @@ export async function deployBuild(
 	as: string,
 	label: { name: string; description: string }
 ): Promise<void> {
-	const [{ epoch, builds }, now] = await Promise.all([fetchBuilds(), chainNow(), hasFee(me)]);
+	const [{ epoch, builds }, now] = await Promise.all([
+		fetchBuilds(),
+		chainNow(),
+		enoughHbd(me, +DEPLOY_FEE, 'the contract')
+	]);
 	// Proofs count for the election that signed them. With an old one the deploy
 	// fails, and the fee comes back on Magi instead of on Hive.
-	if (epoch !== now.epoch)
-		throw new Error(
-			'Magi just changed its witnesses. The deploy files are being renewed: try again in a few minutes.'
-		);
-	const tx = await signHive(
-		aioha,
+	if (epoch !== now.epoch) throw RENEWING();
+	await nodeIsCurrent(now.block);
+	const { code, proof } = builds[kind];
+	const ops: Operation[] = [
 		[
-			[
-				'custom_json',
-				{
-					required_auths: [me],
-					required_posting_auths: [],
-					id: 'vsc.create_contract',
-					json: JSON.stringify({
-						__v: '0.1',
-						net_id: vscNetworkId,
-						...label,
-						owner: me,
-						code: builds[kind].code,
-						runtime: 'go',
-						storage_proof: builds[kind].proof
-					})
-				}
-			],
-			[
-				'transfer',
-				{ from: me, to: vscGateway, amount: `${DEPLOY_FEE} ${getHbdAssetName()}`, memo: '' }
-			]
+			'custom_json',
+			{
+				required_auths: [me],
+				required_posting_auths: [],
+				id: 'vsc.create_contract',
+				json: JSON.stringify({
+					__v: '0.1',
+					net_id: vscNetworkId,
+					...label,
+					owner: me,
+					code,
+					runtime: 'go',
+					storage_proof: proof
+				})
+			}
 		],
-		true
+		[
+			'transfer',
+			{ from: me, to: vscGateway, amount: `${DEPLOY_FEE} ${getHbdAssetName()}`, memo: '' }
+		]
+	];
+	await enoughHiveRoom(me, ops);
+	rememberDeploy(as, kind, await signDeploy(aioha, me, code, now.block, ops), now.block);
+}
+
+export const RENEWING = () =>
+	new Problem(
+		'Magi just changed its witnesses.',
+		'The files a contract is created with are being renewed. Nothing was sent and nothing was paid. The page goes on by itself in a few minutes.',
+		{ kind: 'again' }
 	);
-	rememberDeploy(as, kind, tx, now.block);
+
+/**
+ * A wallet can answer an error, or nothing, for a transaction that Hive has taken, and
+ * this one costs money. So after any answer but a plain no, Hive is asked.
+ */
+async function signDeploy(
+	aioha: Aioha,
+	me: string,
+	code: string,
+	since: number,
+	ops: Operation[]
+): Promise<string> {
+	try {
+		return await signHive(aioha, ops, true);
+	} catch (err) {
+		const problem = explain(err);
+		if (!problem.unsure) throw problem;
+		await new Promise((r) => setTimeout(r, HISTORY_LATE));
+		const last = (await deploysOnHive(me, code))[0];
+		if (last && last.block >= since) return last.tx;
+		throw problem;
+	}
 }

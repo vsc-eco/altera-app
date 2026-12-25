@@ -3,11 +3,13 @@
  * its own: every look reads the chain, so it can be closed at any point and
  * opened again on another computer.
  *
- * The one exception is a deploy that was signed and has not shown up yet. Its
- * contract id is known from the transaction, and it is kept in this browser,
- * because offering the button again would cost the issuer a second 10 HBD.
+ * A deploy that was signed and has not shown up yet is looked up on Hive, because
+ * offering the button again would cost the issuer a second 10 HBD. This browser keeps
+ * it too, for the seconds until Hive's history has it.
  */
 import { ContractsByStore, GetStateByKeysStore } from '$houdini';
+import { DHive } from '$lib/magiTransactions/dhive';
+import { inTime } from '$lib/magiTransactions/inTime';
 import { queryOnce } from '$lib/queryOnce';
 import { DEX_ROUTER_CONTRACT_ID, vscNetworkId } from '../../client';
 import { listingKey, parseListing } from '$lib/pools/listing';
@@ -15,9 +17,13 @@ import { contractIdOf, parseEntry, type Entry } from './lists';
 import { fetchBuilds, fetchPools, type Kind } from './files';
 
 /** List contract `requestLife`: a click is good for a day. */
-const REQUEST_LIFE = 28_800;
-/** A deploy that has not shown up after this many blocks never will. */
+export const REQUEST_LIFE = 28_800;
+/** Hive takes a signed transaction within this many blocks or never. */
 const LOST = 100;
+/** Magi has carried out a block this many blocks after it, or its node says it is not there yet. */
+const CARRIED_OUT = 3;
+/** Older deploys say nothing about the one that is wanted now. */
+const LATELY = 28_800;
 /** Set by the pool's init (dex `types.KeyMigrateVer`). */
 const POOL_READY = 'mv';
 
@@ -39,6 +45,7 @@ export type Step =
 	| 'finalize'
 	| 'list_token'
 	| 'approval' // waits for the DAO, see `byApproval`
+	| 'declined' // the DAO said no, see `why`
 	| 'pool' // waits for the fee account's deploy
 	| 'init_pool'
 	| 'list_pool'
@@ -59,16 +66,29 @@ export type Migration = {
 	block?: number;
 	/** A request that nobody claimed in time. */
 	lapsed?: boolean;
+	/** The last request, which the two services answered with two different lists. */
+	voided?: boolean;
+	/** What magi.dao wrote with its no. */
+	why?: string;
+	/** Not the issuer, and may send batches all the same. */
+	helper?: boolean;
+	/** For somebody else than the issuer: every balance is in. */
+	allIn?: boolean;
 	entry?: Entry | null;
 	token?: string;
 	stake?: string;
 	pool?: string;
 	/** The next batch, while batches go in. */
 	batch?: number;
+} & DeployState;
+
+export type DeployState = {
 	/** A deploy is on its way. */
 	sent?: boolean;
-	/** The last deploy never came. */
-	lost?: boolean;
+	/** The last deploy: Magi refused it, and the fee is on Magi. Or Hive never took it. */
+	failed?: 'refused' | 'never';
+	/** The files a deploy needs are of the last election. New ones come within minutes. */
+	renewing?: boolean;
 };
 
 type State = Record<string, string | undefined>;
@@ -108,12 +128,59 @@ const savedKey = (name: string, kind: Kind) => `he-migrate:${vscNetworkId}:${nam
 
 /** Called with a deploy's transaction the moment Hive has it. */
 export function rememberDeploy(name: string, kind: Kind, tx: string, block: number) {
-	localStorage.setItem(savedKey(name, kind), JSON.stringify({ tx, block }));
+	try {
+		localStorage.setItem(savedKey(name, kind), JSON.stringify({ tx, block }));
+	} catch {
+		// Hive's own history has it as well, some seconds later
+	}
+}
+
+type Sent = { tx: string; block: number };
+type HistoryRow = [
+	number,
+	{
+		trx_id: string;
+		block: number;
+		op: [string, { id?: string; json?: string; required_auths?: string[] }];
+	}
+];
+
+/**
+ * Deploys of this code that the account has signed, the newest first, from Hive itself.
+ * Another browser, a closed tab, or a wallet that answered an error for something Hive
+ * did take: none of them hides a deploy that was paid for.
+ */
+export async function deploysOnHive(account: string, code: string): Promise<Sent[]> {
+	const customJson = 1 << 18; // of the filter's first 64 operations
+	const history = DHive.call('condenser_api', 'get_account_history', [
+		account,
+		-1,
+		250,
+		customJson,
+		0
+	]);
+	const rows = (await inTime(history, 'Hive', 20_000)) as HistoryRow[];
+	const out: Sent[] = [];
+	for (const [, { trx_id, block, op }] of rows) {
+		if (op[1].id !== 'vsc.create_contract' || !op[1].required_auths?.includes(account)) continue;
+		try {
+			const d = JSON.parse(op[1].json ?? '');
+			if (
+				d.code === code &&
+				d.net_id === vscNetworkId &&
+				[account, `hive:${account}`].includes(d.owner)
+			)
+				out.push({ tx: trx_id, block });
+		} catch {
+			// not a deploy Magi could read
+		}
+	}
+	return out.reverse();
 }
 
 /**
- * The owner's own contract of this kind that nothing uses yet: the one
- * this browser deployed, or any other with the approved code.
+ * The owner's own contract of this kind that nothing uses yet, whoever deployed it and
+ * where: from this browser, from another one, or any other with the approved code.
  */
 export async function deployed(
 	name: string,
@@ -121,25 +188,39 @@ export async function deployed(
 	owner: string,
 	block: number,
 	notThese: string[] = []
-): Promise<{ id?: string; sent?: boolean; lost?: boolean }> {
+): Promise<{ id?: string } & DeployState> {
 	const usedKey = { token: 'mig', new: 'isInit', stake: 'cfg', pool: POOL_READY }[kind];
 	const unused = async (id: string) =>
 		!notThese.includes(id) && !(await readState(id, [usedKey]))[usedKey];
+	const { epoch: proofs, builds } = await fetchBuilds();
+	const code = builds[kind].code;
+
+	const onHive = (await deploysOnHive(owner.replace(/^hive:/, ''), code)).filter(
+		(d) => d.block > block - LATELY
+	);
 	const saved = localStorage.getItem(savedKey(name, kind));
-	let lost = false;
-	if (saved) {
-		const { tx, block: at } = JSON.parse(saved) as { tx: string; block: number };
-		const id = contractIdOf(tx);
-		if ((await contracts({ id })).rows.length) {
+	const mine = saved ? (JSON.parse(saved) as Sent) : null;
+	const here = mine && mine.block > block - LATELY ? mine : null;
+	const known = !!here && onHive.some((d) => d.tx === here.tx);
+	const tries = here && !known ? [here, ...onHive] : onHive;
+	let failed: DeployState['failed'];
+	for (const [i, d] of tries.entries()) {
+		const id = contractIdOf(d.tx);
+		const { rows, block: at } = await contracts({ id });
+		if (rows.length) {
 			if (await unused(id)) return { id };
-		} else if (block < at + LOST) return { sent: true };
-		else lost = true;
+			break; // used up, and what is older counts no more
+		}
+		const seen = d !== here || known;
+		if (at < d.block + (seen ? CARRIED_OUT : LOST)) return { sent: true };
+		if (!i) failed = seen ? 'refused' : 'never';
 	}
-	const { builds } = await fetchBuilds();
+	let epoch = proofs;
 	for (let offset = 0; ; offset += 100) {
-		const { rows } = await contracts({ code: builds[kind].code }, 100, offset);
-		for (const c of rows) if (c.owner === owner && (await unused(c.id))) return { id: c.id };
-		if (rows.length < 100) return { lost };
+		const page = await contracts({ code }, 100, offset);
+		epoch = page.epoch;
+		for (const c of page.rows) if (c.owner === owner && (await unused(c.id))) return { id: c.id };
+		if (page.rows.length < 100) return { failed, renewing: epoch !== proofs };
 	}
 }
 
@@ -158,15 +239,16 @@ export async function hasStaking(token: string, owner: string): Promise<boolean>
 	}
 }
 
-/** Whether two looks show the same thing to sign. */
-export const sameStep = (a: Migration, b: Migration) =>
-	a.step === b.step &&
-	a.batch === b.batch &&
-	a.block === b.block &&
-	a.token === b.token &&
-	a.stake === b.stake &&
-	a.pool === b.pool &&
-	!a.sent === !b.sent;
+/** Two looks with the same mark show the same thing to sign. */
+export const markOf = (m: Migration) =>
+	[m.step, m.batch, m.block, m.token, m.stake, m.pool, !!m.sent].join(' ');
+
+/** What came of asking magi.dao for a listing (dex-router-v2 listing.go). */
+export async function asked(name: string, token: string) {
+	const [yes, no] = [`lst-pend-${name}-${token}`, `lst-no-${name}-${token}`];
+	const s = await readState(DEX_ROUTER_CONTRACT_ID, [yes, no]);
+	return { pending: !!s[yes], declined: s[no] };
+}
 
 /** `me` is a Hive account name. */
 export async function readMigration(symbol: string, me: string): Promise<Migration> {
@@ -190,7 +272,7 @@ export async function readMigration(symbol: string, me: string): Promise<Migrati
 	const l = await readState(list, [
 		'net',
 		'stop',
-		...['r|', 'q|', 'e|', 'c|', 's|', 'sd|', 'f|'].map((k) => k + name)
+		...['r|', 'q|', 'e|', 'c|', 's|', 'sd|', 'f|', 'v|'].map((k) => k + name)
 	]);
 	const at = (k: string) => l[`${k}|${name}`];
 	const [issuer, dotted] = (at('r') ?? '').split('|');
@@ -204,6 +286,7 @@ export async function readMigration(symbol: string, me: string): Promise<Migrati
 		byApproval: !!router[blocked],
 		network: l['net'] ?? '',
 		block: at('q') ? Number(at('q')) : undefined,
+		voided: !!at('v'),
 		entry: parseEntry(at('e')),
 		token: at('f') ?? at('c'),
 		stake: at('s')
@@ -211,7 +294,8 @@ export async function readMigration(symbol: string, me: string): Promise<Migrati
 	const go = (step: Step, more: Partial<Migration> = {}): Migration => ({ ...m, ...more, step });
 
 	if (listing?.pool) return go('done', { token: listing.token, pool: listing.pool });
-	if (issuer !== me) return go('not_issuer');
+	const mine = issuer === me;
+	if (!mine && (!at('c') || at('f'))) return go('not_issuer');
 
 	if (listing) {
 		const pool = (await fetchPools())[name];
@@ -220,24 +304,25 @@ export async function readMigration(symbol: string, me: string): Promise<Migrati
 		return go(ready ? 'list_pool' : 'init_pool', { pool });
 	}
 	if (at('f')) {
-		const pending = `lst-pend-${name}-${m.token}`;
-		return go(
-			(await readState(DEX_ROUTER_CONTRACT_ID, [pending]))[pending] ? 'approval' : 'list_token'
-		);
+		const { pending, declined } = await asked(name, m.token!);
+		if (declined) return go('declined', { why: declined });
+		return go(pending ? 'approval' : 'list_token');
 	}
 	if (at('c')) {
 		const batch = (s: State) => Number((s['mig_cur'] ?? '0').split('|')[0]);
-		const { block } = await chainNow();
-		if (m.entry?.stake && !m.stake) {
+		if (mine && m.entry?.stake && !m.stake) {
+			const { block } = await chainNow();
 			const d = await deployed(name, 'stake', owner, block);
 			return go(d.id ? 'attach_stake' : 'deploy_stake', { ...d, stake: d.id });
 		}
 		const t = await readState(m.token!, ['mig', 'mig_cur']);
-		if (t['mig'] === 'run') return go('token_batches', { batch: batch(t) });
+		const helper = !mine;
+		if (t['mig'] === 'run') return go('token_batches', { batch: batch(t), helper });
 		if (m.stake && !at('sd')) {
-			return go('stake_batches', { batch: batch(await readState(m.stake, ['mig_cur'])) });
+			const { mig_cur } = await readState(m.stake, ['mig_cur']);
+			return go('stake_batches', { batch: batch({ mig_cur }), helper });
 		}
-		return go('finalize');
+		return mine ? go('finalize') : go('not_issuer', { allIn: !m.entry?.stake || !!m.stake });
 	}
 	if (l['stop']) return go('stopped');
 	if (!m.block) return go('request');

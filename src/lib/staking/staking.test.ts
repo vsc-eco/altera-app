@@ -142,7 +142,7 @@ describe('which contract is a token’s staking', () => {
 		expect(await fetchStaking([])).toEqual({});
 	});
 	it('does not take a silent indexer for "no staking"', async () => {
-		await expect(fetchStaking(['T'])).rejects.toThrow('no such view');
+		await expect(fetchStaking(['T'])).rejects.toThrow('The indexer did not answer.');
 	});
 	it('finds what an account has staked, by the name the contract uses', async () => {
 		chain.rows.magi_token_stake_rows = [{ contract_id: 'real', line: 's|alice' }];

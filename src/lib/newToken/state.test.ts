@@ -4,7 +4,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const queryOnceMock = vi.fn();
 vi.mock('$lib/queryOnce', () => ({ queryOnce: (...a: unknown[]) => queryOnceMock(...a) }));
 const hive = vi.hoisted(() => ({ getAccounts: vi.fn() }));
-vi.mock('$lib/magiTransactions/dhive', () => ({ DHive: { database: hive } }));
+vi.mock('$lib/magiTransactions/dhive', () => ({
+	DHive: {
+		database: { ...hive, getDynamicGlobalProperties: async () => ({ head_block_number: 1000 }) },
+		call: async (api: string) => {
+			if (api === 'condenser_api') return [];
+			throw new Error('Hive decides');
+		}
+	}
+}));
+const magi = vi.hoisted(() => ({ rc: 10_000, hbd: 0 }));
+vi.mock('$lib/vscQuery', () => ({
+	vscQuery: async () => ({
+		getAccountRC: { amount: magi.rc },
+		getAccountBalance: { hbd: magi.hbd }
+	})
+}));
 vi.mock('$houdini', () => ({
 	GetStateByKeysStore: class State {},
 	ContractsByStore: class Contracts {},
@@ -14,6 +29,7 @@ vi.mock('../../client', () => ({
 	DEX_ROUTER_CONTRACT_ID: 'router',
 	vscNetworkId: 'vsc-mainnet',
 	getHbdAssetName: () => 'HBD',
+	getHiveAssetName: () => 'HIVE',
 	isVscTestnet: () => false
 }));
 const files = vi.hoisted(() => ({ pools: {} as Record<string, string> }));
@@ -94,6 +110,10 @@ describe('a brand-new token', () => {
 		expect(await step(t)).toBe('list_token');
 		state.router[`lst-pend-mycoin-${id}`] = '1';
 		expect(await step(t)).toBe('approval');
+		delete state.router[`lst-pend-mycoin-${id}`];
+		state.router[`lst-no-mycoin-${id}`] = 'No website.';
+		expect(await readNewToken(t, me)).toMatchObject({ step: 'declined', why: 'No website.' });
+		delete state.router[`lst-no-mycoin-${id}`];
 		state.router['asset-mycoin'] = '{}';
 		state.router['lst-tok-mycoin'] = `1|${id}|`;
 		expect(await step(t)).toBe('deploy_pool');
@@ -190,8 +210,14 @@ describe('what is signed', () => {
 		};
 		const go = () =>
 			deployBuild(wallet as never, 'alice', 'new', NEW, { name: 'MYCOIN', description: '' });
-		hive.getAccounts.mockResolvedValueOnce([{ hbd_balance: '9.999 HBD' }]);
-		await expect(go()).rejects.toThrow('@alice has 9.999 there');
+		const poor = [{ hbd_balance: '9.500 HBD', balance: '0.000 HIVE' }];
+		hive.getAccounts.mockResolvedValue(poor);
+		await expect(go()).rejects.toMatchObject({
+			title: 'Your Hive wallet has 9.500 HBD. The fee for the contract is 10.000.',
+			fix: { kind: 'open', href: '/swap' }
+		});
+		magi.hbd = 7000; // the rest is on Magi: one click brings it over
+		await expect(go()).rejects.toMatchObject({ fix: { kind: 'toHive', hbd: 0.5, needHbd: 10 } });
 		expect(signed).toEqual([]);
 		hive.getAccounts.mockRejectedValueOnce(new Error('node down')); // stops nobody
 		await go();

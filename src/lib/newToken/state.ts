@@ -9,7 +9,14 @@
 import { DEX_ROUTER_CONTRACT_ID } from '../../client';
 import type { Call } from '$lib/magiTransactions/contractCalls';
 import { fetchBuilds, fetchPools } from '$lib/migrate/files';
-import { chainNow, contracts, deployed, readState } from '$lib/migrate/state';
+import {
+	asked,
+	chainNow,
+	contracts,
+	deployed,
+	readState,
+	type DeployState
+} from '$lib/migrate/state';
 import { listingKey, parseListing } from '$lib/pools/listing';
 import { toUnits } from '$lib/staking/staking';
 
@@ -20,6 +27,7 @@ export type Step =
 	| 'init_token'
 	| 'list_token'
 	| 'approval'
+	| 'declined' // magi.dao said no, see `why`
 	| 'deploy_pool'
 	| 'init_pool'
 	| 'list_pool'
@@ -32,29 +40,26 @@ export type NewToken = {
 	token?: string;
 	pool?: string;
 	why?: string;
-	/** A deploy is on its way, or never came. */
-	sent?: boolean;
-	lost?: boolean;
-};
+} & DeployState;
+
+/** Two looks with the same mark show the same thing to sign. */
+export const markOf = (t: NewToken) => [t.step, t.token, t.pool, !!t.sent].join(' ');
 
 /** The key a deploy is remembered by. One new token at a time. */
 export const NEW = 'new-token';
 
-async function routerOf(name: string, token = '') {
-	const pending = `lst-pend-${name}-${token}`;
+async function routerOf(name: string) {
 	const r = await readState(DEX_ROUTER_CONTRACT_ID, [
 		'lst-open',
 		'lst-he',
-		...(name ? [`asset-${name}`, `lst-block-${name}`, listingKey(name)] : []),
-		...(token ? [pending] : [])
+		...(name ? [`asset-${name}`, `lst-block-${name}`, listingKey(name)] : [])
 	]);
 	return {
 		open: !!r['lst-open'] && !!r['lst-he'],
 		list: r['lst-he'] ?? '',
 		taken: !!r[`asset-${name}`],
 		blocked: !!r[`lst-block-${name}`],
-		listing: parseListing(r[listingKey(name)]),
-		pending: !!token && !!r[pending]
+		listing: parseListing(r[listingKey(name)])
 	};
 }
 
@@ -106,14 +111,16 @@ export async function readNewToken(own: Own | null, owner: string): Promise<NewT
 	}
 	const name = own.symbol.toLowerCase();
 	const t: NewToken = { step: 'closed', name, token: own.id };
-	const r = await routerOf(name, own.id);
+	const r = await routerOf(name);
 	const ours = r.listing?.token === own.id ? r.listing : null;
 	if (ours?.pool) return { ...t, step: 'done', pool: ours.pool };
 	if (!r.open) return t;
 	if (!ours) {
 		const why = await refusal(name, r);
 		if (why) return { ...t, step: 'refused', why };
-		return { ...t, step: r.pending ? 'approval' : 'list_token' };
+		const { pending, declined } = await asked(name, own.id);
+		if (declined) return { ...t, step: 'declined', why: declined };
+		return { ...t, step: pending ? 'approval' : 'list_token' };
 	}
 
 	const { builds } = await fetchBuilds();
@@ -142,7 +149,9 @@ export function setUp(f: Form): { problem: string } | { calls: (token: string) =
 	const [max, now] = [f.max, f.now].map((x) => toUnits(x.trim() || '0', +f.decimals));
 	if (max === null || now === null)
 		return { problem: `The amounts must be numbers with at most ${+f.decimals} decimals.` };
-	if (max === 0n || max >= 10n ** 30n) return { problem: 'Enter how many there can ever be.' };
+	if (max === 0n) return { problem: 'Enter how many there can ever be.' };
+	if (max >= 10n ** 30n)
+		return { problem: 'That is too many. Take a smaller number, or fewer decimals.' };
 	if (now > max) return { problem: 'You cannot make more now than there can ever be.' };
 	const call = (contract: string, action: string, payload: object): Call => ({
 		contract,

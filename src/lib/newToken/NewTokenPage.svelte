@@ -1,20 +1,28 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import type { Aioha } from '@aioha/aioha';
+	import { openConnect } from '$lib/auth/connectModal';
 	import { getAuth } from '$lib/auth/store';
 	import { sendCalls } from '$lib/magiTransactions/contractCalls';
-	import { awaitL2Result } from '$lib/magiTransactions/l2Result';
+	import { explain, HELP, Problem } from '$lib/magiTransactions/problem';
+	import ProblemNotice from '$lib/magiTransactions/ProblemNotice.svelte';
+	import { canMend } from '$lib/magiTransactions/mend';
 	import { callFor, DEPLOY_FEE, deployBuild } from '$lib/migrate/calls';
 	import { filesOpen } from '$lib/migrate/files';
-	import { fetchTokenFacts } from '$lib/pools/listing';
+	import { Flow } from '$lib/migrate/flow.svelte';
+	import LongWait from '$lib/migrate/LongWait.svelte';
+	import { fetchTokenFacts, formatUnits } from '$lib/pools/listing';
 	import StakeDialog, { type StakeToken } from '$lib/staking/StakeDialog.svelte';
-	import { fetchStaking } from '$lib/staking/staking';
+	import { fetchStaking, toUnits } from '$lib/staking/staking';
+	import { rereads } from '$lib/tokens/rereads';
 	import Button from '$lib/ui/Button.svelte';
 	import Card from '$lib/ui/Card.svelte';
 	import Notice from '$lib/ui/Notice.svelte';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
 	import Spinner from '$lib/ui/Spinner.svelte';
-	import { getHbdAssetName } from '../../client';
+	import { getHbdAssetName, vscNetworkId } from '../../client';
 	import {
+		markOf,
 		nameProblem,
 		NEW,
 		ownTokens,
@@ -33,22 +41,54 @@
 	let tokens = $state.raw<Own[] | null>(null);
 	/** One of `tokens`, or null: a new one. */
 	let own = $state.raw<Own | null>(null);
-	let t = $state.raw<NewToken | null>(null);
-	let form = $state<Form>({ symbol: '', name: '', decimals: '3', max: '', now: '' });
+	const EMPTY: Form = { symbol: '', name: '', decimals: '3', max: '', now: '' };
+	let form = $state<Form>({ ...EMPTY });
+	/** What was typed stays in this browser until the token is set up: the fee is paid before that. */
+	const draftKey = (account: string) => `new-token-form:${vscNetworkId}:${account}`;
+	function draft(account: string): Form {
+		try {
+			return { ...EMPTY, ...JSON.parse(localStorage.getItem(draftKey(account)) ?? '{}') };
+		} catch {
+			return { ...EMPTY };
+		}
+	}
+	/** Whose form this is. Another account's must not be written over it. */
+	let formOf = '';
+	$effect(() => {
+		const typed = JSON.stringify(form);
+		if (!formOf) return;
+		try {
+			localStorage.setItem(draftKey(formOf), typed);
+		} catch {
+			// a full or closed storage: this page still knows
+		}
+	});
 	let nameNote = $state('');
-	let busy = $state(false);
 	/** Has the picked token staking? Null while that is not known. */
 	let staked = $state<boolean | null>(null);
 	let staking = $state<StakeToken | null>(null);
-	/** Of what was signed, and of the last look at the chain, which mends itself. */
-	let error = $state('');
-	let trouble = $state('');
+	let stakingProblem = $state.raw<Problem | null>(null);
+	/** A notice signs what was missing. */
+	let mending = $state(false);
+
+	const flow = new Flow<NewToken>({
+		read: async () => {
+			const [asked, account] = [own, me];
+			if (!account) return;
+			const now = await readNewToken(asked, `hive:${account}`);
+			return asked === own && account === me ? now : undefined;
+		},
+		mark: markOf,
+		scope: () => `${me}:new:${own?.id ?? ''}`
+	});
+	const t = $derived(flow.now);
+	const busy = $derived(!!flow.busy || mending);
 
 	const STEPS: Array<{ title: string; at: Step[] }> = [
 		{ title: 'Create the token contract', at: ['deploy_token'] },
 		{ title: 'Set the name and the amounts', at: ['init_token'] },
 		{ title: 'Ask for the listing', at: ['list_token'] },
-		{ title: 'magi.dao approves the name', at: ['approval'] },
+		{ title: 'magi.dao approves the name', at: ['approval', 'declined'] },
 		{ title: 'Create the pool', at: ['deploy_pool'] },
 		{ title: 'Set up the pool', at: ['init_pool'] },
 		{ title: 'List the pool', at: ['list_pool'] }
@@ -58,8 +98,9 @@
 	);
 	const BUTTON: Partial<Record<Step, string>> = {
 		deploy_token: `Create the token contract (${DEPLOY_FEE} ${hbd})`,
-		init_token: 'Set up the token',
+		init_token: 'Set up the token, for good',
 		list_token: 'Ask for the listing',
+		declined: 'Ask again',
 		deploy_pool: `Create the pool (${DEPLOY_FEE} ${hbd})`,
 		init_pool: 'Set up the pool',
 		list_pool: 'List the pool'
@@ -67,62 +108,59 @@
 	const TEXT: Partial<Record<Step, string>> = {
 		closed: 'Listing new tokens is not open yet.',
 		deploy_token: `You own the contract. Nobody can stop its transfers, you included. It costs ${DEPLOY_FEE} ${hbd} now, and ${DEPLOY_FEE} ${hbd} for the pool once magi.dao has said yes, both from your Hive wallet.`,
-		init_token: 'The contract is there. This gives it its name for good.',
+		init_token: 'The contract is there. This gives it its name and its numbers.',
 		list_token: 'This asks magi.dao to let the token onto OsaSwap.',
 		approval:
-			'magi.dao looks at the name and at who asks. Until it says yes the token cannot be traded on OsaSwap. You can already send it. Nothing to do for you.',
+			'magi.dao looks at the name and at who asks. Nothing to do for you, come back in a day or two. Until it says yes the token cannot be traded on OsaSwap. You can already send it. If there is no answer in two days, write to us.',
 		deploy_pool: 'magi.dao said yes. Now the token needs a pool with HBD.',
 		init_pool: 'This ties the pool to your token.',
 		list_pool: 'The pool starts empty. The first person who adds liquidity sets the price.',
-		done: 'The token and its pool are on OsaSwap. Add liquidity, and people can trade it.'
+		done: 'The token and its pool are on OsaSwap. The pool is still empty: add the first liquidity, and people can trade it.'
 	};
+	const words = $derived.by(() => {
+		if (!t) return '';
+		if (t.step === 'declined')
+			return `magi.dao said no to trading it on OsaSwap: "${t.why}" The token is still yours. You can send it and people can stake it. When the reason is out of the way, ask again.`;
+		if (t.step === 'refused')
+			return `${t.why} So this token cannot be traded on OsaSwap. You can still send it, and people can stake it. For OsaSwap, make a token with another name.`;
+		return TEXT[t.step] ?? '';
+	});
 
 	const making = $derived(t?.step === 'deploy_token' || t?.step === 'init_token');
+	const deploying = $derived(t?.step === 'deploy_token' || t?.step === 'deploy_pool');
 	const ready = $derived(setUp(form));
-	const waiting = $derived(!!t?.sent || t?.step === 'approval');
-	const words = (err: unknown) => (err instanceof Error ? err.message : String(err));
-	const same = (a: NewToken, b: NewToken) =>
-		a.step === b.step && a.token === b.token && a.pool === b.pool && !a.sent === !b.sent;
-
-	async function look() {
-		const [asked, account] = [own, me];
-		if (!account) return;
-		try {
-			const now = await readNewToken(asked, `hive:${account}`);
-			if (asked !== own || account !== me) return;
-			trouble = '';
-			return (t = now);
-		} catch (err) {
-			trouble = words(err);
-		}
-	}
+	const waiting = $derived(!!flow.sent || !!t?.sent || t?.step === 'approval');
 
 	async function pick(next: Own | null) {
-		[own, t, error, trouble, nameNote] = [next, null, '', '', ''];
-		await look();
+		[own, nameNote, staked, stakingProblem] = [next, '', null, null];
+		flow.reset();
+		await flow.look();
 	}
 
 	async function lookForStaking(id: string) {
-		staked = null;
 		try {
 			const found = !!(await fetchStaking([id]))[id];
 			if (own?.id === id) staked = found;
 		} catch (err) {
 			console.error('Failed to look for staking', err);
+			// The window reads the chain itself, and says so when it cannot.
+			if (own?.id === id) staked ??= false;
 		}
 	}
 	$effect(() => {
 		const id = own?.id;
+		staked = null;
 		if (id) untrack(() => void lookForStaking(id));
 	});
+	const reread = rereads(() => own && void lookForStaking(own.id));
 
 	/** The amounts in the window need the token's decimals: without them it stays shut. */
 	async function openStaking(x: Own) {
-		error = '';
+		stakingProblem = null;
 		const facts = await fetchTokenFacts(x.id);
 		if (own !== x) return;
 		if (facts) staking = { contractId: x.id, label: x.symbol, decimals: facts.decimals };
-		else error = 'Could not read the token. Try again.';
+		else stakingProblem = explain('The Magi node did not answer.');
 	}
 
 	let asking = 0;
@@ -140,84 +178,79 @@
 	}
 
 	async function next() {
-		const shown = t;
-		const account = me;
-		if (!shown || !account || busy) return;
-		[busy, error] = [true, ''];
+		const [shown, wallet, account] = [flow.now, auth.value?.aioha, me];
+		if (!shown || !wallet || !account || flow.busy) return;
+		const done = await flow.act('next', shown, () => sign(shown, wallet, account));
+		if (!done || shown.step !== 'init_token') return;
 		try {
-			if (making) {
-				if ('problem' in ready) throw new Error(ready.problem);
-				const no = await nameProblem(form.symbol.toLowerCase());
-				if (no) throw new Error(no);
-			}
-			// The screen can be behind the chain, and a second deploy costs a second fee.
-			const now = await look();
-			if (now && same(now, shown)) {
-				const tx = await sign(shown, account);
-				if (tx) await arrived(tx, shown);
-			}
+			const list = await ownTokens(`hive:${account}`);
+			const made = list.find((x) => x.id === shown.token);
+			if (account !== me || !made) return;
+			tokens = list;
+			form = { ...EMPTY };
+			await pick(made);
 		} catch (err) {
-			error = words(err);
+			flow.trouble = explain(err);
 		}
-		await look();
-		busy = false;
 	}
 
-	async function sign(shown: NewToken, account: string): Promise<string | void> {
+	async function sign(shown: NewToken, wallet: Aioha, account: string): Promise<string | void> {
+		if (shown.step === 'deploy_token' || shown.step === 'init_token') {
+			if ('problem' in ready) throw new Problem(ready.problem);
+			const no = await nameProblem(form.symbol.toLowerCase());
+			if (no) throw new Problem(no, 'Nothing was sent. Take another symbol.');
+		}
 		switch (shown.step) {
 			case 'deploy_token':
-				return deployBuild(auth.value!.aioha!, account, 'new', NEW, {
+				return deployBuild(wallet, account, 'new', NEW, {
 					name: form.symbol,
 					description: form.name.trim()
 				});
 			case 'deploy_pool':
-				return deployBuild(auth.value!.aioha!, account, 'pool', shown.name, {
+				return deployBuild(wallet, account, 'pool', shown.name, {
 					name: `${shown.name} pool`,
 					description: `HBD pool of ${shown.name}`
 				});
 			case 'init_token':
 				return sendCalls(auth.value, 'calls' in ready ? ready.calls(shown.token!) : []);
 			case 'list_token':
+			case 'declined':
 			case 'init_pool':
 			case 'list_pool':
 				return sendCalls(auth.value, [callFor({ ...shown, step: shown.step, list: '' })!]);
 		}
 	}
 
-	/** Until the chain shows what was signed: the same button again is a second signature. */
-	async function arrived(tx: string, shown: NewToken) {
-		for (const end = Date.now() + 120_000; Date.now() < end; ) {
-			const res = await awaitL2Result(tx, { timeoutMs: 0 });
-			if (res.state === 'failed') throw new Error(`Magi refused it: ${res.error}`);
-			if (shown.step === 'init_token') {
-				const list = await ownTokens(`hive:${me}`);
-				const made = list.find((x) => x.id === shown.token);
-				if (made) {
-					tokens = list;
-					own = made;
-					form = { symbol: '', name: '', decimals: '3', max: '', now: '' };
-					return;
-				}
-			} else {
-				const now = await look();
-				if (now && !same(now, shown)) return;
-			}
-			await new Promise((r) => setTimeout(r, 3000));
-		}
-		throw new Error('Magi has not carried this out yet. Look again in a minute before you retry.');
-	}
-
 	async function load(account: string) {
-		[tokens, own, t] = [null, null, null];
+		[tokens, own] = [null, null];
+		if (formOf !== account) {
+			[formOf, form] = [account, draft(account)];
+			void symbolTyped();
+		}
+		flow.reset();
 		try {
 			const list = await ownTokens(`hive:${account}`);
 			if (account !== me) return;
 			tokens = list;
-			await pick(null);
+			// Set up already, and the page was closed before it saw that.
+			if (list.some((x) => x.symbol === form.symbol)) form = { ...EMPTY };
+			await pick(await unfinished(list, account));
 		} catch (err) {
-			trouble = words(err);
+			if (account === me) flow.trouble = explain(err);
 		}
 	}
+
+	/** Somebody who comes back wants to go on with the token that is not on OsaSwap yet. */
+	async function unfinished(list: Own[], account: string): Promise<Own | null> {
+		const open = await Promise.all(
+			list.slice(-5).map(async (x) => {
+				const step = (await readNewToken(x, `hive:${account}`).catch(() => null))?.step;
+				return step && !['done', 'refused', 'closed'].includes(step) ? x : null;
+			})
+		);
+		return open.findLast((x) => x) ?? null;
+	}
+	const lookAgain = () => (tokens ? flow.look() : me ? load(me) : undefined);
 
 	$effect(() => {
 		const account = me;
@@ -225,14 +258,30 @@
 		untrack(() => void load(account));
 	});
 
+	async function disconnect() {
+		const here = location.pathname + location.search;
+		await auth.value?.logout();
+		// Signing out goes to the front page. The person is not done here.
+		location.href = here;
+	}
+
 	onMount(() => {
+		let n = 0;
 		const timer = setInterval(() => {
-			if (busy || !(waiting || trouble)) return;
-			if (tokens) look();
-			else if (me) load(me);
+			n++;
+			// Money on its way is no reason to stand still: what was signed before it shows up.
+			if (flow.busy || !(waiting || flow.trouble || t?.renewing)) return;
+			// The DAO takes hours or days.
+			if (t?.step === 'approval' && !flow.trouble && n % 10) return;
+			void lookAgain();
 		}, 6000);
 		return () => clearInterval(timer);
 	});
+
+	const count = (text: string) => {
+		const units = toUnits(text.trim() || '0', +form.decimals);
+		return units === null ? '' : formatUnits(units, +form.decimals);
+	};
 </script>
 
 <PageHeader
@@ -245,11 +294,23 @@
 	{#if !filesOpen() || t?.step === 'closed'}
 		<Notice title={TEXT.closed} />
 	{:else if !me}
-		<Notice tone="warn" title="Connect a Hive account. The token will belong to it." />
+		{#if auth.status === 'pending'}
+			<Spinner show label="Looking for your wallet" />
+		{:else if auth.value}
+			<Notice tone="warn" title="This needs a Hive account. The token will belong to it.">
+				You are connected with another kind of wallet.
+				{#snippet actions()}
+					<Button variant="soft" onclick={disconnect}>Disconnect it</Button>
+				{/snippet}
+			</Notice>
+		{:else}
+			<Notice tone="warn" title="Connect a Hive account. The token will belong to it." />
+			<Button variant="primary" onclick={() => openConnect()}>Connect</Button>
+		{/if}
 	{:else}
-		{#each [error, trouble].filter(Boolean) as text (text)}
-			<Notice tone="error">{text}</Notice>
-		{/each}
+		{#if flow.trouble}
+			<ProblemNotice problem={flow.trouble} onretry={lookAgain} />
+		{/if}
 
 		{#if tokens?.length}
 			<Card title="Your tokens">
@@ -274,8 +335,8 @@
 			</Card>
 		{/if}
 
-		{#if !t && !trouble}
-			<Spinner label="Reading the chain" />
+		{#if !t && !flow.trouble}
+			<Spinner show label="Reading the chain" />
 		{/if}
 
 		{#if t && making}
@@ -291,7 +352,7 @@
 					/>
 				</label>
 				{#if nameNote}
-					<div class="said"><Notice tone="warn" title={nameNote} /></div>
+					<div class="said"><Notice tone="warn" title={nameNote}>Take another symbol.</Notice></div>
 				{/if}
 				<label class="field">
 					<span>Full name</span>
@@ -315,9 +376,31 @@
 					>
 					<input inputmode="decimal" autocomplete="off" placeholder="0" bind:value={form.now} />
 				</label>
+				{#if 'calls' in ready && !nameNote}
+					<p class="sum">
+						<b>{form.symbol}</b>, {form.name.trim()}, with {+form.decimals} decimals. {count(
+							form.max
+						)} at most, {count(form.now)} of them now, to @{me}. None of this can be changed once it
+						is set up.
+					</p>
+				{/if}
 				<p class="note">
 					Staking is optional. You can add it here as soon as the token is set up, or later.
 				</p>
+				{#if t.step === 'deploy_token'}
+					<div class="said">
+						<Notice title="magi.dao can say no.">
+							It does when a name lives off another project or a large coin. Then the token is still
+							yours to send and to stake, but it is not traded on OsaSwap, and the {DEPLOY_FEE}
+							{hbd} do not come back. Not sure about the name? Ask us before you pay.
+							{#snippet actions()}
+								<Button variant="soft" href={HELP.href} target="_blank" rel="noopener"
+									>{HELP.label}</Button
+								>
+							{/snippet}
+						</Notice>
+					</div>
+				{/if}
 			</Card>
 		{/if}
 
@@ -332,28 +415,59 @@
 						{/each}
 					</ol>
 				{/if}
-				<p class="text">
-					{t.why ?? TEXT[t.step]}
-					{#if t.sent}The contract is on its way.{/if}
-					{#if t.lost}
-						The last try did not come through. If your Hive account paid for it, the {DEPLOY_FEE}
-						{hbd} are on your Magi account now.
-					{/if}
-				</p>
-				{#if waiting}
-					<Spinner label="Waiting" />
+				<p class="text">{words}</p>
+				{#if deploying && t.failed === 'refused' && !t.sent}
+					<p class="text">
+						Magi did not take the last contract. Its {DEPLOY_FEE}
+						{hbd} are on your Magi account, nothing is lost. Try again: if your Hive wallet needs them,
+						the page brings them over.
+					</p>
+				{:else if deploying && t.failed === 'never' && !t.sent}
+					<p class="text">Hive did not take the last try, and nothing was paid. Sign again.</p>
+				{/if}
+
+				{#if flow.problem}
+					<div class="said">
+						<ProblemNotice
+							problem={flow.problem}
+							onretry={next}
+							inline={!waiting}
+							bind:busy={mending}
+						/>
+					</div>
+				{/if}
+
+				{#if flow.sent && !flow.busy}
+					<Spinner show label="Signed. Waiting for Magi to carry it out" />
+				{:else if t.sent}
+					<Spinner show label="The contract is on its way. This takes about a minute" />
+				{:else if t.renewing && deploying}
+					<Spinner show label="Magi changed its witnesses. New files come within minutes" />
+				{:else if waiting && !flow.busy}
+					<Spinner show label="Waiting for magi.dao" />
 				{:else if BUTTON[t.step]}
 					<Button
-						variant="primary"
-						loading={busy}
-						disabled={busy || !!trouble || (making && ('problem' in ready || !!nameNote))}
+						variant={canMend(flow.problem?.fix) ? 'secondary' : 'primary'}
+						full
+						loading={!!flow.busy}
+						disabled={busy || !!flow.trouble || (making && ('problem' in ready || !!nameNote))}
 						onclick={next}>{BUTTON[t.step]}</Button
 					>
-					{#if making && form.symbol && 'problem' in ready}
-						<p class="note">{ready.problem}</p>
+					{#if making && 'problem' in ready}
+						<p class="note">{form.symbol ? ready.problem : 'Fill in the token above first.'}</p>
 					{/if}
 				{:else if t.step === 'done'}
-					<Button variant="primary" href="/pools?kind=custom">Open the pools</Button>
+					<Button variant="primary" href="/pools?kind=custom">Add the first liquidity</Button>
+				{/if}
+				{#if !flow.busy && (flow.sent || t.sent || (t.renewing && deploying))}
+					<LongWait what={markOf(t)} />
+				{/if}
+				{#if ['approval', 'declined', 'refused'].includes(t.step)}
+					<div class="after">
+						<Button variant="soft" href={HELP.href} target="_blank" rel="noopener"
+							>{HELP.label}</Button
+						>
+					</div>
 				{/if}
 			</Card>
 		{/if}
@@ -366,17 +480,23 @@
 						? `Holders can stake ${token.symbol}. You set what they earn.`
 						: `Optional, now or any time later. Holders lock ${token.symbol} and earn what you pay out. It needs a contract of its own (${DEPLOY_FEE} ${hbd}), and the time an unstake takes cannot be changed afterwards.`}
 				</p>
+				{#if stakingProblem}
+					<div class="said">
+						<ProblemNotice problem={stakingProblem} onretry={() => openStaking(token)} />
+					</div>
+				{/if}
 				<Button disabled={busy} onclick={() => openStaking(token)}
 					>{staked ? 'Open staking' : 'Add staking'}</Button
 				>
 			</Card>
 		{/if}
 	{/if}
-	<StakeDialog bind:token={staking} onchange={() => own && lookForStaking(own.id)} />
+	<StakeDialog bind:token={staking} onchange={reread} />
 </div>
 
 <style>
 	.stack {
+		line-height: 1.45;
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
@@ -424,6 +544,13 @@
 	}
 	.said {
 		margin: 0 0 12px;
+	}
+	.sum {
+		margin: 0 0 12px;
+		overflow-wrap: anywhere;
+	}
+	.after {
+		margin-top: 0.75rem;
 	}
 	ol {
 		margin: 0 0 1rem;

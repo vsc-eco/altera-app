@@ -4,7 +4,11 @@ import type { Operation } from '@hiveio/dhive';
 import { SimulateContractCallsStore } from '$houdini';
 import { queryOnce } from '$lib/queryOnce';
 import type { Auth } from '$lib/auth/store';
+import { MAX_RC_LIMIT, RC_ASIDE } from '$lib/calc';
 import { vscNetworkId } from '../../client';
+import { inTime } from './inTime';
+import { enoughHiveRoom, enoughRc, nodeIsCurrent } from './needs';
+import { refusedBefore } from './problem';
 
 export type Call = { contract: string; action: string; payload: string };
 
@@ -34,7 +38,7 @@ export function callOp(me: string, c: Call, rc: number, active: boolean): Operat
 /** Runs the calls on the node without sending them: the RC each needs, and what the account has. */
 export async function tryOut(did: string, calls: Call[], active: boolean) {
 	const auth = { [active ? 'required_auths' : 'required_posting_auths']: [did] };
-	const res = await queryOnce(new SimulateContractCallsStore(), {
+	const answer = queryOnce(new SimulateContractCallsStore(), {
 		variables: {
 			input: {
 				tx_id: 'call-check',
@@ -50,14 +54,31 @@ export async function tryOut(did: string, calls: Call[], active: boolean) {
 		} as never,
 		policy: 'NetworkOnly'
 	});
+	const res = await inTime(answer, 'The Magi node', 30_000);
 	const out = res.data?.simulateContractCalls;
 	if (out?.length !== calls.length) throw new Error('The Magi node did not answer. Trying again.');
 	return {
 		used: out.map((r) => Number(r.rc_used)),
 		need: out.map((r) => Math.ceil(Number(r.rc_used) * 1.3) + 1),
 		refused: out.map((r) => (r.success ? '' : r.err_msg || r.err || 'refused')),
-		have: Number(res.data?.getAccountRC?.amount ?? 0)
+		have: Number(res.data?.getAccountRC?.amount ?? 0),
+		block: Number(res.data?.localNodeInfo?.last_processed_block ?? 0)
 	};
+}
+
+/** RC on top of what a call needs, when the account has them. */
+const SPARE_RC = 1500;
+
+/**
+ * What each call may use. What others sign in the same moment changes what a call costs
+ * (a request while our machines answer the last one: 137 or 909 RC). The node charges what
+ * a call uses and not its limit, but one that runs out of its limit is charged all of it
+ * and fails. Not for calls that take HBD: there the node holds back the limit's worth.
+ */
+export function limits(need: number[], have: number): number[] {
+	const left = have - RC_ASIDE - need.reduce((a, b) => a + b, 0);
+	const spare = Math.max(0, Math.min(SPARE_RC, Math.floor(left / need.length)));
+	return need.map((n) => Math.min(n + spare, MAX_RC_LIMIT));
 }
 
 export async function signHive(aioha: Aioha, ops: Operation[], active: boolean): Promise<string> {
@@ -66,11 +87,11 @@ export async function signHive(aioha: Aioha, ops: Operation[], active: boolean):
 	return res.result;
 }
 
-export const noRc = (need: number, have: number) =>
-	new Error(
-		`This needs ${need.toLocaleString('en-US')} RC and your account has ${have.toLocaleString('en-US')}. ` +
-			`RC come back by themselves within 5 days, or put ${Math.ceil((need - have) / 1000)} HBD on your Magi account to go on now.`
-	);
+/** What the first refused call says, as something to act on. Nothing has been signed yet. */
+export function assertAccepted(refused: string[]): void {
+	const no = refused.find(Boolean);
+	if (no) throw refusedBefore(no);
+}
 
 /**
  * Signs these calls as one transaction, with whatever wallet is connected: they
@@ -78,17 +99,16 @@ export const noRc = (need: number, have: number) =>
  */
 export async function sendCalls(auth: Auth['value'], calls: Call[]): Promise<string> {
 	if (!auth) throw new Error('Connect a wallet first.');
-	const { need, refused, have } = await tryOut(auth.did, calls, true);
-	const no = refused.find(Boolean);
-	if (no) throw new Error(`Magi would refuse this: ${no}`);
-	const sum = need.reduce((a, b) => a + b, 0);
-	if (have < sum) throw noRc(sum, have);
-	if (auth.aioha && auth.username && auth.did === `hive:${auth.username}`)
-		return signHive(
-			auth.aioha,
-			calls.map((c, i) => callOp(auth.username!, c, need[i], true)),
-			true
-		);
+	const { need, refused, have, block } = await tryOut(auth.did, calls, true);
+	await nodeIsCurrent(block);
+	assertAccepted(refused);
+	await enoughRc(auth.did, need, have);
+	const may = limits(need, have);
+	if (auth.aioha && auth.username && auth.did === `hive:${auth.username}`) {
+		const ops = calls.map((c, i) => callOp(auth.username!, c, may[i], true));
+		await enoughHiveRoom(auth.username, ops);
+		return signHive(auth.aioha, ops, true);
+	}
 
 	const { createClient, signAndBrodcastTransaction } = await import('./eth/client');
 	const ops = calls.map((c, i) => ({
@@ -97,7 +117,7 @@ export async function sendCalls(auth: Auth['value'], calls: Call[]): Promise<str
 			contract_id: c.contract,
 			action: c.action,
 			payload: c.payload,
-			rc_limit: need[i],
+			rc_limit: may[i],
 			intents: [],
 			caller: auth.did
 		}

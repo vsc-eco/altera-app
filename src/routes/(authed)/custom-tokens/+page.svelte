@@ -2,19 +2,27 @@
 	import { onMount, onDestroy } from 'svelte';
 	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import { KeyTypes } from '@aioha/aioha';
+	import { openConnect } from '$lib/auth/connectModal';
 	import { getAuth } from '$lib/auth/store';
 	import { vscNetworkId } from '../../../client';
 	import { gqlEndpoints, configuredGqlEndpoints, currentNetwork } from '$lib/nodeSelection/select';
 	import { deployerUrlFor } from '$lib/nodeSelection/env';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
+	import { vscExplorerBase } from '$lib/constants';
+	import { carefulWallet, whatCameOf } from '$lib/magiTransactions/carefulWallet';
+	import HelpDialog from '$lib/magiTransactions/HelpDialog.svelte';
 	import { filesOpen } from '$lib/migrate/files';
 	import TokenStart from '$lib/migrate/TokenStart.svelte';
 	import NewTokenPage from '$lib/newToken/NewTokenPage.svelte';
 	import { fetchTokenRegistry, knownTokenIcon } from '$lib/tokens/customTokens';
 	import { heldTokens, refreshHeldTokens } from '$lib/tokens/heldTokens';
+	import { rereads } from '$lib/tokens/rereads';
 	import StakeDialog, { type StakeToken } from '$lib/staking/StakeDialog.svelte';
-	import { fetchStaking, stakeLabel, type Staking } from '$lib/staking/staking';
+	import { stakingOf } from '$lib/staking/lookup.svelte';
+	import { stakeLabel } from '$lib/staking/staking';
+	import Button from '$lib/ui/Button.svelte';
+	import Notice from '$lib/ui/Notice.svelte';
 	import '@vsc.eco/token-widget/styles.css';
 	import '@styles/widgetsLight.css';
 
@@ -44,7 +52,6 @@
 
 	// Which of the account's tokens have staking, for the button beside Send and Burn.
 	const did = $derived(auth.value?.did ?? '');
-	let staking = $state.raw<Record<string, Staking> | null>(null);
 	let open = $state<StakeToken | null>(null);
 	/** Bumped to make the widget read its balances again. */
 	let refreshSeq = $state(0);
@@ -52,22 +59,31 @@
 	$effect(() => {
 		if (did) refreshHeldTokens(did);
 	});
-	async function look(list: string) {
-		try {
-			const found = await fetchStaking(list ? list.split(',') : []);
-			if (list === ids) staking = found;
-		} catch (err) {
-			console.error('Failed to look for staking', err);
-		}
-	}
-	$effect(() => {
-		look(ids);
+	const staking = stakingOf(() => ids);
+	const reread = rereads(() => {
+		refreshSeq++;
+		refreshHeldTokens(did);
+		staking.look();
+	});
+	onMount(() => {
+		const timer = setInterval(
+			() => ($heldTokens.failed || $heldTokens.noStakes) && refreshHeldTokens(did),
+			15_000
+		);
+		return () => clearInterval(timer);
 	});
 
 	/** The form for a new token stands in place of the lists: `?new`, so Back works. */
 	const making = $derived(page.url.searchParams.has('new') && filesOpen());
 
 	let host: HTMLDivElement | undefined = $state();
+	let dialog = $state<HelpDialog>();
+	/** One and the same while the account is: the widget reads everything again for a new one. */
+	const wallet = $derived(
+		aioha && username
+			? carefulWallet(aioha, username, async (p) => (await dialog?.help(p)) ?? false)
+			: undefined
+	);
 	let ready = $state(false);
 	// React root + MagiAssets are loaded dynamically so the SSR bundle stays
 	// react-free and the import only runs once we're in the browser.
@@ -100,7 +116,7 @@
 	type TokenInfo = { contractId: string; symbol: string };
 	function tokenActions(info: TokenInfo) {
 		const held = $heldTokens.tokens.find((t) => t.contractId === info.contractId);
-		const title = held && stakeLabel(staking, held, did);
+		const title = held && stakeLabel(staking.found, held, did);
 		if (!held || !title || !createElement) return [];
 		// In words: nobody reads staking out of a lock, and a phone shows no title.
 		const icon = createElement('span', { className: 'words' }, title);
@@ -109,9 +125,12 @@
 
 	$effect(() => {
 		if (!ready || !root || !createElement || !MagiAssets || !username) return;
+		// React asks for the buttons later, where nothing is tracked: without this they only
+		// come up once something else is clicked.
+		void [staking.found, $heldTokens.tokens];
 		root.render(
 			createElement(MagiAssets, {
-				aioha,
+				aioha: wallet,
 				keyType: KeyTypes.Active,
 				username,
 				config: tokenConfig,
@@ -125,7 +144,16 @@
 				// patches/vsc-eco-token-widget.patch. Without a logo: the widget's own initials.
 				tokenIcon: (info: TokenInfo) => knownTokenIcon(info.symbol, info.contractId),
 				tokenActions,
-				refreshSeq
+				refreshSeq,
+				firstTab: 'tokens',
+				explorerBase: vscExplorerBase(),
+				whatCameOf: async (tx: string) => {
+					const came = await whatCameOf(tx);
+					reread();
+					return came;
+				},
+				loadError:
+					'This list cannot be read right now. What you hold is safe on Magi, only the list does not answer. If it stays like this, pick another indexer under Preferences.'
 			})
 		);
 	});
@@ -138,33 +166,49 @@
 <h1>Magi Tokens / NFTs</h1>
 
 {#if making}
-	<p><a href="/custom-tokens">Back to your tokens</a></p>
+	<p class="back"><a href="/custom-tokens">Back to your tokens</a></p>
 	<NewTokenPage />
 {:else}
 	<TokenStart />
 {/if}
 
-{#if !username}
-	<p class="error">Connect a Hive wallet to manage Magi tokens and NFTs.</p>
+{#if !username && !making}
+	{#if auth.status === 'pending'}
+		<p class="muted">Looking for your wallet…</p>
+	{:else if auth.value}
+		<Notice title="This page works with a Hive account.">
+			You are connected with another kind of wallet. Its tokens are in the Portfolio, under Custom.
+			{#snippet actions()}
+				<Button variant="soft" href="/portfolio">Open the Portfolio</Button>
+			{/snippet}
+		</Notice>
+	{:else}
+		<Notice title="Connect a Hive account to see your tokens and NFTs.">
+			{#snippet actions()}
+				<Button variant="primary" onclick={() => openConnect()}>Connect</Button>
+			{/snippet}
+		</Notice>
+	{/if}
 {:else if !ready && !making}
 	<p class="muted">Loading widget…</p>
 {/if}
 
+{#if username && !making && ($heldTokens.failed || $heldTokens.noStakes || staking.failed)}
+	<Notice tone="warn" title="Staking cannot be read right now.">
+		Your tokens and stakes are safe on Magi, only the list does not answer. It is asked again by
+		itself, and then the Stake buttons are back.
+	</Notice>
+{/if}
+
 <!-- Hidden and not removed: React keeps the lists. -->
-<div class:hidden={making}>
+<div class:hidden={making || !username}>
 	<OsaGlow><div bind:this={host} class="widget-host"></div></OsaGlow>
 </div>
 
 <!-- The layout stretches its direct children. -->
 <div class="dialog">
-	<StakeDialog
-		bind:token={open}
-		onchange={() => {
-			refreshSeq++;
-			refreshHeldTokens(did);
-			look(ids);
-		}}
-	/>
+	<HelpDialog bind:this={dialog} />
+	<StakeDialog bind:token={open} onchange={reread} />
 </div>
 
 <style>
@@ -172,8 +216,8 @@
 		color: var(--dash-text-primary);
 		font-family: 'Nunito Sans', sans-serif;
 	}
-	.error {
-		color: var(--dash-text-secondary, #b66);
+	.back {
+		margin: 4px 0 20px;
 	}
 	.muted {
 		color: var(--dash-text-secondary);

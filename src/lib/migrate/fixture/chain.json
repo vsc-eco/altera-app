@@ -13,6 +13,7 @@
 					"asset-leo": null,
 					"lst-block-leo": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-leo": null
@@ -27,18 +28,19 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": null,
 					"stop": null,
-					"s|leo": null
+					"s|leo": null,
+					"v|leo": null
 				}
 			},
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				}
 			]
@@ -50,6 +52,7 @@
 					"asset-leo": null,
 					"lst-block-leo": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-leo": null
@@ -64,18 +67,19 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": null,
 					"stop": null,
-					"s|leo": null
+					"s|leo": null,
+					"v|leo": null
 				}
 			},
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				}
 			]
@@ -87,6 +91,7 @@
 					"asset-leo": null,
 					"lst-block-leo": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-leo": null
@@ -101,7 +106,8 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": null,
 					"stop": null,
-					"s|leo": null
+					"s|leo": null,
+					"v|leo": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": null,
@@ -120,12 +126,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -142,6 +148,7 @@
 					"asset-leo": null,
 					"lst-block-leo": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-leo": null
@@ -156,7 +163,8 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": null,
 					"stop": null,
-					"s|leo": null
+					"s|leo": null,
+					"v|leo": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": null,
@@ -175,12 +183,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -197,6 +205,7 @@
 					"asset-leo": null,
 					"lst-block-leo": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-leo": null
@@ -211,7 +220,8 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": null,
 					"stop": null,
-					"s|leo": null
+					"s|leo": null,
+					"v|leo": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": null,
@@ -251,12 +261,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -278,6 +288,7 @@
 					"asset-leo": null,
 					"lst-block-leo": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-leo": null
@@ -292,7 +303,8 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": null,
 					"stop": null,
-					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78"
+					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78",
+					"v|leo": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": null,
@@ -332,12 +344,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -359,6 +371,7 @@
 					"asset-leo": null,
 					"lst-block-leo": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-leo": null
@@ -373,7 +386,8 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": null,
 					"stop": null,
-					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78"
+					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78",
+					"v|leo": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": "0186a0",
@@ -413,12 +427,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -440,6 +454,7 @@
 					"asset-leo": null,
 					"lst-block-leo": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-leo": null
@@ -454,7 +469,8 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": "31",
 					"stop": null,
-					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78"
+					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78",
+					"v|leo": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": "0186a0",
@@ -494,12 +510,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -521,6 +537,7 @@
 					"asset-leo": null,
 					"lst-block-leo": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-leo": null
@@ -535,7 +552,8 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": "31",
 					"stop": null,
-					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78"
+					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78",
+					"v|leo": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": "0186a0",
@@ -575,12 +593,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -602,6 +620,7 @@
 					"asset-leo": null,
 					"lst-block-leo": "31",
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": "31",
 					"lst-tok-leo": null
@@ -616,7 +635,8 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": "31",
 					"stop": null,
-					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78"
+					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78",
+					"v|leo": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": "0186a0",
@@ -656,12 +676,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -683,6 +703,7 @@
 					"asset-leo": "7b226d617070696e675f636f6e7472616374223a2276736331426254573459755776716b563833674e54485671384a616433784358794a75674d79222c22636861696e223a224d414749222c22646563696d616c73223a337d",
 					"lst-block-leo": "31",
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-leo": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c"
@@ -697,7 +718,8 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": "31",
 					"stop": null,
-					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78"
+					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78",
+					"v|leo": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": "0186a0",
@@ -737,12 +759,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -764,6 +786,7 @@
 					"asset-leo": "7b226d617070696e675f636f6e7472616374223a2276736331426254573459755776716b563833674e54485671384a616433784358794a75674d79222c22636861696e223a224d414749222c22646563696d616c73223a337d",
 					"lst-block-leo": "31",
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-leo": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c"
@@ -778,7 +801,8 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": "31",
 					"stop": null,
-					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78"
+					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78",
+					"v|leo": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": "0186a0",
@@ -826,12 +850,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -858,6 +882,7 @@
 					"asset-leo": "7b226d617070696e675f636f6e7472616374223a2276736331426254573459755776716b563833674e54485671384a616433784358794a75674d79222c22636861696e223a224d414749222c22646563696d616c73223a337d",
 					"lst-block-leo": "31",
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-leo": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c"
@@ -872,7 +897,8 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": "31",
 					"stop": null,
-					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78"
+					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78",
+					"v|leo": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": "0186a0",
@@ -920,12 +946,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -952,6 +978,7 @@
 					"asset-leo": "7b226d617070696e675f636f6e7472616374223a2276736331426254573459755776716b563833674e54485671384a616433784358794a75674d79222c22636861696e223a224d414749222c22646563696d616c73223a337d",
 					"lst-block-leo": "31",
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-leo": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c767363314263346e5144483743415767474239553652567444455a6461567758633364425855"
@@ -966,7 +993,8 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": "31",
 					"stop": null,
-					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78"
+					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78",
+					"v|leo": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": "0186a0",
@@ -1014,12 +1042,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -1046,6 +1074,7 @@
 					"asset-leo": "7b226d617070696e675f636f6e7472616374223a2276736331426254573459755776716b563833674e54485671384a616433784358794a75674d79222c22636861696e223a224d414749222c22646563696d616c73223a337d",
 					"lst-block-leo": "31",
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-leo": "307c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c767363314263346e5144483743415767474239553652567444455a6461567758633364425855"
@@ -1060,7 +1089,8 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": "31",
 					"stop": null,
-					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78"
+					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78",
+					"v|leo": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": "0186a0",
@@ -1108,12 +1138,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -1143,6 +1173,7 @@
 					"asset-newcoin": null,
 					"lst-block-newcoin": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-newcoin": null
@@ -1157,18 +1188,19 @@
 					"r|newcoin": null,
 					"sd|newcoin": null,
 					"stop": null,
-					"s|newcoin": null
+					"s|newcoin": null,
+					"v|newcoin": null
 				}
 			},
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				}
 			]
@@ -1180,6 +1212,7 @@
 					"asset-newcoin": null,
 					"lst-block-newcoin": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-newcoin": null
@@ -1194,7 +1227,8 @@
 					"r|newcoin": null,
 					"sd|newcoin": null,
 					"stop": null,
-					"s|newcoin": null
+					"s|newcoin": null,
+					"v|newcoin": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": null,
@@ -1213,12 +1247,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -1235,6 +1269,7 @@
 					"asset-newcoin": null,
 					"lst-block-newcoin": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-newcoin": null
@@ -1249,7 +1284,8 @@
 					"r|newcoin": null,
 					"sd|newcoin": null,
 					"stop": null,
-					"s|newcoin": null
+					"s|newcoin": null,
+					"v|newcoin": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": null,
@@ -1268,12 +1304,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -1290,6 +1326,7 @@
 					"asset-newcoin": null,
 					"lst-block-newcoin": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": "31",
 					"lst-tok-newcoin": null
@@ -1304,7 +1341,8 @@
 					"r|newcoin": null,
 					"sd|newcoin": null,
 					"stop": null,
-					"s|newcoin": null
+					"s|newcoin": null,
+					"v|newcoin": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": null,
@@ -1323,12 +1361,126 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
+					"owner": "hive:vsc.dao"
+				},
+				{
+					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
+					"code": "bafkreibbimysafnwx2lueiz4eniwh3fhxrg5fq6ujbmxi2xhzhtxdfwoom",
+					"owner": "hive:leo.tokens"
+				}
+			]
+		},
+		{
+			"step": "declined",
+			"state": {
+				"vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr": {
+					"asset-newcoin": null,
+					"lst-block-newcoin": null,
+					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": "4e6f20776562736974652e",
+					"lst-open": "31",
+					"lst-pend-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
+					"lst-tok-newcoin": null
+				},
+				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
+					"b|stake|go:bafkreiaeeoji3om2tpzltircnn72oyfxfqft333utoywmivdhehqvtteri": null,
+					"c|newcoin": null,
+					"e|newcoin": null,
+					"f|newcoin": null,
+					"net": "746573746e6574",
+					"q|newcoin": null,
+					"r|newcoin": null,
+					"sd|newcoin": null,
+					"stop": null,
+					"s|newcoin": null,
+					"v|newcoin": null
+				},
+				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
+					"bal|hive:alice": null,
+					"bal|hive:carol": null,
+					"isInit": "31",
+					"mig": null,
+					"mig_cur": null,
+					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": null,
+					"supply": "00",
+					"token_decimals": "03",
+					"token_max_supply": "0f4240",
+					"token_symbol": "4e4557434f494e"
+				}
+			},
+			"contracts": [
+				{
+					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
+					"owner": "hive:vsc.dao"
+				},
+				{
+					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
+					"owner": "hive:vsc.dao"
+				},
+				{
+					"id": "vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy",
+					"code": "bafkreibbimysafnwx2lueiz4eniwh3fhxrg5fq6ujbmxi2xhzhtxdfwoom",
+					"owner": "hive:leo.tokens"
+				}
+			]
+		},
+		{
+			"step": "approval",
+			"state": {
+				"vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr": {
+					"asset-newcoin": null,
+					"lst-block-newcoin": null,
+					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
+					"lst-open": "31",
+					"lst-pend-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": "31",
+					"lst-tok-newcoin": null
+				},
+				"vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51": {
+					"b|stake|go:bafkreiaeeoji3om2tpzltircnn72oyfxfqft333utoywmivdhehqvtteri": null,
+					"c|newcoin": null,
+					"e|newcoin": null,
+					"f|newcoin": null,
+					"net": "746573746e6574",
+					"q|newcoin": null,
+					"r|newcoin": null,
+					"sd|newcoin": null,
+					"stop": null,
+					"s|newcoin": null,
+					"v|newcoin": null
+				},
+				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
+					"bal|hive:alice": null,
+					"bal|hive:carol": null,
+					"isInit": "31",
+					"mig": null,
+					"mig_cur": null,
+					"owner": "686976653a6c656f2e746f6b656e73",
+					"rw|vsc1BgUAZtUYwKGxivsFHAyu5r8sVEGpZGfwNx": null,
+					"supply": "00",
+					"token_decimals": "03",
+					"token_max_supply": "0f4240",
+					"token_symbol": "4e4557434f494e"
+				}
+			},
+			"contracts": [
+				{
+					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
+					"owner": "hive:vsc.dao"
+				},
+				{
+					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -1345,6 +1497,7 @@
 					"asset-newcoin": "7b226d617070696e675f636f6e7472616374223a2276736331426254573459755776716b563833674e54485671384a616433784358794a75674d79222c22636861696e223a224d414749222c22646563696d616c73223a337d",
 					"lst-block-newcoin": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-newcoin": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c"
@@ -1359,7 +1512,8 @@
 					"r|newcoin": null,
 					"sd|newcoin": null,
 					"stop": null,
-					"s|newcoin": null
+					"s|newcoin": null,
+					"v|newcoin": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": null,
@@ -1378,12 +1532,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -1400,6 +1554,7 @@
 					"asset-newcoin": "7b226d617070696e675f636f6e7472616374223a2276736331426254573459755776716b563833674e54485671384a616433784358794a75674d79222c22636861696e223a224d414749222c22646563696d616c73223a337d",
 					"lst-block-newcoin": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-newcoin": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c"
@@ -1414,7 +1569,8 @@
 					"r|newcoin": null,
 					"sd|newcoin": null,
 					"stop": null,
-					"s|newcoin": null
+					"s|newcoin": null,
+					"v|newcoin": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": null,
@@ -1441,12 +1597,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -1468,6 +1624,7 @@
 					"asset-newcoin": "7b226d617070696e675f636f6e7472616374223a2276736331426254573459755776716b563833674e54485671384a616433784358794a75674d79222c22636861696e223a224d414749222c22646563696d616c73223a337d",
 					"lst-block-newcoin": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-newcoin": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c"
@@ -1482,7 +1639,8 @@
 					"r|newcoin": null,
 					"sd|newcoin": null,
 					"stop": null,
-					"s|newcoin": null
+					"s|newcoin": null,
+					"v|newcoin": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": null,
@@ -1509,12 +1667,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -1536,6 +1694,7 @@
 					"asset-newcoin": "7b226d617070696e675f636f6e7472616374223a2276736331426254573459755776716b563833674e54485671384a616433784358794a75674d79222c22636861696e223a224d414749222c22646563696d616c73223a337d",
 					"lst-block-newcoin": null,
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-newcoin-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-newcoin": "317c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c767363314263346e5144483743415767474239553652567444455a6461567758633364425855"
@@ -1550,7 +1709,8 @@
 					"r|newcoin": null,
 					"sd|newcoin": null,
 					"stop": null,
-					"s|newcoin": null
+					"s|newcoin": null,
+					"v|newcoin": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": null,
@@ -1577,12 +1737,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{
@@ -1607,6 +1767,7 @@
 					"asset-leo": "7b226d617070696e675f636f6e7472616374223a2276736331426254573459755776716b563833674e54485671384a616433784358794a75674d79222c22636861696e223a224d414749222c22646563696d616c73223a337d",
 					"lst-block-leo": "31",
 					"lst-he": "767363314261344d78716d356a4374733151537162664b6a486b6b3444385576696641753531",
+					"lst-no-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-open": "31",
 					"lst-pend-leo-vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": null,
 					"lst-tok-leo": "307c76736331426254573459755776716b563833674e54485671384a616433784358794a75674d797c767363314263346e5144483743415767474239553652567444455a6461567758633364425855"
@@ -1621,7 +1782,8 @@
 					"r|leo": "6c656f2e746f6b656e73",
 					"sd|leo": "31",
 					"stop": null,
-					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78"
+					"s|leo": "76736331426755415a745559774b4778697673464841797535723873564547705a4766774e78",
+					"v|leo": null
 				},
 				"vsc1BbTW4YuWvqkV83gNTHVq8Jad3xCXyJugMy": {
 					"bal|hive:alice": "0186a0",
@@ -1669,12 +1831,12 @@
 			"contracts": [
 				{
 					"id": "vsc1BYV2LHWsK8rqLH4vcMwnPomZnhVc57sWMr",
-					"code": "bafkreifpynyugditibvputqtt2fhyrhp55cd6ucchtprm7pt5f7hr4cykq",
+					"code": "bafkreifrs24l22ps5edaibwjpzn7ztfmwjk4ydn6cc6ibf74up6j2bfyza",
 					"owner": "hive:vsc.dao"
 				},
 				{
 					"id": "vsc1Ba4Mxqm5jCts1QSqbfKjHkk4D8UvifAu51",
-					"code": "bafkreicwch2vwbptjyqferuxmdsjduicl32bfuadi23ofwtv65vpvnswnu",
+					"code": "bafkreidy3xezseolfpz42p3pci5dm7xideiwziffgn32gyvcd567qc6isa",
 					"owner": "hive:vsc.dao"
 				},
 				{

@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import type { Aioha } from '@aioha/aioha';
 	import { openConnect } from '$lib/auth/connectModal';
 	import { getAuth } from '$lib/auth/store';
 	import { sendCalls } from '$lib/magiTransactions/contractCalls';
-	import { awaitL2Result } from '$lib/magiTransactions/l2Result';
+	import { explain, HELP } from '$lib/magiTransactions/problem';
+	import ProblemNotice from '$lib/magiTransactions/ProblemNotice.svelte';
+	import { canMend } from '$lib/magiTransactions/mend';
 	import { formatUnits } from '$lib/pools/listing';
 	import { heRewards, rewardCalls, type HeReward } from '$lib/staking/rewards';
 	import Button from '$lib/ui/Button.svelte';
@@ -14,33 +16,50 @@
 	import Spinner from '$lib/ui/Spinner.svelte';
 	import StatRow from '$lib/ui/StatRow.svelte';
 	import { getHbdAssetName } from '../../client';
-	import { cancelCall, callFor, deploy, DEPLOY_FEE, send, sendBatches } from './calls';
-	import { fetchSnapshot, filesOpen, type Line } from './files';
-	import { preview, tokensOf, type HeToken, type Preview } from './hiveEngine';
+	import { cancelCall, callFor, deploy, DEPLOY_FEE, rcLeft, send, sendBatches } from './calls';
+	import { fetchSnapshot, fetchStatus, filesOpen, type Line, type NameStatus } from './files';
+	import { Flow } from './flow.svelte';
+	import { preview, tokenNamed, tokensOf, type HeToken, type Preview } from './hiveEngine';
 	import { checkLists, type Lists } from './lists';
-	import { readMigration, sameStep, type Migration, type Step } from './state';
+	import LongWait from './LongWait.svelte';
+	import PreviewCard from './PreviewCard.svelte';
+	import { chainNow, markOf, readMigration, type Migration } from './state';
+	import { button, delay, STEPS, text } from './words';
 
 	const auth = $derived(getAuth()());
+	/** Only a Hive wallet has a name here. */
 	const me = $derived(auth.value?.username);
 	const hbd = getHbdAssetName();
 
-	let tokens = $state<HeToken[] | null>(null);
+	/** This account's tokens, and the one of the link, whoever issued it. */
+	let tokens = $state.raw<HeToken[] | null>(null);
 	let symbol = $state('');
-	let m = $state<Migration | null>(null);
-	let seen = $state<Preview | null>(null);
+	let seen = $state.raw<Preview | null>(null);
 	/** The published lists, once they match the chain. */
 	let lists = $state.raw<(Lists & { excluded: Line[] }) | null>(null);
 	let listsFor = '';
-	let busy = $state('');
-	/** Of what was signed, and of the last look at the chain, which mends itself. */
-	let error = $state('');
-	let trouble = $state('');
-	/** The two machines disagreed, which ends the request. */
-	let voided = $state(false);
+	/** Of the service, while the snapshot is on its way or can be asked for. */
+	let status = $state.raw<NameStatus | null>(null);
+	let head = $state(0);
 	let sure = $state(false);
+	let stopping = $state(false);
+	/** A notice signs what was missing. */
+	let mending = $state(false);
+	/** What the last button was, for "try again" after a fix. */
+	let again: () => unknown = () => flow.look();
 	/** What goes on earning when the token goes live, and what cannot yet. */
-	let earn = $state.raw<Awaited<ReturnType<typeof rewardCalls>> | null>(null);
+	let earn = $state.raw<(Awaited<ReturnType<typeof rewardCalls>> & { failed?: boolean }) | null>(
+		null
+	);
 	let withRewards = $state(true);
+
+	const flow = new Flow<Migration>({
+		read,
+		mark: markOf,
+		scope: () => `${me}:${symbol}`
+	});
+	const m = $derived(flow.now);
+	const busy = $derived(!!flow.busy || mending);
 
 	const rate = (r: HeReward) =>
 		`${formatUnits(r.units, r.decimals)} ${r.pays} every ${r.hours === 1 ? 'hour' : `${r.hours} hours`}`;
@@ -62,201 +81,125 @@
 			.slice(0, 20);
 	});
 
-	/** What the list shows. A step without staking is left out. */
-	const STEPS: Array<{ title: string; at: Step[]; staking?: true }> = [
-		{ title: 'Ask for the snapshot', at: ['request'] },
-		{ title: 'Snapshot, by our two machines', at: ['snapshot'] },
-		{ title: 'Create the token contract', at: ['deploy_token'] },
-		{ title: 'Sign the holder list', at: ['start'] },
-		{ title: 'Create the staking contract', at: ['deploy_stake'], staking: true },
-		{ title: 'Sign the staking list', at: ['attach_stake'], staking: true },
-		{ title: 'Copy the balances', at: ['token_batches'] },
-		{ title: 'Copy the stakes', at: ['stake_batches'], staking: true },
-		{ title: 'Go live', at: ['finalize'] },
-		{ title: 'List the token on OsaSwap', at: ['list_token', 'approval'] },
-		{ title: 'Create the pool', at: ['pool', 'init_pool'] },
-		{ title: 'List the pool', at: ['list_pool'] }
-	];
 	const steps = $derived(
 		STEPS.filter((s) => !s.staking || (m?.entry ? m.entry.stake : token?.stakingEnabled))
 	);
 	const current = $derived(
 		m?.step === 'done' ? steps.length : steps.findIndex((s) => m && s.at.includes(m.step))
 	);
-
-	const BUTTON: Partial<Record<Step, string>> = {
-		request: 'Start the migration',
-		deploy_token: `Create the token contract (${DEPLOY_FEE} ${hbd})`,
-		start: 'Sign the holder list',
-		deploy_stake: `Create the staking contract (${DEPLOY_FEE} ${hbd})`,
-		attach_stake: 'Sign the staking list',
-		token_batches: 'Send the next batches',
-		stake_batches: 'Send the next batches',
-		finalize: 'Go live',
-		list_token: 'List the token',
-		init_pool: 'Set up the pool',
-		list_pool: 'List the pool'
-	};
-	const TEXT: Partial<Record<Step, string>> = {
-		closed: 'Moving tokens over is not open yet.',
-		taken: 'Magi already has a token with this name, so this one cannot move over.',
-		unknown: 'This token is not on the list of Hive Engine tokens. Ask us to add it.',
-		stays:
-			'This token stays on Hive Engine. It carries the name of a large coin or is a wrapped coin, and only the real one can have that name here.',
-		not_issuer: 'Only the account that issued this token on Hive Engine can move it.',
-		stopped: 'New migrations are stopped for now. Nothing is lost, try again later.',
-		request:
-			'Your signature sets the moment: everybody gets what they hold on Hive Engine in that block. Tell your holders first. What they buy or sell there afterwards does not count here.',
-		snapshot:
-			'Two machines read every balance at that block and must agree to the last digit. This takes some minutes. You can close the page. They do this three times in five days for a token, after that once a day.',
-		deploy_token:
-			'Check the list above. Then create the contract. You own it. Nobody can move the token before you go live.',
-		start: 'With this signature the contract takes exactly the holder list above, and no other.',
-		deploy_stake: 'This token has staked balances. They go into a contract of their own.',
-		attach_stake: 'With this signature the contract takes exactly the staking list, and no other.',
-		token_batches: 'Anybody may send these, in any number of visits. It goes on where it stopped.',
-		stake_batches: 'Anybody may send these, in any number of visits. It goes on where it stopped.',
-		finalize: 'Every balance is in and adds up. After this everybody can move their tokens.',
-		list_token: 'This puts the token on OsaSwap.',
-		approval: 'magi.dao has to approve this name before it can be traded. Nothing to do for you.',
-		pool: 'We create the pool with HBD for you and pay for it. This takes some minutes.',
-		init_pool: 'This ties the pool to your token.',
-		list_pool: 'The pool starts empty. The first person who adds liquidity sets the price.',
-		done: 'The token is on Magi and on OsaSwap.'
-	};
-	/** Percent of the living supply in contracts that do not give it back. */
-	const stuck = $derived(
-		seen && token ? (seen.inContracts / (Number(token.supply) - seen.burned || 1)) * 100 : 0
-	);
 	const deploying = $derived(m?.step === 'deploy_token' || m?.step === 'deploy_stake');
+	/** Something is on its way that shows up by itself. */
 	const waiting = $derived(
-		!!m && (m.step === 'snapshot' || m.step === 'pool' || (deploying && !!m.sent))
+		!!flow.sent ||
+			(!!m && (['snapshot', 'approval', 'pool'].includes(m.step) || (deploying && !!m.sent)))
 	);
+	/** A click that will get no answer, and is one that can be asked again now. */
+	const unanswered = $derived(
+		m?.step === 'snapshot' &&
+			Number(status?.request) === m.block &&
+			(status?.code === 'often' || status?.code === 'old')
+	);
+	const tooSoon = $derived(!!status?.next && status.next * 1000 > Date.now());
+	const late = $derived(m?.step === 'snapshot' ? delay(status, m, head) : '');
 
-	const words = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
-	async function look() {
-		try {
-			const now = await read();
-			if (now?.step === 'request' && !seen) {
-				const p = await preview(now.symbol);
-				if (now.symbol === symbol) seen = p;
-			}
-			trouble = '';
-			return now;
-		} catch (err) {
-			trouble = words(err);
-		}
-	}
-
-	async function read() {
+	async function read(): Promise<Migration | undefined> {
 		if (!symbol || !me) return;
 		const [asked, account] = [symbol, me];
 		const now = await readMigration(asked, account);
-		if (asked !== symbol || account !== me) return;
-		if (now.step !== 'request') voided = false;
-		else if (m?.step === 'snapshot' && !now.lapsed && busy !== 'cancel') voided = true;
-		m = now;
+		const old = () => asked !== symbol || account !== me;
+		if (old()) return;
+		if (now.step === 'request' || now.step === 'snapshot') {
+			const [s, at] = await Promise.all([
+				fetchStatus(now.name),
+				now.step === 'snapshot' ? chainNow() : null
+			]);
+			if (old()) return;
+			[status, head] = [s, at?.block ?? 0];
+		}
+		if (now.step === 'request' && !seen) void lookAtHiveEngine(asked);
 		if (now.step === 'finalize') {
-			const found = (await heRewards(asked)).stakers;
-			const next = await rewardCalls(now, account, found);
-			if (asked !== symbol || account !== me) return;
+			// Hive Engine being away must not keep the token from going live.
+			const next = await heRewards(asked)
+				.then((r) => rewardCalls(now, account, r.stakers))
+				.catch((err) => {
+					console.error('Could not read the rewards', err);
+					return { calls: [], starts: [], later: [], failed: true };
+				});
+			if (old()) return;
 			earn = next;
 		}
 		const id = now.entry ? `${now.name}/${now.entry.block}` : '';
 		if (id === listsFor || !now.entry) return now;
 		const files = await fetchSnapshot(now.name, now.entry.block);
 		const checked = checkLists(files.holders, files.staking, now.entry, now);
-		if (asked !== symbol) return;
+		if (old()) return;
 		lists = { ...checked, excluded: files.excluded };
 		listsFor = id;
 		return now;
 	}
 
+	async function lookAtHiveEngine(asked: string) {
+		try {
+			const p = await preview(asked);
+			if (asked === symbol) seen = p;
+		} catch (err) {
+			if (asked === symbol) flow.trouble = explain(err);
+		}
+	}
+
 	async function pick(s: string) {
 		symbol = s;
-		m = null;
-		seen = null;
-		earn = null;
-		withRewards = true;
-		lists = null;
-		listsFor = '';
-		error = trouble = '';
-		sure = voided = false;
+		[seen, earn, lists, listsFor, status, head] = [null, null, null, '', null, 0];
+		[withRewards, sure, stopping] = [true, false, false];
+		again = () => flow.look();
+		flow.reset();
 		const url = new URL(location.href);
 		url.searchParams.set('token', s);
 		history.replaceState(history.state, '', url);
-		await look();
+		await flow.look();
 	}
 
-	async function act(
-		shown: Migration,
-		run: (wallet: Aioha, me: string) => Promise<string | void>,
-		what: string
-	) {
-		const wallet = auth.value?.aioha;
-		if (!wallet || !me) return;
-		busy = what;
-		error = '';
+	const copies = (step?: string) => step === 'token_batches' || step === 'stake_batches';
+	/** The page is gone, or the person pressed stop: no more batches. */
+	let left = false;
+	onDestroy(() => (left = true));
+
+	/** One click sends all batches, one transaction after the other. */
+	async function copyAll(wallet: Aioha, account: string) {
+		stopping = false;
+		for (let shown = flow.now; shown && copies(shown.step); shown = flow.now) {
+			const at = shown;
+			const list = at.step === 'stake_batches' ? lists?.stake : lists?.token;
+			if (!list) return;
+			await flow.act('next', at, () => sendBatches(wallet, account, at, list));
+			// Without any of these somebody else was faster, which is fine.
+			if (flow.problem || flow.trouble || flow.sent || stopping || left || account !== me) return;
+		}
+	}
+
+	async function next() {
+		const [shown, wallet, account] = [flow.now, auth.value?.aioha, me];
+		if (!shown || !wallet || !account || flow.busy) return;
+		again = next;
 		sure = false;
-		try {
-			// The screen can be behind the chain: another tab, or a look that failed. A
-			// second deploy costs a second fee, so nothing is signed from memory.
-			const now = await read();
-			if (now && sameStep(now, shown)) {
-				const tx = await run(wallet, me);
-				if (tx) await arrived(tx, shown);
-			}
-		} catch (err) {
-			error = words(err);
-		}
-		await look();
-		busy = '';
-	}
-
-	/**
-	 * Waits until the chain shows what a transaction did. Magi reports it as
-	 * included before it is carried out, and offering the same button in between
-	 * asks for a second signature.
-	 */
-	async function arrived(tx: string, shown: Migration) {
-		for (const end = Date.now() + 120_000; Date.now() < end; ) {
-			const res = await awaitL2Result(tx, { timeoutMs: 0 });
-			const now = await look();
-			// Before the refusal: batches signed twice, or sent by somebody else as well,
-			// fail the second time although the step is done.
-			if (now && !sameStep(now, shown)) return;
-			if (res.state === 'failed') throw new Error(`Magi refused it: ${res.error}`);
-			await new Promise((r) => setTimeout(r, 3000));
-		}
-		throw new Error('Magi has not carried this out yet. Look again in a minute before you retry.');
-	}
-
-	function next() {
-		const shown = m;
-		if (!shown) return;
-		const batches = shown.step === 'stake_batches' ? lists?.stake : lists?.token;
-		return act(
-			shown,
-			(wallet, me) => {
-				if (shown.step === 'deploy_token' || shown.step === 'deploy_stake')
-					return deploy(wallet, me, shown);
-				if (shown.step === 'token_batches' || shown.step === 'stake_batches')
-					return sendBatches(wallet, me, shown, batches!);
-				if (shown.step === 'finalize' && withRewards && earn?.calls.length)
-					return sendCalls(auth.value, [callFor(shown)!, ...earn.calls]);
-				return send(wallet, me, callFor(shown)!);
-			},
-			'next'
-		);
+		if (copies(shown.step)) return copyAll(wallet, account);
+		await flow.act('next', shown, () => {
+			if (shown.step === 'deploy_token' || shown.step === 'deploy_stake')
+				return deploy(wallet, account, shown);
+			if (shown.step === 'finalize' && withRewards && earn?.calls.length)
+				return sendCalls(auth.value, [callFor(shown)!, ...earn.calls]);
+			const step = shown.step === 'snapshot' ? 'request' : shown.step;
+			return send(wallet, account, callFor({ ...shown, step })!, rcLeft(shown));
+		});
 	}
 
 	function cancel() {
-		const shown = m;
+		const [shown, wallet, account] = [flow.now, auth.value?.aioha, me];
 		const call = shown && cancelCall(shown);
-		if (!call) return;
-		if (!sure) sure = true;
-		else return act(shown, (wallet, me) => send(wallet, me, call), 'cancel');
+		if (!call || !wallet || !account) return;
+		if (!sure) return (sure = true);
+		again = cancel;
+		return flow.act('cancel', shown, () => send(wallet, account, call));
 	}
 
 	/** A step after the snapshot signs a list, so the list has to be here and right. */
@@ -264,7 +207,7 @@
 	const progress = $derived.by(() => {
 		if (!lists || m?.batch === undefined) return '';
 		const n = (m.step === 'stake_batches' ? lists.stake : lists.token).payloads.length;
-		return `${m.batch} of ${n} batches are in.`;
+		return `${m.batch} of ${n} ${n === 1 ? 'batch is' : 'batches are'} in.`;
 	});
 
 	// The wallet can sign in after the page is up, or change accounts.
@@ -275,30 +218,55 @@
 	});
 
 	async function load(account: string) {
-		tokens = m = null;
-		symbol = '';
+		[tokens, symbol] = [null, ''];
+		flow.reset();
 		const wanted = new URL(location.href).searchParams.get('token');
 		try {
-			const list = await tokensOf(account);
+			const own = await tokensOf(account);
+			const other =
+				wanted && !own.some((t) => t.symbol === wanted) ? await tokenNamed(wanted) : undefined;
 			if (account !== me) return;
-			tokens = list;
-			trouble = '';
+			tokens = other ? [...own, other] : own;
 			const first =
-				list.find((x) => x.symbol === wanted) ?? (list.length === 1 ? list[0] : undefined);
+				tokens.find((t) => t.symbol === wanted) ?? (tokens.length === 1 ? tokens[0] : undefined);
 			if (first) await pick(first.symbol);
 		} catch (err) {
-			trouble = words(err);
+			if (account === me) flow.trouble = explain(err);
 		}
+	}
+	const lookAgain = () => (tokens ? flow.look() : me ? load(me) : undefined);
+
+	async function disconnect() {
+		const here = location.pathname + location.search;
+		await auth.value?.logout();
+		// Signing out goes to the front page. The person is not done here.
+		location.href = here;
+	}
+
+	let copied = $state(false);
+	async function copyLink() {
+		await navigator.clipboard.writeText(location.href);
+		copied = true;
+		setTimeout(() => (copied = false), 2000);
 	}
 
 	onMount(() => {
+		let n = 0;
 		const timer = setInterval(() => {
-			if (busy || !(waiting || trouble)) return;
-			if (tokens) look();
-			else if (me) load(me);
+			n++;
+			// Money on its way is no reason to stand still: what was signed before it shows up.
+			if (flow.busy || !(waiting || flow.trouble || m?.renewing)) return;
+			// The DAO takes hours or days.
+			if (m?.step === 'approval' && !flow.trouble && n % 10) return;
+			void lookAgain();
 		}, 6000);
 		return () => clearInterval(timer);
 	});
+
+	const goLiveWithout = () => {
+		withRewards = false;
+		return next();
+	};
 </script>
 
 <PageHeader
@@ -307,30 +275,40 @@
 	spacing="page"
 />
 
+{#snippet writeToUs()}
+	<Button variant="soft" href={HELP.href} target="_blank" rel="noopener">{HELP.label}</Button>
+{/snippet}
+
 <div class="stack">
 	{#if !filesOpen() || m?.step === 'closed'}
-		<Notice title={TEXT.closed} />
+		<Notice title="Moving tokens over is not open yet." />
 	{:else if !me}
 		{#if auth.status === 'pending'}
-			<Spinner label="Looking for your wallet" />
-		{:else}
-			<Notice tone="warn" title="Connect the Hive account that issued the token.">
-				{#if auth.value}You are connected with another wallet. Disconnect it first.{/if}
+			<Spinner show label="Looking for your wallet" />
+		{:else if auth.value}
+			<Notice tone="warn" title="This needs the Hive account that issued the token.">
+				You are connected with another kind of wallet.
+				{#snippet actions()}
+					<Button variant="soft" onclick={disconnect}>Disconnect it</Button>
+				{/snippet}
 			</Notice>
-			{#if !auth.value}
-				<Button variant="primary" onclick={() => openConnect()}>Connect</Button>
-			{/if}
+		{:else}
+			<Notice tone="warn" title="Connect the Hive account that issued the token." />
+			<Button variant="primary" onclick={() => openConnect()}>Connect</Button>
 		{/if}
 	{:else}
-		{#each [error, trouble].filter(Boolean) as text (text)}
-			<Notice tone="error">{text}</Notice>
-		{/each}
+		{#if flow.trouble}
+			<ProblemNotice problem={flow.trouble} onretry={lookAgain} />
+		{/if}
 
 		<Card title="Your tokens on Hive Engine">
 			{#if !tokens}
-				{#if !trouble}<Spinner label="Asking Hive Engine" />{/if}
+				{#if !flow.trouble}<Spinner show label="Asking Hive Engine" />{/if}
 			{:else if !tokens.length}
-				<p>@{me} has issued no token on Hive Engine.</p>
+				<p>
+					@{me} has issued no token on Hive Engine. If another account of yours did, switch to it at the
+					top right.
+				</p>
 			{:else}
 				<div class="tokens">
 					{#each tokens as t (t.symbol)}
@@ -338,8 +316,10 @@
 							type="button"
 							class="token"
 							aria-pressed={t.symbol === symbol}
-							disabled={!!busy}
-							onclick={() => pick(t.symbol)}><b>{t.symbol}</b> {t.name}</button
+							disabled={busy}
+							onclick={() => pick(t.symbol)}
+							><b>{t.symbol}</b>
+							{t.issuer === me ? t.name : `of @${t.issuer}`}</button
 						>
 					{/each}
 				</div>
@@ -348,90 +328,7 @@
 
 		{#if m && token}
 			{#if m.step === 'request'}
-				<Card title="What will move">
-					<div class="notices">
-						{#if m.lapsed}
-							<Notice tone="warn">Your last request is more than a day old. Ask again.</Notice>
-						{/if}
-						{#if voided}
-							<Notice tone="warn" title="Our two machines did not get the same list.">
-								Nothing was written. We have been called and are looking into it, so please wait for
-								us before you ask again.
-							</Notice>
-						{/if}
-						{#if m.byApproval}
-							<Notice tone="warn" title={`magi.dao has to approve ${m.name.toUpperCase()}.`}>
-								The token moves over like any other, but it cannot be traded before that. A large
-								coin has this name, or a bridge links the token to another chain. If you run that
-								bridge, close the Hive Engine side first. Otherwise the old and the new token both
-								claim the same coins.
-							</Notice>
-						{/if}
-						{#if seen?.rewards.length}
-							<Notice
-								tone="warn"
-								title={`Rewards for ${seen.rewards.join(' and for ')} do not move.`}
-							>
-								Balances and stakes do. Hive Engine goes on paying these rewards in the old token,
-								and nothing earned there after your click counts here.
-							</Notice>
-						{/if}
-						{#if seen && stuck >= 1}
-							<Notice
-								tone="warn"
-								title={`${stuck.toFixed(stuck < 10 ? 1 : 0)}% of all ${token.symbol} is in Hive Engine contracts and does not move.`}
-							>
-								It is in: {seen.contracts.join(', ')}. You cannot mint it here later either. What
-								you can take out or pay out there, do that before you click.
-							</Notice>
-						{/if}
-					</div>
-					{#if seen}
-						<StatRow label="Holders" value={seen.holders.toLocaleString('en-US')} />
-						{#if token.stakingEnabled}
-							<StatRow label="With staked tokens" value={seen.stakers.toLocaleString('en-US')} />
-						{/if}
-						{#each seen.earn as r (r.pays + r.staked)}
-							<StatRow
-								label={r.staked === symbol ? 'Stakers earn' : `Stakers of ${r.staked} earn`}
-								hint={`The same amounts go on here from the day the ${r.pays === r.staked ? 'token is' : 'two tokens are'} live. Shared by stake at all times, without the lottery.`}
-								value={rate(r)}
-							/>
-						{/each}
-						<StatRow
-							label="In Hive Engine pools"
-							hint="Goes to the owners of the pool shares, by their share. The other side of the pool stays on Hive Engine."
-							value={seen.inPools.toLocaleString('en-US')}
-						/>
-						<StatRow
-							label="In open sell orders"
-							hint="Goes back to the sellers."
-							value={seen.inOrders.toLocaleString('en-US')}
-						/>
-						<StatRow
-							label="In other Hive Engine contracts (left out)"
-							hint="Reward pools, distributions and the like. It stays there, also after your click."
-							value={seen.inContracts.toLocaleString('en-US')}
-						/>
-						<StatRow
-							label="Burned (left out)"
-							hint="What @null holds."
-							value={seen.burned.toLocaleString('en-US')}
-						/>
-						<StatRow
-							label="Fees"
-							value={`${token.stakingEnabled ? '10 or 20' : '10'} ${hbd}`}
-							hint="10 for the token and its pool together, and 10 more only if the token has staked balances. Paid from your Hive account."
-						/>
-						<StatRow
-							label="RC to copy the balances"
-							hint="RC come back by themselves within 5 days. HBD on your Magi account counts as RC, 1 HBD is 1,000, and comes back the same way."
-							value={`about ${seen.rc.toLocaleString('en-US')}`}
-						/>
-					{:else}
-						<Spinner label="Asking Hive Engine" />
-					{/if}
-				</Card>
+				<PreviewCard {m} {me} {token} {seen} {status} bind:busy={mending} />
 			{/if}
 
 			{#if m.entry && lists}
@@ -440,7 +337,7 @@
 					<StatRow label="Given out" value={amount(m.entry.total)} strong />
 					<StatRow label="Of it staked" value={amount(m.entry.staked)} />
 					<StatRow
-						label="You can mint later"
+						label="Can be minted later"
 						hint="What was left to issue on Hive Engine. Burned tokens stay burned."
 						value={amount(m.entry.maxSupply - m.entry.total)}
 					/>
@@ -478,14 +375,19 @@
 					</ol>
 				{/if}
 				<p class="text">
-					{TEXT[m.step]}
+					{late || text(m, me, token.issuer)}
 					{progress}
-					{#if deploying && m.sent}The contract is on its way.{/if}
-					{#if deploying && m.lost}
-						The last try did not come through. If your Hive account paid for it, the {DEPLOY_FEE}
-						{hbd} are on your Magi account now.
-					{/if}
 				</p>
+				{#if deploying && m.failed === 'refused' && !m.sent}
+					<p class="text">
+						Magi did not take the last contract. Its {DEPLOY_FEE}
+						{hbd} are on your Magi account, nothing is lost. Try again: if your Hive wallet needs them,
+						the page brings them over.
+					</p>
+				{:else if deploying && m.failed === 'never' && !m.sent}
+					<p class="text">Hive did not take the last try, and nothing was paid. Sign again.</p>
+				{/if}
+
 				{#if m.step === 'finalize' && earn}
 					{#each earn.starts as r (r.pays + r.staked)}
 						<label class="earn">
@@ -500,54 +402,112 @@
 							Magi and their owners say so.
 						</p>
 					{/each}
+					{#if earn.failed}
+						<p class="note">
+							Hive Engine does not say now what stakers earn there. You can go live all the same and
+							start it later: Portfolio, Stake, "What stakers earn".
+						</p>
+					{/if}
 				{/if}
-				{#if waiting}
-					<Spinner label="Waiting" />
-				{:else if BUTTON[m.step]}
+
+				{#if flow.problem}
+					<div class="problem">
+						<ProblemNotice
+							problem={flow.problem}
+							onretry={() => again()}
+							inline={!waiting}
+							bind:busy={mending}
+						/>
+						{#if m.step === 'finalize' && withRewards && earn?.calls.length}
+							<Button variant="ghost" disabled={busy} onclick={goLiveWithout}
+								>Go live without the rewards, and start them later</Button
+							>
+						{/if}
+						{#if copies(m.step)}
+							<p class="note">
+								Somebody else can go on from here too, from any Hive account with RC on Magi.
+								<button type="button" class="link" onclick={copyLink}
+									>{copied ? 'Copied' : 'Copy the link'}</button
+								>
+							</p>
+						{/if}
+					</div>
+				{/if}
+
+				{#if flow.sent && !flow.busy}
+					<Spinner show label="Signed. Waiting for Magi to carry it out" />
+				{:else if m.sent}
+					<Spinner show label="The contract is on its way. This takes about a minute" />
+				{:else if m.renewing && deploying}
+					<Spinner show label="Magi changed its witnesses. New files come within minutes" />
+				{:else if waiting && !flow.busy}
+					<Spinner show label="Waiting" />
+				{/if}
+				{#if m.step === 'approval' || m.step === 'pool'}
+					<div class="cancel">{@render writeToUs()}</div>
+				{:else if m.step !== 'snapshot' && !flow.busy && (flow.sent || m.sent || (m.renewing && deploying))}
+					<LongWait what={markOf(m)} />
+				{/if}
+				{#if (!waiting || flow.busy || unanswered) && !(m.renewing && deploying) && !m.sent && (button(m.step) || unanswered)}
 					<Button
-						variant="primary"
-						loading={busy === 'next'}
-						disabled={!!busy ||
-							!!trouble ||
+						variant={canMend(flow.problem?.fix) ? 'secondary' : 'primary'}
+						full
+						loading={flow.busy === 'next'}
+						disabled={busy ||
+							!!flow.trouble ||
 							(needsLists && !lists) ||
 							(m.step === 'finalize' && !earn) ||
-							(m.step === 'request' && !seen)}
-						onclick={next}>{BUTTON[m.step]}</Button
+							(m.step === 'request' && (!seen || tooSoon)) ||
+							(m.step === 'snapshot' && tooSoon)}
+						onclick={next}
+						>{m.step === 'snapshot' ? 'Ask for a new snapshot' : button(m.step)}</Button
 					>
+					{#if copies(m.step) && flow.busy === 'next'}
+						<div class="cancel">
+							<Button variant="ghost" disabled={stopping} onclick={() => (stopping = true)}
+								>{stopping ? 'Stopping after this one' : 'Stop after this one'}</Button
+							>
+						</div>
+					{/if}
 				{:else if m.step === 'done'}
 					<p class="note">
 						Holders see it in their Portfolio under Custom{m.stake ? ', and stake it there' : ''}.
-						{m.stake ? '' : 'You can add staking there too.'}
+						{m.stake ? '' : 'You can add staking there too.'} The pool is still empty: the first liquidity
+						sets the price.
 					</p>
-					<Button variant="primary" href="/pools?kind=custom">Open the pools</Button>
+					<Button variant="primary" href="/pools?kind=custom">Add the first liquidity</Button>
+				{:else if ['taken', 'unknown', 'stays', 'not_issuer', 'declined'].includes(m.step) && !waiting}
+					{@render writeToUs()}
 				{/if}
-				{#if cancelCall(m) && !m.sent}
+				{#if m.step === 'declined'}<div class="cancel">{@render writeToUs()}</div>{/if}
+				{#if cancelCall(m) && !m.sent && !flow.sent && !m.helper}
 					<div class="cancel">
 						<Button
 							variant="ghost"
-							loading={busy === 'cancel'}
-							disabled={!!busy || !!trouble}
+							loading={flow.busy === 'cancel'}
+							disabled={busy || !!flow.trouble}
 							onclick={cancel}
 						>
 							{sure
-								? 'Really cancel? What you paid for contracts does not come back.'
+								? m.step === 'snapshot' || m.step === 'deploy_token'
+									? 'Really take it back? It costs nothing, and you can start again.'
+									: m.step === 'start'
+										? 'Really take it back? The contract you paid for is used when you start again.'
+										: `Really cancel? The contracts you paid for cannot be used again, and a new start costs new fees.`
 								: 'Cancel this migration'}
 						</Button>
 					</div>
 				{/if}
 			</Card>
+		{:else if token && !flow.trouble}
+			<Spinner show label="Looking where it stands" />
 		{/if}
 	{/if}
 </div>
 
 <style>
-	.notices:not(:empty) {
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-		margin-bottom: 10px;
-	}
 	.stack {
+		line-height: 1.45;
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
@@ -605,6 +565,24 @@
 		margin-top: 0.75rem;
 	}
 	summary {
+		cursor: pointer;
+	}
+	.problem {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		margin: 0 0 1rem;
+	}
+	.problem .note {
+		margin: 0;
+	}
+	.link {
+		padding: 0;
+		border: none;
+		background: none;
+		color: var(--dash-text-primary);
+		font: inherit;
+		text-decoration: underline;
 		cursor: pointer;
 	}
 	.cancel {

@@ -33,13 +33,19 @@ export type HeldTokensState = {
 	did: string | null;
 	/** True once a fetch has completed for `did` — tells "none" from "not yet". */
 	loaded: boolean;
+	/** The indexer did not answer the last time. `tokens` are of the time before, if any:
+	 *  an empty list would tell a holder that their tokens are gone. */
+	failed: boolean;
+	/** Only the stakes did not come: a token that is all staked can be missing. */
+	noStakes?: boolean;
 };
 
 export const heldTokens = writable<HeldTokensState>({
 	tokens: [],
 	loading: false,
 	did: null,
-	loaded: false
+	loaded: false,
+	failed: false
 });
 
 /**
@@ -59,7 +65,9 @@ async function fetchBalanceRows(did: string): Promise<Map<string, number>> {
 		}
 	`;
 	const data = await hasuraQuery(query, { account: did });
-	const rows = (data?.magi_token_balances ?? []) as Array<{
+	// An answer with an error in it has no data, and must not read as "none".
+	if (!data?.magi_token_balances) throw new Error('The indexer did not answer.');
+	const rows = data.magi_token_balances as Array<{
 		contract_id: string;
 		balance: number | string;
 	}>;
@@ -72,32 +80,35 @@ async function fetchBalanceRows(did: string): Promise<Map<string, number>> {
  * A balance row whose contract the registry does not know is DROPPED rather
  * than shown raw: without `decimals` the amount cannot be rendered at all, and
  * a count of smallest units labelled as whole tokens would be wrong by orders
- * of magnitude. Never throws.
+ * of magnitude. Throws when the indexer does not answer.
  */
-export async function fetchHeldTokens(did: string): Promise<HeldToken[]> {
-	if (!did) return [];
-	try {
-		const [balances, registry, staked] = await Promise.all([
-			fetchBalanceRows(did),
-			fetchTokenRegistry(),
-			// Without this the rest of the list still stands.
-			fetchStakedIn(did).catch((err) => {
-				console.error('Failed to look for staked tokens', err);
-				return {} as Record<string, unknown>;
-			})
-		]);
-		const out: HeldToken[] = [];
-		for (const entry of registry) {
-			const raw = balances.get(entry.contractId) ?? 0;
-			if (raw <= 0 && !staked[entry.contractId]) continue;
-			out.push({ ...entry, raw });
-		}
-		out.sort((a, b) => a.label.localeCompare(b.label) || a.contractId.localeCompare(b.contractId));
-		return out;
-	} catch (err) {
-		console.error('Failed to fetch held Magi tokens', err);
-		return [];
+export async function fetchHeldTokens(
+	did: string
+): Promise<{ tokens: HeldToken[]; noStakes: boolean }> {
+	let noStakes = false;
+	const [balances, known, staked] = await Promise.all([
+		fetchBalanceRows(did),
+		fetchTokenRegistry(),
+		// Without this the rest of the list still stands.
+		fetchStakedIn(did).catch((err) => {
+			console.error('Failed to look for staked tokens', err);
+			noStakes = true;
+			return {} as Record<string, unknown>;
+		})
+	]);
+	// The registry is kept from the first look. A token made since is not in it.
+	const has = new Set(known.map((t) => t.contractId));
+	const held = [...balances.keys(), ...Object.keys(staked)];
+	const registry = held.every((id) => has.has(id)) ? known : await fetchTokenRegistry(true);
+	if (held.length && !registry.length) throw new Error('The indexer did not answer.');
+	const out: HeldToken[] = [];
+	for (const entry of registry) {
+		const raw = balances.get(entry.contractId) ?? 0;
+		if (raw <= 0 && !staked[entry.contractId]) continue;
+		out.push({ ...entry, raw });
 	}
+	out.sort((a, b) => a.label.localeCompare(b.label) || a.contractId.localeCompare(b.contractId));
+	return { tokens: out, noStakes };
 }
 
 /** DID of the most recent refresh, so an earlier in-flight response that lands
@@ -109,11 +120,20 @@ let latestDid: string | null = null;
 export async function refreshHeldTokens(did: string): Promise<void> {
 	latestDid = did || null;
 	if (!did) {
-		heldTokens.set({ tokens: [], loading: false, did: null, loaded: true });
+		heldTokens.set({ tokens: [], loading: false, did: null, loaded: true, failed: false });
 		return;
 	}
-	heldTokens.update((s) => ({ ...s, loading: true, did, loaded: s.did === did && s.loaded }));
-	const tokens = await fetchHeldTokens(did);
-	if (latestDid !== did) return;
-	heldTokens.set({ tokens, loading: false, did, loaded: true });
+	heldTokens.update((s) =>
+		s.did === did
+			? { ...s, loading: true }
+			: { ...s, tokens: [], loading: true, did, loaded: false }
+	);
+	try {
+		const { tokens, noStakes } = await fetchHeldTokens(did);
+		if (latestDid === did)
+			heldTokens.set({ tokens, noStakes, loading: false, did, loaded: true, failed: false });
+	} catch (err) {
+		console.error('Failed to fetch held Magi tokens', err);
+		if (latestDid === did) heldTokens.update((s) => ({ ...s, loading: false, failed: true }));
+	}
 }

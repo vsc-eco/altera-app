@@ -64,7 +64,10 @@ async function rows<T>(
 			}`,
 			{ where, offset: out.length }
 		);
-		if (errors || !data) throw new Error(errors?.[0]?.message ?? 'The indexer did not answer.');
+		if (errors || !data) {
+			console.error(`The indexer on ${view}:`, errors);
+			throw new Error('The indexer did not answer.');
+		}
 		out.push(...data[view]);
 		if (data[view].length < 100) break;
 	}
@@ -118,13 +121,15 @@ type Candidate = {
 	init_block: number | string;
 };
 
+const heList = async () => (await readState(DEX_ROUTER_CONTRACT_ID, ['lst-he']))['lst-he'];
+
 /**
  * The staking contract of each of these tokens that has one, by token contract. The
  * oldest one with approved code is it: a contract with that code only takes a token
  * whose owner says so, and a migration makes its own before the token is live.
  */
 async function pick(where: object): Promise<Record<string, Staking>> {
-	const list = (await readState(DEX_ROUTER_CONTRACT_ID, ['lst-he']))['lst-he'];
+	const list = await heList();
 	if (!list) return {};
 	const found = await rows<Candidate>(
 		'magi_token_staking',
@@ -174,6 +179,8 @@ export const stakeLabel = (
 
 /** Staking contracts this account has or had something in, by token contract. */
 export async function fetchStakedIn(did: string): Promise<Record<string, Staking>> {
+	// Before there is a list there is no staking, and older indexers do not know the view.
+	if (!(await heList())) return {};
 	const mine = await rows<{ contract_id: string }>(
 		'magi_token_stake_rows',
 		'contract_id',

@@ -34,6 +34,26 @@ export const fetchIconNames = async (): Promise<string[]> =>
 	(await get('icons/names.json', 'default')).json();
 export const iconUrl = (name: string) => `${base()}/icons/${name}.png`;
 
+/** Of one name, see service.go. */
+export type NameStatus = {
+	/** The click's block. */
+	request?: string;
+	code?: 'soon' | 'other' | 'often' | 'issuer' | 'staking' | 'old' | 'trouble';
+	/** Clicks that are still answered at once. */
+	left: number;
+	/** With none left: when a click is answered again, in unix seconds. */
+	next?: number;
+};
+
+/** Why a snapshot is still to come. Without an answer the page just does not say. */
+export const fetchStatus = async (name: string): Promise<NameStatus | null> => {
+	try {
+		return (await (await get('status.json')).json()).names?.[name] ?? null;
+	} catch {
+		return null;
+	}
+};
+
 export type Line = { account: string; amount: string; reason: string };
 
 /** The snapshot's files. The lists still have to pass `checkLists`. */

@@ -20,8 +20,10 @@ export type L2Result =
 	| { state: 'confirmed'; status: string }
 	| { state: 'failed'; status: string; error: string }
 	/** Still unprocessed when we stopped waiting. Not a failure: Magi anchors
-	 *  L1 ops a block or two behind, and a slow node is not a refusal. */
-	| { state: 'pending' }
+	 *  L1 ops a block or two behind, and a slow node is not a refusal.
+	 *  `unseenAt`: the node does not know the transaction at all, and has read
+	 *  Hive up to this block. */
+	| { state: 'pending'; unseenAt?: number }
 	/** The lookup itself did not work. Distinct from `pending` so the UI can
 	 *  say "couldn't check" rather than "still waiting". */
 	| { state: 'unknown'; reason: string };
@@ -33,12 +35,15 @@ const QUERY = `
 			status
 			error
 		}
+		localNodeInfo {
+			last_processed_block
+		}
 	}
 `;
 
 type Row = { id: string; status: string | null; error: string | null };
 
-async function readOnce(txId: string): Promise<Row | null | 'error'> {
+async function readOnce(txId: string): Promise<{ row?: Row; block?: number } | 'error'> {
 	try {
 		const res = await fetch(GQL_PROXY_VSC, {
 			method: 'POST',
@@ -49,7 +54,9 @@ async function readOnce(txId: string): Promise<Row | null | 'error'> {
 		const json = await res.json();
 		if (json.errors?.length) return 'error';
 		const rows = (json.data?.findTransaction ?? []) as Row[];
-		return rows[0] ?? null;
+		// One answer from one node: another can be further on, or behind.
+		const block = Number(json.data?.localNodeInfo?.last_processed_block) || undefined;
+		return { row: rows[0], block };
 	} catch {
 		return 'error';
 	}
@@ -84,8 +91,9 @@ export async function awaitL2Result(
 	let sawError = false;
 	for (;;) {
 		if (signal?.aborted) return { state: 'pending' };
-		const row = await readOnce(txId);
-		if (row === 'error') {
+		const read = await readOnce(txId);
+		const { row, block } = read === 'error' ? {} : read;
+		if (read === 'error') {
 			sawError = true;
 		} else if (row && isSettled(row.status)) {
 			const status = (row.status ?? '').toUpperCase();
@@ -103,7 +111,7 @@ export async function awaitL2Result(
 		if (Date.now() + intervalMs >= deadline) {
 			return sawError
 				? { state: 'unknown', reason: "Couldn't reach the Magi node to check the result." }
-				: { state: 'pending' };
+				: { state: 'pending', ...(!row && block && { unseenAt: block }) };
 		}
 		await new Promise((r) => setTimeout(r, intervalMs));
 	}

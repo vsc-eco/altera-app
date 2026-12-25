@@ -17,6 +17,7 @@ async function all<T>(contract: string, table: string, query: object): Promise<T
 
 export type HeToken = {
 	symbol: string;
+	issuer: string;
 	name: string;
 	precision: number;
 	maxSupply: string;
@@ -26,6 +27,8 @@ export type HeToken = {
 };
 
 export const tokensOf = (issuer: string) => heFind<HeToken>('tokens', 'tokens', { issuer });
+export const tokenNamed = async (symbol: string): Promise<HeToken | undefined> =>
+	(await heFind<HeToken>('tokens', 'tokens', { symbol }))[0];
 
 type Balance = { account: string } & Record<
 	'balance' | 'stake' | 'pendingUnstake' | 'delegationsOut' | 'pendingUndelegations',
@@ -38,7 +41,11 @@ const sum = (xs: Array<string | undefined>) => xs.reduce((n, x) => n + Number(x 
 const some = (x: string | undefined) => Number(x ?? 0) > 0;
 
 /** RC of a batch per holder or staking line, measured over 408 real tokens. */
-const RC_PER_ROW = 27;
+export const RC_PER_ROW = 27;
+/** RC of all other steps together, measured on testnet with a token that has staking. */
+export const RC_STEPS = 4_500;
+/** Rows in a batch (he-migration migrate.Build). */
+const [HOLDERS_A_BATCH, LINES_A_BATCH] = [100, 60];
 
 export type Preview = {
 	holders: number;
@@ -53,7 +60,8 @@ export type Preview = {
 	earn: HeReward[];
 	/** Hive Engine pays out new tokens for these too, and that does not come over. */
 	rewards: Array<'posts and votes' | 'NFTs or pool shares'>;
-	/** About what all batches need. */
+	/** About how many batches, and what all steps need. */
+	batches: number;
 	rc: number;
 };
 
@@ -93,6 +101,7 @@ export async function preview(symbol: string): Promise<Preview> {
 			...(mining.other ? (['NFTs or pool shares'] as const) : [])
 		],
 		earn: mining.stakers,
-		rc: (liquid.length + staked.length) * RC_PER_ROW
+		batches: Math.ceil(liquid.length / HOLDERS_A_BATCH) + Math.ceil(staked.length / LINES_A_BATCH),
+		rc: (liquid.length + staked.length) * RC_PER_ROW + RC_STEPS
 	};
 }

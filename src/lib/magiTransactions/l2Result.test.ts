@@ -8,7 +8,10 @@ const node = (...rows: Array<{ status: string; error?: string } | null>) =>
 		vi.fn(async () => {
 			const row = rows.length > 1 ? rows.shift() : rows[0];
 			return Response.json({
-				data: { findTransaction: row ? [{ id: 'x', error: null, ...row }] : [] }
+				data: {
+					findTransaction: row ? [{ id: 'x', error: null, ...row }] : [],
+					localNodeInfo: { last_processed_block: 77 }
+				}
 			});
 		})
 	);
@@ -27,5 +30,9 @@ describe('awaitL2Result', () => {
 		node({ status: 'INCLUDED' });
 		expect(await wait(20)).toEqual({ state: 'pending' });
 		expect(await wait(0)).toEqual({ state: 'pending' });
+	});
+	it('says how far a node has read that does not know it', async () => {
+		node(null);
+		expect(await wait(0)).toEqual({ state: 'pending', unseenAt: 77 });
 	});
 });

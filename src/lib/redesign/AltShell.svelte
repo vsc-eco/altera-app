@@ -15,6 +15,7 @@
 	import { openConnect } from '$lib/auth/connectModal';
 	import { switchUserPanelOpen } from '$lib/auth/switchUserStore';
 	import { isPublicRoute } from './publicRoutes';
+	import { deskOf } from '$lib/approvals/approvals';
 	import { filesOpen } from '$lib/migrate/files';
 	import { compactCount, formatAmountGrouped, maxRc } from '$lib/calc';
 	import { onMount, type Snippet } from 'svelte';
@@ -171,7 +172,22 @@
 		 */
 		{ href: '/stake', title: 'Stake HBD', hint: 'Earn yield on your HBD' }
 	];
-	const marketItems = [
+	/** The account signs for magi.dao. Looked up when the menu opens, as few people do. */
+	let decides = $state(false);
+	let lookedUp: string | undefined;
+	$effect(() => {
+		const me = auth.value?.username;
+		if (menu !== 'market' || !filesOpen() || lookedUp === me) return;
+		[lookedUp, decides] = [me, false];
+		if (!me) return;
+		deskOf(me).then(
+			(d) => {
+				if (lookedUp === me) decides = d.mine !== 'no';
+			},
+			() => (lookedUp = undefined)
+		);
+	});
+	const marketItems = $derived([
 		{ href: '/custom-tokens', title: 'Magi Tokens / NFTs', hint: 'What you hold' },
 		{ href: '/market', title: 'Magi Market', hint: 'Buy and sell' },
 		...(filesOpen()
@@ -179,8 +195,11 @@
 					{ href: '/custom-tokens?new', title: 'Make a new token', hint: 'With its own pool' },
 					{ href: '/migrate', title: 'Move from Hive Engine', hint: 'Bring your token over' }
 				]
+			: []),
+		...(decides
+			? [{ href: '/approvals', title: 'Approvals', hint: 'Tokens that wait for you' }]
 			: [])
-	];
+	]);
 
 	/**
 	 * Does this device have a pointer that can hover?

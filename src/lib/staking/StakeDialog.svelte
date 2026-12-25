@@ -9,21 +9,26 @@
 </script>
 
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { X } from '@lucide/svelte';
 	import { getAuth } from '$lib/auth/store';
 	import { sendCalls, type Call } from '$lib/magiTransactions/contractCalls';
 	import { awaitL2Result } from '$lib/magiTransactions/l2Result';
+	import { neverTaken } from '$lib/magiTransactions/needs';
+	import { explain, Problem, refusedAfter } from '$lib/magiTransactions/problem';
+	import ProblemNotice from '$lib/magiTransactions/ProblemNotice.svelte';
+	import { canMend } from '$lib/magiTransactions/mend';
 	import { DEPLOY_FEE, deployBuild } from '$lib/migrate/calls';
 	import { filesOpen } from '$lib/migrate/files';
-	import { chainNow, deployed, hasStaking } from '$lib/migrate/state';
+	import LongWait from '$lib/migrate/LongWait.svelte';
+	import { chainNow, deployed, hasStaking, type DeployState } from '$lib/migrate/state';
 	import { formatUnits } from '$lib/pools/listing';
 	import Button from '$lib/ui/Button.svelte';
 	import Notice from '$lib/ui/Notice.svelte';
 	import Segmented from '$lib/ui/Segmented.svelte';
 	import Spinner from '$lib/ui/Spinner.svelte';
 	import StatRow from '$lib/ui/StatRow.svelte';
-	import { getHbdAssetName } from '../../client';
+	import { getHbdAssetName, vscNetworkId } from '../../client';
 	import {
 		cancelCalls,
 		claimCalls,
@@ -63,7 +68,7 @@
 	let liquid = $state(0n);
 	let owner = $state('');
 	/** The owner's own staking contract, deployed and not open yet. */
-	let fresh = $state<{ id?: string; sent?: boolean; lost?: boolean; on?: boolean }>({});
+	let fresh = $state<{ id?: string; on?: boolean } & DeployState>({});
 	let loaded = $state(false);
 
 	let mode = $state<'stake' | 'unstake' | 'delegate'>('stake');
@@ -74,9 +79,40 @@
 	let days = $state('28');
 	let parts = $state('4');
 	let busy = $state('');
-	let error = $state('');
-	let trouble = $state('');
+	let problem = $state.raw<Problem | null>(null);
+	let trouble = $state.raw<Problem | null>(null);
+	/** The node is behind, and does not know of the last signature yet. */
+	let late = $state.raw<Problem | null>(null);
 	let done = $state('');
+	/** A notice signs what was missing. */
+	let mending = $state(false);
+	/** The last click. None after a reload: then the form is what is left. */
+	let again = $state.raw<(() => unknown) | undefined>();
+
+	/**
+	 * Signed, and Magi has not said what came of it. Kept in this browser: a stake that is
+	 * on its way still shows as free, and must not be signed a second time.
+	 */
+	type Sent = { tx: string; at: number; after: string };
+	let sent = $state.raw<Sent | null>(null);
+	const sentKey = (contract: string) => `stake-sent:${vscNetworkId}:${did}:${contract}`;
+	function keep(contract: string, s: Sent | null) {
+		if (token?.contractId === contract) sent = s;
+		try {
+			if (s) localStorage.setItem(sentKey(contract), JSON.stringify(s));
+			else localStorage.removeItem(sentKey(contract));
+		} catch {
+			// a full or closed storage: this window still knows
+		}
+	}
+	function kept(contract: string): Sent | null {
+		try {
+			return JSON.parse(localStorage.getItem(sentKey(contract)) ?? 'null') as Sent | null;
+		} catch {
+			return null;
+		}
+	}
+	const blocked = $derived(!!busy || !!sent || mending);
 
 	const show = (units: bigint) => `${formatUnits(units, token?.decimals ?? 0)} ${token?.label}`;
 	const most = $derived(mode === 'stake' ? liquid : (stake?.own ?? 0n));
@@ -122,9 +158,9 @@
 			if (mark !== look) return;
 			[staking, stake, liquid, owner, fresh] = [s, rows, has.liquid, has.owner, next];
 			rewards = earned;
-			[loaded, trouble] = [true, ''];
+			[loaded, trouble] = [true, null];
 		} catch (e) {
-			if (mark === look) trouble = e instanceof Error ? e.message : String(e);
+			if (mark === look) trouble = explain(e);
 		}
 	}
 
@@ -132,38 +168,69 @@
 		if (!token) return;
 		look++;
 		[staking, stake, liquid, owner, fresh, loaded] = [null, null, 0n, '', {}, false];
-		[mode, text, busy, error, trouble, done] = ['stake', '', '', '', '', ''];
-		[rewards, to, pay, hours] = [[], '', '', '24'];
+		[mode, text, busy, problem, trouble, late, done] = ['stake', '', '', null, null, null, ''];
+		sent = untrack(() => kept(token!.contractId));
+		[rewards, to, pay, hours, again] = [[], '', '', '24', undefined];
 		dialog?.showModal();
 		load();
-		const timer = setInterval(() => !busy && load(), 10_000);
+		const timer = setInterval(async () => {
+			if (busy) return;
+			if (sent) await settle(0);
+			await load();
+		}, 10_000);
 		return () => clearInterval(timer);
 	});
 	onDestroy(() => look++);
 
 	async function run(what: string, act: () => Promise<string | void>, after: string) {
-		if (busy) return;
-		const mark = look;
-		[busy, error, done] = [what, '', ''];
+		const [mark, contract] = [look, token?.contractId];
+		if (blocked || !contract) return;
+		[busy, problem, done] = [what, null, ''];
+		again = () => run(what, act, after);
 		try {
 			const tx = await act();
-			if (tx && mark === look) done = 'Sent. Magi carries it out within a minute.';
-			const r = tx ? await awaitL2Result(tx) : null;
+			if (tx) keep(contract, { tx, at: Date.now(), after });
 			if (mark !== look) return;
-			done = '';
-			if (r?.state === 'failed') error = r.error;
-			else if (r && r.state !== 'confirmed')
-				done = 'Sent. It takes longer than usual, this page shows it once it is in.';
-			else {
-				done = after;
-				text = '';
-			}
+			if (tx) await settle(90_000);
 			await load();
 			onchange?.();
 		} catch (e) {
-			if (mark === look) [error, done] = [e instanceof Error ? e.message : String(e), ''];
+			if (mark !== look) return;
+			problem = explain(e);
+			// The wallet did not say no, so it may have gone through. The numbers show it.
+			if (problem.unsure) await new Promise((r) => setTimeout(r, 15_000));
+			if (mark === look) await load();
 		} finally {
 			if (mark === look) busy = '';
+		}
+	}
+
+	/** What came of the last signature. */
+	async function settle(timeoutMs: number) {
+		const [s, mark, contract] = [sent, look, token?.contractId];
+		if (!s || !contract) return;
+		const r = await awaitL2Result(s.tx, { timeoutMs });
+		let lost = false;
+		try {
+			lost = await neverTaken(s.at, r);
+			if (mark === look) late = null;
+		} catch (e) {
+			if (mark === look) late = explain(e);
+		}
+		if (mark !== look) return;
+		if (r.state === 'confirmed') {
+			keep(contract, null);
+			[done, text] = [s.after, ''];
+		} else if (r.state === 'failed') {
+			keep(contract, null);
+			problem = refusedAfter(r.error);
+		} else if (lost) {
+			keep(contract, null);
+			problem = new Problem(
+				'Hive did not take the last signature.',
+				'Nothing was carried out and nothing was paid. Sign again.',
+				{ kind: 'again' }
+			);
 		}
 	}
 	const send = (what: string, calls: Call[], after: string) =>
@@ -213,9 +280,10 @@
 				</button>
 			</header>
 
-			{#if trouble}<Notice tone="warn" title={trouble} />{/if}
+			{#if trouble}<ProblemNotice problem={trouble} tone="warn" onretry={load} />
+			{:else if late}<ProblemNotice problem={late} tone="warn" />{/if}
 			{#if !loaded}
-				{#if !trouble}<Spinner label="Reading the chain" />{/if}
+				{#if !trouble}<Spinner show label="Reading the chain" />{/if}
 			{:else if staking && stake}
 				<div>
 					<StatRow label="Staked" value={show(totalStaked(stake))} strong />
@@ -249,7 +317,7 @@
 						<Button
 							variant="soft"
 							loading={busy === `r${r.token}`}
-							disabled={!!busy || r.owed === 0n}
+							disabled={blocked || r.owed === 0n}
 							onclick={() =>
 								send(`r${r.token}`, collectCalls(staking!, r.token, did), 'Collected.')}
 							>Collect</Button
@@ -311,9 +379,10 @@
 					staking contract belongs to the token's owner, who can give it other code with 48 hours' notice.
 				</p>
 				<Button
-					variant="primary"
+					variant={canMend(problem?.fix) ? 'secondary' : 'primary'}
+					full
 					loading={busy === 'go'}
-					disabled={!!busy ||
+					disabled={blocked ||
 						!okAmount ||
 						(mode === 'stake' && staking.otherCode) ||
 						(mode === 'delegate' && !okTo)}
@@ -337,7 +406,7 @@
 								<Button
 									variant="soft"
 									loading={busy === `u${u.id}`}
-									disabled={!!busy}
+									disabled={blocked}
 									onclick={() =>
 										send(`u${u.id}`, claimCalls(staking!, did, 'u', u.id), 'Paid out.')}
 									>Collect</Button
@@ -346,7 +415,7 @@
 							<Button
 								variant="ghost"
 								loading={busy === `c${u.id}`}
-								disabled={!!busy}
+								disabled={blocked}
 								onclick={() => send(`c${u.id}`, cancelCalls(staking!, u.id), 'Staked again.')}
 								>Cancel</Button
 							>
@@ -366,7 +435,7 @@
 								<Button
 									variant="soft"
 									loading={busy === `w${w.id}`}
-									disabled={!!busy}
+									disabled={blocked}
 									onclick={() =>
 										send(`w${w.id}`, claimCalls(staking!, did, 'w', w.id), 'Back in your stake.')}
 									>Collect</Button
@@ -387,7 +456,7 @@
 							<Button
 								variant="ghost"
 								loading={busy === `d${d.to}`}
-								disabled={!!busy}
+								disabled={blocked}
 								onclick={() =>
 									send(
 										`d${d.to}`,
@@ -408,7 +477,7 @@
 						</p>
 						<div class="row">
 							<label class="field">
-								<span>{token.label}, 0 ends it</span>
+								<span>How many {token.label}, 0 ends it</span>
 								<input inputmode="decimal" autocomplete="off" placeholder="0" bind:value={pay} />
 							</label>
 							<label class="field">
@@ -424,7 +493,7 @@
 						<Button
 							variant="soft"
 							loading={busy === 'pay'}
-							disabled={!!busy || !okPay}
+							disabled={blocked || !okPay}
 							onclick={() =>
 								send(
 									'pay',
@@ -441,7 +510,7 @@
 					<Button
 						variant="soft"
 						loading={busy === 'pay'}
-						disabled={!!busy}
+						disabled={blocked}
 						onclick={() => send('pay', endRewardCalls(staking!), 'Rewards have ended.')}
 						>End rewards</Button
 					>
@@ -469,19 +538,29 @@
 						: 'Both must be whole numbers from 1 to 18,250.'}
 					What stakers earn you can set once staking is on, and change later.
 				</p>
-				{#if fresh.lost}
-					<Notice tone="warn" title="The last try did not come through.">
-						If your Hive account paid for it, the {DEPLOY_FEE}
-						{hbd} are on your Magi account now.
+				{#if fresh.failed === 'refused' && !fresh.sent}
+					<Notice tone="warn" title="Magi did not take the last contract.">
+						Its {DEPLOY_FEE}
+						{hbd} are on your Magi account, nothing is lost. Try again: if your Hive wallet needs them,
+						the page brings them over.
+					</Notice>
+				{:else if fresh.failed === 'never' && !fresh.sent}
+					<Notice tone="warn" title="Hive did not take the last try.">
+						Nothing was paid. Sign again.
 					</Notice>
 				{/if}
 				{#if fresh.sent}
-					<Spinner label="The contract is on its way" />
+					<Spinner show label="The contract is on its way. This takes about a minute" />
+					<LongWait what="contract" />
+				{:else if fresh.renewing && !fresh.id}
+					<Spinner show label="Magi changed its witnesses. New files come within minutes" />
+					<LongWait what="proofs" />
 				{:else}
 					<Button
-						variant="primary"
+						variant={canMend(problem?.fix) ? 'secondary' : 'primary'}
+						full
 						loading={busy === 'open'}
-						disabled={!!busy || !okRules}
+						disabled={blocked || !okRules}
 						onclick={open}
 						>{fresh.id
 							? 'Switch staking on'
@@ -499,7 +578,11 @@
 				</p>
 			{/if}
 
-			{#if error}<Notice tone="error" title={error} />{/if}
+			{#if problem}<ProblemNotice {problem} onretry={again} bind:busy={mending} />{/if}
+			{#if sent}
+				<Spinner show label="Signed. Waiting for Magi to carry it out" />
+				<LongWait what="sent" />
+			{/if}
 			{#if done}<Notice tone="success" title={done} />{/if}
 		</div>
 	{/if}
@@ -519,6 +602,7 @@
 		background: rgba(0, 0, 0, 0.55);
 	}
 	.panel {
+		line-height: 1.45;
 		display: flex;
 		flex-direction: column;
 		gap: 14px;

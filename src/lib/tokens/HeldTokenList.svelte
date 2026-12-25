@@ -11,12 +11,16 @@
 -->
 <script lang="ts">
 	import { CoinAmount } from '$lib/currency/CoinAmount';
+	import { onMount } from 'svelte';
 	import { customTokenIcon, customTokenCoin } from './customTokens';
 	import { heldTokens, refreshHeldTokens, type HeldToken } from './heldTokens';
+	import { rereads } from './rereads';
 	import Button from '$lib/ui/Button.svelte';
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
 	import StakeDialog, { type StakeToken } from '$lib/staking/StakeDialog.svelte';
-	import { fetchStaking, stakeLabel, type Staking } from '$lib/staking/staking';
+	import { stakingOf } from '$lib/staking/lookup.svelte';
+	import { stakeLabel } from '$lib/staking/staking';
+	import Notice from '$lib/ui/Notice.svelte';
 
 	type Props = {
 		did: string;
@@ -42,26 +46,38 @@
 	const tokens = $derived(ready ? $heldTokens.tokens : []);
 
 	/** Which of them have staking. Nothing shows until that is known. */
-	let staking = $state<Record<string, Staking> | null>(null);
-	let open = $state<StakeToken | null>(null);
 	const ids = $derived(tokens.map((t) => t.contractId).join());
-	async function look(list: string) {
-		try {
-			const found = await fetchStaking(list ? list.split(',') : []);
-			if (list === ids) staking = found;
-		} catch (err) {
-			console.error('Failed to look for staking', err);
-		}
-	}
-	$effect(() => {
-		staking = null;
-		look(ids);
+	const staking = stakingOf(() => ids);
+	const reread = rereads(() => {
+		refreshHeldTokens(did);
+		staking.look();
 	});
-	const label = (t: HeldToken) => stakeLabel(staking, t, did);
+	let open = $state<StakeToken | null>(null);
+	const label = (t: HeldToken) => stakeLabel(staking.found, t, did);
+
+	onMount(() => {
+		const timer = setInterval(
+			() => ($heldTokens.failed || $heldTokens.noStakes) && refreshHeldTokens(did),
+			15_000
+		);
+		return () => clearInterval(timer);
+	});
 </script>
 
 <div class="balances-list">
-	{#if !ready && $heldTokens.loading}
+	{#if $heldTokens.failed || $heldTokens.noStakes || staking.failed}
+		<Notice
+			tone="warn"
+			title={$heldTokens.failed
+				? 'Your Magi tokens cannot be read right now.'
+				: 'Staking cannot be read right now.'}
+		>
+			They are safe on Magi, only the list does not answer. It is asked again by itself.
+		</Notice>
+	{/if}
+	{#if !ready && $heldTokens.failed}
+		<!-- The notice says it. -->
+	{:else if !ready && $heldTokens.loading}
 		<div class="state">
 			<WaveLoading size={32} />
 		</div>
@@ -88,13 +104,7 @@
 	{/if}
 </div>
 
-<StakeDialog
-	bind:token={open}
-	onchange={() => {
-		refreshHeldTokens(did);
-		look(ids);
-	}}
-/>
+<StakeDialog bind:token={open} onchange={reread} />
 
 <style lang="scss">
 	.balances-list {

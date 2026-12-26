@@ -14,6 +14,7 @@
 	import { onMount } from 'svelte';
 	import { customTokenIcon, customTokenCoin } from './customTokens';
 	import { heldTokens, refreshHeldTokens, type HeldToken } from './heldTokens';
+	import { popularTokens } from './popularTokens';
 	import { rereads } from './rereads';
 	import Button from '$lib/ui/Button.svelte';
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
@@ -83,6 +84,34 @@
 		</div>
 	{:else if tokens.length === 0}
 		<p class="empty">No Magi tokens yet. Tokens you are sent, or that you mint, show up here.</p>
+		<!-- An empty list answers "what do I have?" and leaves "what is there?"
+		     unanswered: a reader who has never been sent a token has nowhere in
+		     the wallet to learn that any exist. So the tab shows what most people
+		     hold instead of nothing. Rows, not links: this says what is out
+		     there, it does not start a purchase. Nothing renders while the counts
+		     are being read, and nothing if they cannot be. -->
+		{#await popularTokens() then popular}
+			{#if popular.length}
+				<p class="suggest-head">Most held on Magi</p>
+				{#each popular as token (token.contractId)}
+					<div class="balance-row suggest">
+						<div class="row-icon">
+							<img src={customTokenIcon(token.symbol, token.contractId)} alt="" />
+						</div>
+						<div class="row-info">
+							<div class="name-row">
+								<span class="coin-name">{token.label}</span>
+								<span class="row-amount">
+									{token.holders.toLocaleString('en-US')}
+									{token.holders === 1 ? 'holder' : 'holders'}
+								</span>
+							</div>
+							<span class="coin-sub">{token.name}</span>
+						</div>
+					</div>
+				{/each}
+			{/if}
+		{/await}
 	{:else}
 		{#each tokens as token (token.contractId)}
 			<div class="balance-row">
@@ -179,6 +208,24 @@
 		color: var(--dash-text-primary);
 		white-space: nowrap;
 		flex-shrink: 0;
+	}
+
+	/* The suggestions are not holdings, and the list must not read as though
+	   they were: the heading separates them, and the rows themselves are dimmed
+	   so the eye reads what is above as the account's own. */
+	.suggest-head {
+		margin: 0.75rem 0 0.125rem;
+		font-size: 0.75rem;
+		font-weight: 600;
+		letter-spacing: 0.02em;
+		color: var(--dash-text-muted);
+	}
+	.balance-row.suggest {
+		opacity: 0.8;
+	}
+	.balance-row.suggest .row-amount {
+		font-weight: 500;
+		color: var(--dash-text-muted);
 	}
 
 	.state {

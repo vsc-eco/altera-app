@@ -9,6 +9,7 @@
 	to reach a place already on screen.
 -->
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import AccBalance from '$lib/AccBalance.svelte';
 	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import HeldTokenList from '$lib/tokens/HeldTokenList.svelte';
@@ -44,51 +45,35 @@
 	];
 
 	/**
-	 * Whether the Custom list is taller than the box it is laid over, and
-	 * whether the reader has asked to see the whole thing.
+	 * Whether the Custom tab lists every Magi token or only the reader's own.
 	 *
-	 * Custom is open-ended — one wallet holds two tokens, the next forty — so
-	 * the card cannot be sized for it and the list scrolls inside the box Base
-	 * sets. An overlay scrollbar says nothing until it moves, so a reader with
-	 * more tokens than fit had nothing on screen telling them there was more.
-	 * "Show all" takes the lid off: the panel joins the flow and the card
-	 * grows to the whole list. It appears only while something is actually
-	 * hidden — measured, not guessed from a row count — so a wallet whose
-	 * tokens all fit never sees a button that would do nothing.
+	 * An empty-handed reader has nowhere in the wallet to learn that tokens
+	 * exist at all, and a holder of two cannot find the third. "Show all"
+	 * answers both: the list grows from the holdings to the whole registry,
+	 * holdings first, and the panel joins the flow so the card takes the
+	 * length of it.
+	 *
+	 * The choice is REMEMBERED. It is a way of reading the page, not a thing
+	 * done to one account, so it survives a reload and an account switch —
+	 * asking for it again every visit is what made it feel broken.
 	 */
-	let showAll = $state(false);
-	let clipped = $state(false);
-	// Back under the lid when the list is swapped for another account's.
-	$effect(() => {
-		void did;
-		showAll = false;
+	const ALL_TOKENS_KEY = 'alt-portfolio-all-tokens';
+	let allTokens = $state(false);
+	onMount(() => {
+		try {
+			allTokens = localStorage?.getItem?.(ALL_TOKENS_KEY) === '1';
+		} catch {
+			// Private windows and blocked site data throw on access; the
+			// default stands and switching it still works for this visit.
+		}
 	});
-
-	/** Tells `onchange` whether `node` has more content than it can show.
-	 *  Observes the panel and the list inside it: the panel is a fixed box, so
-	 *  what changes is the list, as balances arrive. No ResizeObserver (jsdom)
-	 *  means no measurement and no button, rather than a throw. */
-	function clipWatch(node: HTMLElement, onchange: (v: boolean) => void) {
-		let report = onchange;
-		let last: boolean | undefined;
-		const measure = () => {
-			// 1px of tolerance: `scrollHeight` is rounded, and a box that does
-			// not actually scroll can land a sub-pixel over its own height.
-			const over = node.scrollHeight - node.clientHeight > 1;
-			if (over === last) return;
-			last = over;
-			report(over);
-		};
-		if (typeof ResizeObserver === 'undefined') return {};
-		const ro = new ResizeObserver(measure);
-		ro.observe(node);
-		if (node.firstElementChild) ro.observe(node.firstElementChild);
-		return {
-			update: (next: (v: boolean) => void) => {
-				report = next;
-			},
-			destroy: () => ro.disconnect()
-		};
+	function toggleAllTokens() {
+		allTokens = !allTokens;
+		try {
+			localStorage?.setItem?.(ALL_TOKENS_KEY, allTokens ? '1' : '0');
+		} catch {
+			// Not being able to remember it must not stop it changing.
+		}
 	}
 
 	const ACTION_ICON = {
@@ -145,21 +130,21 @@
 				     `visibility: hidden` and not `display: none`: the hidden
 				     panel still has to occupy its space, and visibility already
 				     takes it out of the tab order and the a11y tree. -->
-				<div class="panels" class:expanded={assetTab === 'custom' && showAll}>
+				<div class="panels" class:expanded={assetTab === 'custom' && allTokens}>
 					<div class="panel" class:off={assetTab !== 'base'}>
 						<AccBalance {did} />
 					</div>
 					{#if assetTab === 'custom'}
-						<div class="panel over" use:clipWatch={(v) => (clipped = v)}>
+						<div class="panel over">
 							<div class="measure">
-								<HeldTokenList {did} />
+								<HeldTokenList {did} all={allTokens} />
 							</div>
 						</div>
 					{/if}
 				</div>
-				{#if assetTab === 'custom' && (clipped || showAll)}
-					<button type="button" class="show-all" onclick={() => (showAll = !showAll)}>
-						{showAll ? 'Show less' : 'Show all'}
+				{#if assetTab === 'custom'}
+					<button type="button" class="show-all" onclick={toggleAllTokens}>
+						{allTokens ? 'Only my tokens' : 'Show all tokens'}
 					</button>
 				{/if}
 			{:else}

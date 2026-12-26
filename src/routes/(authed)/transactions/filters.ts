@@ -23,7 +23,14 @@ import { getTimestamp } from '$lib/stores/txStores';
 export type TimeRangePreset = 'all' | '24h' | '7d' | '30d';
 
 export type TxFilters = {
-	/** Lowercase asset values to keep (e.g. ['hive', 'hbd']). Empty = all. */
+	/**
+	 * What to keep, as either a lowercase base asset ('hive', 'hbd') or a
+	 * custom token's CONTRACT id ('vsc1…'). Empty = all.
+	 *
+	 * Custom tokens go in by contract and not by symbol because two contracts
+	 * can share one — mainnet has two LASSECASH — and a transaction names the
+	 * contract it called, never the symbol.
+	 */
 	tokens: string[];
 	/** Time window preset. 'all' = no time filtering. */
 	timeRange: TimeRangePreset;
@@ -84,6 +91,29 @@ export const TOKEN_OPTIONS = [
 
 /** Operation/ledger types the filter offers. Values match both
  *  `ledger[].type` and `ops[].type` (the client filter checks both). */
+/** A chip the token filter offers: `value` goes into `TxFilters.tokens`. */
+export type TokenOption = { value: string; label: string };
+
+/**
+ * Chips for the Magi custom tokens, from the token registry.
+ *
+ * `value` is the CONTRACT, so picking one filters to the contract that was
+ * actually called. When two contracts share a symbol the label carries the
+ * head of the contract id as well, because two chips both reading "LASSECASH"
+ * would be a coin flip. Paused tokens stay in: a paused token is still held
+ * and its past transfers are still history.
+ */
+export function customTokenOptions(
+	registry: { contractId: string; label: string }[]
+): TokenOption[] {
+	const seen = new Map<string, number>();
+	for (const t of registry) seen.set(t.label, (seen.get(t.label) ?? 0) + 1);
+	return registry.map((t) => ({
+		value: t.contractId,
+		label: (seen.get(t.label) ?? 0) > 1 ? `${t.label} ${t.contractId.slice(4, 10)}` : t.label
+	}));
+}
+
 export const TYPE_OPTIONS = [
 	{ value: 'transfer', label: 'Transfer' },
 	{ value: 'deposit', label: 'Deposit' },
@@ -149,6 +179,10 @@ type TxEntry = {
 	from: string;
 	to: string;
 	type: string;
+	/** The contract a call was addressed to, '' for anything else. This is how
+	 *  a custom token is recognised: its transfer is a call on its own
+	 *  contract, and the op carries no `asset` at all. */
+	contract: string;
 };
 
 function entriesOf(item: TxListItem): TxEntry[] {
@@ -159,7 +193,8 @@ function entriesOf(item: TxListItem): TxEntry[] {
 				amountHuman: toHumanAmount(item.event.amount, item.event.asset),
 				from: item.event.sender ?? '',
 				to: item.event.recipient ?? '',
-				type: 'deposit'
+				type: 'deposit',
+				contract: ''
 			}
 		];
 	}
@@ -170,7 +205,8 @@ function entriesOf(item: TxListItem): TxEntry[] {
 				amountHuman: toHumanAmount(item.event.amount, 'btc'),
 				from: item.event.sender ?? '',
 				to: item.event.recipient ?? '',
-				type: 'deposit'
+				type: 'deposit',
+				contract: ''
 			}
 		];
 	}
@@ -183,7 +219,8 @@ function entriesOf(item: TxListItem): TxEntry[] {
 			amountHuman: toHumanAmount(entry.amount, asset),
 			from: entry.from ?? '',
 			to: entry.to ?? '',
-			type: String(entry.type ?? '')
+			type: String(entry.type ?? ''),
+			contract: ''
 		});
 	}
 	for (const op of item.tx.ops ?? []) {
@@ -195,7 +232,8 @@ function entriesOf(item: TxListItem): TxEntry[] {
 			amountHuman: toHumanAmount(data.amount, asset),
 			from: String(data.from ?? ''),
 			to: String(data.to ?? ''),
-			type: String(op.type ?? '')
+			type: String(op.type ?? ''),
+			contract: typeof data.contract_id === 'string' ? data.contract_id : ''
 		});
 	}
 	return out;
@@ -244,7 +282,14 @@ export function applyClientFilters(
 			);
 		}
 
-		if (filters.tokens.length > 0 && !entries.some((e) => filters.tokens.includes(e.asset))) {
+		if (
+			filters.tokens.length > 0 &&
+			!entries.some(
+				(e) =>
+					filters.tokens.includes(e.asset) ||
+					(e.contract !== '' && filters.tokens.includes(e.contract))
+			)
+		) {
 			return false;
 		}
 		if (filters.types.length > 0) {

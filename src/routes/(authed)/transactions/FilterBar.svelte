@@ -13,6 +13,7 @@
 	prop. Filtering itself happens elsewhere (filters.ts / Table.svelte).
 -->
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { fade, fly } from 'svelte/transition';
 	import { portal } from '@zag-js/svelte';
 	import { ListFilter, X } from '@lucide/svelte';
@@ -22,10 +23,22 @@
 		TOKEN_OPTIONS,
 		TYPE_OPTIONS,
 		activeFilterCount,
+		customTokenOptions,
+		type TokenOption,
 		type TxFilters
 	} from './filters';
+	import { fetchTokenRegistry } from '$lib/tokens/customTokens';
 
 	let { filters = $bindable() }: { filters: TxFilters } = $props();
+
+	/* The Magi custom tokens, as chips beside the base assets. Read from the
+	   registry (which caches for the module's lifetime) rather than hard coded,
+	   because the set grows whenever somebody deploys a token. An indexer that
+	   will not answer leaves the base chips alone and working. */
+	let customTokens = $state<TokenOption[]>([]);
+	onMount(async () => {
+		customTokens = customTokenOptions(await fetchTokenRegistry());
+	});
 
 	const activeCount = $derived(activeFilterCount(filters));
 
@@ -104,6 +117,15 @@
 <div class="quick-filters">
 	<div class="quick-group">
 		{#each TOKEN_OPTIONS as opt (opt.value)}
+			<button
+				class="chip"
+				class:on={filters.tokens.includes(opt.value)}
+				onclick={() => toggleToken(opt.value)}
+			>
+				{opt.label}
+			</button>
+		{/each}
+		{#each customTokens as opt (opt.value)}
 			<button
 				class="chip"
 				class:on={filters.tokens.includes(opt.value)}
@@ -232,6 +254,15 @@
 			<h4>Tokens</h4>
 			<div class="chip-group">
 				{#each TOKEN_OPTIONS as opt (opt.value)}
+					<button
+						class="chip large"
+						class:on={filters.tokens.includes(opt.value)}
+						onclick={() => toggleToken(opt.value)}
+					>
+						{opt.label}
+					</button>
+				{/each}
+				{#each customTokens as opt (opt.value)}
 					<button
 						class="chip large"
 						class:on={filters.tokens.includes(opt.value)}

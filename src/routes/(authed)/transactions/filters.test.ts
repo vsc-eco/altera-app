@@ -13,6 +13,7 @@ import {
 	EMPTY_FILTERS,
 	activeFilterCount,
 	applyClientFilters,
+	customTokenOptions,
 	isFiltering,
 	itemAmountUsd,
 	sortTxItems,
@@ -423,7 +424,96 @@ describe('EVM deposits (indexer rows) in the filters', () => {
 	it('the deposit type and the sender address match them', () => {
 		expect(applyClientFilters(items, { ...EMPTY_FILTERS, types: ['deposit'] })).toHaveLength(2);
 		expect(
-			applyClientFilters(items, { ...EMPTY_FILTERS, address: '0x00000000000000000000000000000000000000a1' })
+			applyClientFilters(items, {
+				...EMPTY_FILTERS,
+				address: '0x00000000000000000000000000000000000000a1'
+			})
 		).toHaveLength(2);
+	});
+});
+
+// ─── Custom tokens ───────────────────────────────────────────────────────────
+
+describe('custom token filter (by contract)', () => {
+	// The real mainnet ids: two of them share the symbol LASSECASH, which is
+	// the whole reason the filter is keyed by contract.
+	const DIY = 'vsc1BZ2MxAyWQH6ookn11xzVzbugBGjbkTUYgT';
+	const LASSE_A = 'vsc1Bq7L9VhLbN6eJdCD8My9jmjAdpxADJLEGR';
+	const LASSE_B = 'vsc1BUDsVccMPGycTmpc98WsQYSKyTBsZqFq4h';
+
+	/** A token transfer as it really arrives: a contract call, with no `asset`
+	 *  anywhere on it and the amount inside a JSON payload. */
+	function tokenTransfer(id: string, contract: string): TxListItem {
+		return vscTx({
+			id,
+			noLedger: true,
+			opType: 'call',
+			opData: {
+				contract_id: contract,
+				action: 'transfer',
+				payload: JSON.stringify({ to: 'hive:bob', amount: '500' })
+			}
+		});
+	}
+
+	const diy = tokenTransfer('diy', DIY);
+	const lasseA = tokenTransfer('lasse-a', LASSE_A);
+	const lasseB = tokenTransfer('lasse-b', LASSE_B);
+	const hive = vscTx({ id: 'hive', asset: 'hive' });
+	const items = [diy, lasseA, lasseB, hive];
+
+	it('keeps the calls addressed to the chosen contract', () => {
+		const out = applyClientFilters(items, f({ tokens: [DIY] }), NOW);
+		expect(out.map((i) => (i.kind === 'vsc' ? i.tx.id : ''))).toEqual(['diy']);
+	});
+
+	it('tells apart two contracts that share a symbol', () => {
+		const out = applyClientFilters(items, f({ tokens: [LASSE_B] }), NOW);
+		expect(out.map((i) => (i.kind === 'vsc' ? i.tx.id : ''))).toEqual(['lasse-b']);
+	});
+
+	it('reads a base asset and a token together as OR, like any two chips', () => {
+		const out = applyClientFilters(items, f({ tokens: ['hive', DIY] }), NOW);
+		expect(out.map((i) => (i.kind === 'vsc' ? i.tx.id : ''))).toEqual(['diy', 'hive']);
+	});
+
+	it('leaves HIVE transfers out when only a token is chosen', () => {
+		expect(applyClientFilters([hive], f({ tokens: [DIY] }), NOW)).toEqual([]);
+	});
+
+	it('does not match a call on another contract that happens to be listed', () => {
+		// A call to some other contract must not pass just because A token
+		// filter is on: the contract has to be the one asked for.
+		const other = tokenTransfer('other', 'vsc1BsomethingElseEntirely0000000000000');
+		expect(applyClientFilters([other], f({ tokens: [DIY] }), NOW)).toEqual([]);
+	});
+});
+
+describe('customTokenOptions', () => {
+	const registry = [
+		{ contractId: 'vsc1BZ2MxAyWQH6ookn11xzVzbugBGjbkTUYgT', label: 'DIY' },
+		{ contractId: 'vsc1Bq7L9VhLbN6eJdCD8My9jmjAdpxADJLEGR', label: 'LASSECASH' },
+		{ contractId: 'vsc1BUDsVccMPGycTmpc98WsQYSKyTBsZqFq4h', label: 'LASSECASH' }
+	];
+
+	it('keys a chip by contract and labels it by symbol', () => {
+		const [diy] = customTokenOptions(registry);
+		expect(diy).toEqual({
+			value: 'vsc1BZ2MxAyWQH6ookn11xzVzbugBGjbkTUYgT',
+			label: 'DIY'
+		});
+	});
+
+	it('puts the contract in the label when a symbol is not unique', () => {
+		const labels = customTokenOptions(registry).map((o) => o.label);
+		expect(labels[0]).toBe('DIY');
+		// Both LASSECASH chips carry something that tells them apart.
+		expect(labels[1]).not.toBe(labels[2]);
+		expect(labels[1]).toContain('LASSECASH');
+		expect(labels[2]).toContain('LASSECASH');
+	});
+
+	it('answers an empty registry with no chips', () => {
+		expect(customTokenOptions([])).toEqual([]);
 	});
 });

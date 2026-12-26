@@ -12,7 +12,12 @@
 <script lang="ts">
 	import { CoinAmount } from '$lib/currency/CoinAmount';
 	import { onMount } from 'svelte';
-	import { customTokenIcon, customTokenCoin } from './customTokens';
+	import {
+		customTokenIcon,
+		customTokenCoin,
+		fetchTokenRegistry,
+		type TokenRegistryEntry
+	} from './customTokens';
 	import { heldTokens, refreshHeldTokens, type HeldToken } from './heldTokens';
 	import { popularTokens } from './popularTokens';
 	import { rereads } from './rereads';
@@ -25,8 +30,11 @@
 
 	type Props = {
 		did: string;
+		/** Show every Magi token there is, not only the ones this account
+		 *  holds. The holdings stay at the top; the rest follow, dimmed. */
+		all?: boolean;
 	};
-	let { did }: Props = $props();
+	let { did, all = false }: Props = $props();
 
 	$effect(() => {
 		if (did) refreshHeldTokens(did);
@@ -45,6 +53,30 @@
 	   than flashing the previous account's "no tokens". */
 	const ready = $derived($heldTokens.loaded && $heldTokens.did === did);
 	const tokens = $derived(ready ? $heldTokens.tokens : []);
+
+	/* Every token the indexer knows, for "Show all". Fetched only once that is
+	   switched on, and kept after it is switched off again so flipping back is
+	   instant. `fetchTokenRegistry` caches and never throws: an indexer that
+	   will not answer leaves the holdings on screen by themselves. */
+	let registry = $state<TokenRegistryEntry[]>([]);
+	$effect(() => {
+		if (!all || registry.length) return;
+		fetchTokenRegistry().then((r) => (registry = r));
+	});
+
+	/** The holdings, then — with `all` — every other token, by symbol. `held`
+	 *  is carried rather than read off `raw`, because a token held only staked
+	 *  has a raw balance of 0 and is still the reader's own. */
+	const rows = $derived.by((): { token: HeldToken; held: boolean }[] => {
+		const mine = tokens.map((token) => ({ token, held: true }));
+		if (!all) return mine;
+		const have = new Set(tokens.map((t) => t.contractId));
+		const rest = registry
+			.filter((t) => !have.has(t.contractId))
+			.sort((a, b) => a.label.localeCompare(b.label))
+			.map((t) => ({ token: { ...t, raw: 0 }, held: false }));
+		return [...mine, ...rest];
+	});
 
 	/** Which of them have staking. Nothing shows until that is known. */
 	const ids = $derived(tokens.map((t) => t.contractId).join());
@@ -82,7 +114,7 @@
 		<div class="state">
 			<WaveLoading size={32} />
 		</div>
-	{:else if tokens.length === 0}
+	{:else if rows.length === 0}
 		<p class="empty">No Magi tokens yet. Tokens you are sent, or that you mint, show up here.</p>
 		<!-- An empty list answers "what do I have?" and leaves "what is there?"
 		     unanswered: a reader who has never been sent a token has nowhere in
@@ -113,19 +145,27 @@
 			{/if}
 		{/await}
 	{:else}
-		{#each tokens as token (token.contractId)}
-			<div class="balance-row">
-				<div class="row-icon">
-					<img src={customTokenIcon(token.symbol, token.contractId)} alt="" />
-				</div>
-				<div class="row-info">
-					<div class="name-row">
-						<span class="coin-name">{token.label}</span>
-						<span class="row-amount">{amountOf(token)}</span>
+		<!-- The row links to this token's history. An anchor and not a click
+		     handler, so it opens in a new tab and shows its target on hover like
+		     any other link; the Stake button stays OUTSIDE it, because a button
+		     inside an anchor is neither valid nor operable. -->
+		{#each rows as row (row.token.contractId)}
+			{@const token = row.token}
+			<div class="balance-row" class:unheld={!row.held}>
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- fixed route, token in the query -->
+				<a class="row-link" href="/transactions?contract={token.contractId}">
+					<div class="row-icon">
+						<img src={customTokenIcon(token.symbol, token.contractId)} alt="" />
 					</div>
-					<span class="coin-sub">{token.name}</span>
-				</div>
-				{#if label(token)}
+					<div class="row-info">
+						<div class="name-row">
+							<span class="coin-name">{token.label}</span>
+							<span class="row-amount">{amountOf(token)}</span>
+						</div>
+						<span class="coin-sub">{token.name}</span>
+					</div>
+				</a>
+				{#if row.held && label(token)}
 					<Button variant="soft" onclick={() => (open = token)}>{label(token)}</Button>
 				{/if}
 			</div>
@@ -150,6 +190,38 @@
 	}
 	.balance-row:last-child {
 		border-bottom: none;
+	}
+
+	/* The link fills the row so the whole of it is the target, except the
+	   Stake button beside it. Colour and underline come from the row, not the
+	   browser's link default. */
+	.row-link {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		flex: 1;
+		min-width: 0;
+		color: inherit;
+		text-decoration: none;
+		border-radius: 8px;
+	}
+	.row-link:hover .coin-name,
+	.row-link:focus-visible .coin-name {
+		text-decoration: underline;
+	}
+	.row-link:focus-visible {
+		outline: 2px solid var(--alt-tx-2);
+		outline-offset: 2px;
+	}
+
+	/* A token the reader does not hold: there to be found, not to be read as a
+	   balance. Same treatment as the suggestions below an empty list. */
+	.balance-row.unheld {
+		opacity: 0.65;
+	}
+	.balance-row.unheld .row-amount {
+		font-weight: 500;
+		color: var(--dash-text-muted);
 	}
 
 	.row-icon {

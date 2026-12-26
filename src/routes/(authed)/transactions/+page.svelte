@@ -35,6 +35,25 @@
 		}
 	});
 
+	// ── Arriving from the Assets card ──────────────────────────────────────
+	// `?contract=vsc1…` is how a custom token row in the portfolio links here:
+	// the token is filtered before the reader sees the page. Seeded once and
+	// then dropped from the URL, like the `tx` deep link above, so the chip
+	// becomes ordinary state they can switch off again.
+	let seeded = false;
+	$effect(() => {
+		const contract = page.url.searchParams.get('contract')?.trim();
+		if (!contract || seeded) return;
+		seeded = true;
+		if (!filters.tokens.includes(contract)) {
+			filters = { ...filters, tokens: [...filters.tokens, contract] };
+		}
+		const url = new URL(page.url);
+		url.searchParams.delete('contract');
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same page, one param fewer
+		goto(url.pathname + url.search, { replaceState: true });
+	});
+
 	// ── Account lookup ─────────────────────────────────────────────────────
 	// `?account=<name|address>` shows another account's history; without it
 	// the page shows the signed-in account. Kept in the URL so a lookup can be

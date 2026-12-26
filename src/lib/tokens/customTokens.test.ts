@@ -266,10 +266,13 @@ describe('customTokenIcon', () => {
 		expect(customTokenIcon('LASSECASH')).toBe(customTokenIcon('lassecash'));
 		expect(customTokenIcon('3SP')).toBe(customTokenIcon('3sp'));
 		expect(customTokenIcon('STARPRO')).toBe(customTokenIcon('starpro'));
+		expect(customTokenIcon('FERNLET')).toBe(customTokenIcon('fernlet'));
 	});
 
 	it('falls back to the Magi mark for an unknown token', () => {
-		expect(customTokenIcon('diy')).toBe(CUSTOM_TOKEN_ICON);
+		// A symbol nobody has deployed: a real one can gain artwork later and
+		// this case must not quietly stop testing what it is here to test.
+		expect(customTokenIcon('nosuchtoken')).toBe(CUSTOM_TOKEN_ICON);
 		expect(customTokenIcon('')).toBe(CUSTOM_TOKEN_ICON);
 	});
 

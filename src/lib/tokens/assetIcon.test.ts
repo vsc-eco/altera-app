@@ -26,10 +26,15 @@ describe('assetIcon', () => {
 		// STARPRO in the HBD:STARPRO pool rows, same file as its swap coin.
 		expect(assetIcon('STARPRO')).toBe('/tokens/starpro.png');
 		expect(assetIcon('STARPRO')).toBe(customTokenIcon('starpro'));
+		// DIY and FERNLET, whose issuers' artwork ships in static/.
+		expect(assetIcon('DIY')).toBe('/tokens/diy.png');
+		expect(assetIcon('FERNLET')).toBe('/tokens/fernlet.png');
 	});
 
 	it('is undefined for an unknown token, so callers keep their own fallback', () => {
-		expect(assetIcon('DIY')).toBeUndefined();
+		// A symbol nobody has deployed, so that adding artwork for a real one
+		// cannot quietly turn this case into the one above.
+		expect(assetIcon('NOSUCHTOKEN')).toBeUndefined();
 		expect(assetIcon('')).toBeUndefined();
 	});
 });

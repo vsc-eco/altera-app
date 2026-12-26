@@ -17,7 +17,7 @@
 	import { isPublicRoute } from './publicRoutes';
 	import { deskOf } from '$lib/approvals/approvals';
 	import { filesOpen } from '$lib/migrate/files';
-	import { compactCount, formatAmountGrouped, maxRc } from '$lib/calc';
+	import { FREE_RC_ALLOWANCE, compactCount, formatAmountGrouped, maxRc } from '$lib/calc';
 	import { onMount, type Snippet } from 'svelte';
 
 	type Props = {
@@ -97,6 +97,19 @@
 	const rcCompact = $derived(
 		rcLoading ? 'RC -' : `RC ${compactCount(rc.now)} / ${compactCount(rc.max)}`
 	);
+	/**
+	 * The explainer under the chip. "17,864 / 17,946" is a reading on a dial
+	 * nobody was told the name of: it is not a balance, it is not spendable,
+	 * and the number it is measured against moves when you deposit. So the
+	 * chip says what the figure is, where the allowance comes from, and that
+	 * the spent part comes back — the three things a reader asks on seeing it
+	 * go down.
+	 *
+	 * Hover on a mouse, focus on a keyboard, tap on a phone (where there is no
+	 * hover at all, and the compact chip is the one that most needs the full
+	 * figures).
+	 */
+	let rcTip = $state(false);
 
 	type MenuName = 'wallet' | 'market' | 'account' | null;
 	let menu = $state<MenuName>(null);
@@ -467,9 +480,35 @@
 			<div class="right">
 				<NetworkChip />
 				{#if connected}
-					<div class="rc-badge" title={rcDisplay}>
-						<span class="rc-text rc-full">{rcDisplay}</span>
-						<span class="rc-text rc-short">{rcCompact}</span>
+					<div class="rc-wrap">
+						<button
+							type="button"
+							class="rc-badge"
+							aria-describedby="rc-tip"
+							aria-expanded={rcTip}
+							onclick={() => (rcTip = !rcTip)}
+							onblur={() => (rcTip = false)}
+						>
+							<span class="rc-text rc-full">{rcDisplay}</span>
+							<span class="rc-text rc-short">{rcCompact}</span>
+						</button>
+						<div id="rc-tip" role="tooltip" class={['rc-tip', { open: rcTip }]}>
+							<span class="rc-tip-head">Resource credits</span>
+							{#if !rcLoading}
+								<span class="rc-tip-now">
+									{formatAmountGrouped(rc.now, 0)} of {formatAmountGrouped(rc.max, 0)} available
+								</span>
+							{/if}
+							<p>
+								What a transaction costs on Magi instead of a fee. Sending, swapping or calling a
+								contract holds some of your credits; they come back in full over the next 5 days.
+							</p>
+							<p>
+								Your allowance is 1,000 credits for every HBD you hold on Magi{#if isHiveSession},
+									plus {formatAmountGrouped(FREE_RC_ALLOWANCE, 0)} free for a Hive account{/if}.
+								Deposit HBD to raise it.
+							</p>
+						</div>
 					</div>
 				{/if}
 				<ThemeToggle />
@@ -814,6 +853,11 @@
 	}
 	/* Resource credits and the notification bell, carried over from the old
 	   top bar. Both are account state, so neither exists logged out. */
+	.rc-wrap {
+		position: relative;
+		display: flex;
+		align-items: center;
+	}
 	.rc-badge {
 		display: flex;
 		align-items: center;
@@ -823,6 +867,61 @@
 		background: var(--alt-field);
 		border: 1px solid var(--alt-field-border);
 		white-space: nowrap;
+		/* It is a button now, for the explainer — but it is still a read-out,
+		   so it keeps the pill's look and gains only the cursor. */
+		font: inherit;
+		cursor: help;
+	}
+	/* Same panel as the header's dropdowns: `--alt-modal` and not `--alt-card`,
+	   which is a translucent glass in the default theme and would have let the
+	   page's text read through the explainer. */
+	.rc-tip {
+		position: absolute;
+		top: calc(100% + 8px);
+		right: 0;
+		z-index: 20;
+		width: 290px;
+		padding: 10px 12px 11px;
+		border-radius: 14px;
+		background: var(--alt-modal);
+		border: 1px solid var(--alt-card-border);
+		box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35);
+		text-align: left;
+		white-space: normal;
+		/* Never in the way of the controls it sits over: it is told, not
+		   operated. */
+		pointer-events: none;
+		opacity: 0;
+		visibility: hidden;
+		transition:
+			opacity 0.12s ease,
+			visibility 0.12s ease;
+	}
+	.rc-wrap:hover .rc-tip,
+	.rc-wrap:focus-within .rc-tip,
+	.rc-tip.open {
+		opacity: 1;
+		visibility: visible;
+	}
+	.rc-tip-head {
+		display: block;
+		font-size: 13px;
+		font-weight: 700;
+		color: var(--alt-tx);
+	}
+	.rc-tip-now {
+		display: block;
+		margin-top: 1px;
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--alt-tx-2);
+	}
+	.rc-tip p {
+		margin: 7px 0 0;
+		font-size: 12px;
+		font-weight: 500;
+		line-height: 1.45;
+		color: var(--alt-mut);
 	}
 	.rc-text {
 		font-size: 12.5px;
@@ -1067,6 +1166,20 @@
 		.rc-badge {
 			height: 30px;
 			padding: 0 10px;
+		}
+		/* Anchored to the badge's right edge, a 290px panel ran off the left
+		   of a 390px screen: the compact chip sits in the middle of the
+		   header's second row, not at its end. Dropping `relative` from the
+		   wrapper hands the panel to the HEADER as its containing block, so it
+		   hangs under the whole bar and inside both margins — and still scrolls
+		   with the chip it belongs to, which a fixed panel would not. */
+		.rc-wrap {
+			position: static;
+		}
+		.rc-tip {
+			left: 12px;
+			right: 12px;
+			width: auto;
 		}
 		.rc-full {
 			display: none;

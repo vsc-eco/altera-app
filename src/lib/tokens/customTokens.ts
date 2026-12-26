@@ -83,7 +83,14 @@ const CUSTOM_TOKEN_ICONS: Readonly<Record<string, string>> = {
 	'3sp': '/tokens/3sp.png',
 	lassecash: 'https://lassecash.com/logo/lassecash-circle-512.png',
 	// Shipped in static/ so the logo can't go dark with a third-party site.
-	starpro: '/tokens/starpro.png'
+	starpro: '/tokens/starpro.png',
+	// DIY (hive:diyhub) and FERNLET (hive:tibfox) are each the artwork their
+	// issuer deployed the token with, scaled to 256px. Neither came over from
+	// Hive Engine with a logo this app can reach — the migration service's
+	// icons need `PUBLIC_MIGRATION_FILES_URL`, which no deployment sets — so
+	// without these two they fell through to the empty circle.
+	diy: '/tokens/diy.png',
+	fernlet: '/tokens/fernlet.png'
 };
 
 /** Artwork for a token symbol, or undefined when we have none — for callers

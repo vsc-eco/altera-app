@@ -43,6 +43,54 @@
 		{ value: 'custom', label: 'Custom' }
 	];
 
+	/**
+	 * Whether the Custom list is taller than the box it is laid over, and
+	 * whether the reader has asked to see the whole thing.
+	 *
+	 * Custom is open-ended — one wallet holds two tokens, the next forty — so
+	 * the card cannot be sized for it and the list scrolls inside the box Base
+	 * sets. An overlay scrollbar says nothing until it moves, so a reader with
+	 * more tokens than fit had nothing on screen telling them there was more.
+	 * "Show all" takes the lid off: the panel joins the flow and the card
+	 * grows to the whole list. It appears only while something is actually
+	 * hidden — measured, not guessed from a row count — so a wallet whose
+	 * tokens all fit never sees a button that would do nothing.
+	 */
+	let showAll = $state(false);
+	let clipped = $state(false);
+	// Back under the lid when the list is swapped for another account's.
+	$effect(() => {
+		void did;
+		showAll = false;
+	});
+
+	/** Tells `onchange` whether `node` has more content than it can show.
+	 *  Observes the panel and the list inside it: the panel is a fixed box, so
+	 *  what changes is the list, as balances arrive. No ResizeObserver (jsdom)
+	 *  means no measurement and no button, rather than a throw. */
+	function clipWatch(node: HTMLElement, onchange: (v: boolean) => void) {
+		let report = onchange;
+		let last: boolean | undefined;
+		const measure = () => {
+			// 1px of tolerance: `scrollHeight` is rounded, and a box that does
+			// not actually scroll can land a sub-pixel over its own height.
+			const over = node.scrollHeight - node.clientHeight > 1;
+			if (over === last) return;
+			last = over;
+			report(over);
+		};
+		if (typeof ResizeObserver === 'undefined') return {};
+		const ro = new ResizeObserver(measure);
+		ro.observe(node);
+		if (node.firstElementChild) ro.observe(node.firstElementChild);
+		return {
+			update: (next: (v: boolean) => void) => {
+				report = next;
+			},
+			destroy: () => ro.disconnect()
+		};
+	}
+
 	const ACTION_ICON = {
 		transfer: Send,
 		// A QR because that is what the Receive tab is: the code someone else
@@ -59,7 +107,7 @@
 </svelte:head>
 
 <div class="grid">
-	<OsaGlow>
+	<OsaGlow class="assets-cell">
 		<section class="alt-card assets">
 			<div class="card-head">
 				<h2>Assets</h2>
@@ -91,20 +139,29 @@
 				     350px on Custom — and the row stopped lining up with the
 				     cards beside it. So Base stays in the flow and keeps the box
 				     at its own height whichever tab is showing, and Custom is
-				     laid over that box and scrolls inside it when it is longer.
+				     laid over that box and scrolls inside it when it is longer
+				     — until "Show all" below, which puts Custom in the flow and
+				     lets the card take the length of the list.
 				     `visibility: hidden` and not `display: none`: the hidden
 				     panel still has to occupy its space, and visibility already
 				     takes it out of the tab order and the a11y tree. -->
-				<div class="panels">
+				<div class="panels" class:expanded={assetTab === 'custom' && showAll}>
 					<div class="panel" class:off={assetTab !== 'base'}>
 						<AccBalance {did} />
 					</div>
 					{#if assetTab === 'custom'}
-						<div class="panel over">
-							<HeldTokenList {did} />
+						<div class="panel over" use:clipWatch={(v) => (clipped = v)}>
+							<div class="measure">
+								<HeldTokenList {did} />
+							</div>
 						</div>
 					{/if}
 				</div>
+				{#if assetTab === 'custom' && (clipped || showAll)}
+					<button type="button" class="show-all" onclick={() => (showAll = !showAll)}>
+						{showAll ? 'Show less' : 'Show all'}
+					</button>
+				{/if}
 			{:else}
 				<p class="empty">Connect a wallet to see your balances.</p>
 			{/if}
@@ -241,9 +298,30 @@
 	.tabs {
 		margin-bottom: 10px;
 	}
+	/* The Assets card takes the whole row, not just the height its own list
+	   happens to need. The column beside it — wallet plus pools — is the
+	   taller of the two on most accounts, and that left over strip was dead
+	   space on a card whose Custom list was being cut off a hundred pixels
+	   higher up. Stretched, the list gets that room, and the two columns
+	   square off instead of ending at different heights.
+
+	   `:global` because the glow wrapper is the grid item, not the section. */
+	:global(.osa-glow-wrap.assets-cell) {
+		align-self: stretch;
+		display: flex;
+	}
+	.assets {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+	}
+	/* `1 0 auto`, not `1`: grow into the row's spare height, but never shrink
+	   below the list inside — "Show all" has to be able to push the card past
+	   the row, and a basis of 0 would have clipped it instead. */
 	.panels {
 		position: relative;
 		min-width: 0;
+		flex: 1 0 auto;
 	}
 	.panel.off {
 		visibility: hidden;
@@ -255,9 +333,45 @@
 		inset: 0;
 		overflow-y: auto;
 		overscroll-behavior: contain;
-		/* The only hint that there is more below: the box no longer grows to
-		   show it, and an overlay scrollbar is invisible until it moves. */
+		/* An overlay scrollbar is invisible until it moves; the "Show all"
+		   button under the box is what actually says there is more. */
 		scrollbar-width: thin;
+	}
+	/* Expanded: Custom joins the flow and sets the card's height, and Base —
+	   which is only there to hold the box open — leaves the layout, so the
+	   card is the length of the list and nothing else. */
+	.panels.expanded .panel.over {
+		position: static;
+		overflow-y: visible;
+	}
+	.panels.expanded .panel:not(.over) {
+		display: none;
+	}
+	/* Wraps the list so there is one stable child to measure, whatever the
+	   list itself is rendering (spinner, rows, "no tokens yet"). */
+	.measure {
+		min-width: 0;
+	}
+	.show-all {
+		margin-top: 10px;
+		width: 100%;
+		padding: 8px 12px;
+		border: 1px solid var(--alt-field-border);
+		border-radius: 10px;
+		background: var(--alt-field);
+		color: var(--alt-tx-2);
+		font-size: 13px;
+		font-weight: 600;
+		cursor: pointer;
+		transition:
+			background 0.15s,
+			color 0.15s,
+			border-color 0.15s;
+	}
+	.show-all:hover {
+		background: var(--alt-chip-hover);
+		border-color: var(--alt-card-border);
+		color: var(--alt-tx);
 	}
 	.empty {
 		color: var(--alt-mut);

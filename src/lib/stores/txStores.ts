@@ -1,4 +1,4 @@
-import { writable, derived, get } from 'svelte/store';
+import { writable, derived, get, type Writable } from 'svelte/store';
 import {
 	type GetTransactions$result,
 	GetTransactionsStore,
@@ -40,6 +40,33 @@ export function formatOpType(type: string, sequence: string = 'hbd') {
 export function toTransactionInter(txs: MagiTransaction[]): TransactionInter[] {
 	return txs.map((tx) => ({ ...tx, isPending: false }));
 }
+
+/**
+ * Write a list store only when its CONTENT changed.
+ *
+ * `set` wakes every subscriber whether or not anything moved, and
+ * `allTransactionsStore` then hands the table a fresh array of fresh objects.
+ * The rows are keyed, so they are not rebuilt, but every row component re-runs
+ * on new props and re-reads what it needs. Polled every couple of seconds that
+ * reads as a table reloading on its own, with nothing new in it.
+ *
+ * `signature` must cover everything the page renders FROM the store rather
+ * than fetches itself — an id alone would freeze a pending row as pending.
+ */
+function setIfChanged<T>(store: Writable<T[]>, next: T[], signature: (v: T) => string): void {
+	const current = get(store);
+	if (
+		current.length === next.length &&
+		current.every((v, i) => signature(v) === signature(next[i]))
+	) {
+		return;
+	}
+	store.set(next);
+}
+
+/** Id and status: a confirmation has to reach the table, a re-fetch of the
+ *  same confirmed transaction must not. */
+const txSignature = (tx: TransactionInter) => `${tx.id}:${tx.status}`;
 
 export type TxListItem =
 	| { kind: 'vsc'; tx: TransactionInter }
@@ -321,16 +348,15 @@ export async function fetchBtcDeposits(
 		}
 		const events = await fetchBtcDepositsByRecipient(did, limit, beforeHeight);
 		if (storesDid !== did) return; // the stores moved to another account meanwhile
+		const key = (e: BtcDepositEvent) => e.indexer_tx_hash;
 		if (type === 'set') {
-			btcDepositStore.set(events);
+			setIfChanged(btcDepositStore, events, key);
 			return;
 		}
 		if (events.length === 0) return;
-		btcDepositStore.update((current) => {
-			const byHash = new Map(current.map((e) => [e.indexer_tx_hash, e]));
-			for (const e of events) byHash.set(e.indexer_tx_hash, e);
-			return Array.from(byHash.values());
-		});
+		const byHash = new Map(get(btcDepositStore).map((e) => [e.indexer_tx_hash, e]));
+		for (const e of events) byHash.set(e.indexer_tx_hash, e);
+		setIfChanged(btcDepositStore, Array.from(byHash.values()), key);
 	} catch (e) {
 		console.error('Failed to fetch BTC deposits', e);
 	}
@@ -362,19 +388,18 @@ export async function fetchTokenTransfers(
 		}
 		const events = await fetchTokenTransfersFor(did, limit, beforeId);
 		if (storesDid !== did) return;
-		if (type === 'set') {
-			tokenTransferStore.set(events);
-			return;
-		}
-		if (events.length === 0) return;
 		// Keyed on the EVENT id, not the transaction's: one transaction can
 		// carry many transfers, and keeping one per transaction would drop the
 		// rest of a batch.
-		tokenTransferStore.update((current) => {
-			const byId = new Map(current.map((e) => [e.indexer_id, e]));
-			for (const e of events) byId.set(e.indexer_id, e);
-			return Array.from(byId.values());
-		});
+		const key = (e: TokenTransferEvent) => String(e.indexer_id);
+		if (type === 'set') {
+			setIfChanged(tokenTransferStore, events, key);
+			return;
+		}
+		if (events.length === 0) return;
+		const byId = new Map(get(tokenTransferStore).map((e) => [e.indexer_id, e]));
+		for (const e of events) byId.set(e.indexer_id, e);
+		setIfChanged(tokenTransferStore, Array.from(byId.values()), key);
 	} catch (e) {
 		console.error('Failed to fetch token transfers', e);
 	}
@@ -397,15 +422,13 @@ export async function fetchEvmDeposits(
 		const events = await fetchEvmDepositsByRecipient(did, limit, beforeHeight);
 		if (storesDid !== did) return;
 		if (type === 'set') {
-			evmDepositStore.set(events);
+			setIfChanged(evmDepositStore, events, depositRowKey);
 			return;
 		}
 		if (events.length === 0) return;
-		evmDepositStore.update((current) => {
-			const byKey = new Map(current.map((e) => [depositRowKey(e), e]));
-			for (const e of events) byKey.set(depositRowKey(e), e);
-			return Array.from(byKey.values());
-		});
+		const byKey = new Map(get(evmDepositStore).map((e) => [depositRowKey(e), e]));
+		for (const e of events) byKey.set(depositRowKey(e), e);
+		setIfChanged(evmDepositStore, Array.from(byKey.values()), depositRowKey);
 	} catch (e) {
 		console.error('Failed to fetch EVM deposits', e);
 	}
@@ -450,8 +473,16 @@ export async function fetchLedgerTxs(
 			new Set(get(magiTxsStore).map((tx) => tx.id))
 		);
 		if (ids.length === 0) {
-			if (type === 'set') ledgerTxsStore.set([]);
+			if (type === 'set') setIfChanged(ledgerTxsStore, [], txSignature);
 			return;
+		}
+		// A poll that turns up no id we do not already hold has nothing to
+		// hydrate, and hydrating is this page's second round trip per tick.
+		// Row status does not depend on it: an unconfirmed row watches itself
+		// (checkOpStatus).
+		if (type === 'update') {
+			const held = new Set(get(ledgerTxsStore).map((tx) => tx.id));
+			if (ids.every((id) => held.has(id))) return;
 		}
 		const hydrated = await queryOnce(new GetTransactionsByIdsStore(), {
 			variables: { ids },
@@ -460,15 +491,13 @@ export async function fetchLedgerTxs(
 		if (storesDid !== did) return;
 		const txs = toTransactionInter(hydrated.data?.findTransaction ?? []);
 		if (type === 'set') {
-			ledgerTxsStore.set(txs);
+			setIfChanged(ledgerTxsStore, txs, txSignature);
 			return;
 		}
 		if (txs.length === 0) return;
-		ledgerTxsStore.update((current) => {
-			const byId = new Map(current.map((tx) => [tx.id, tx]));
-			for (const tx of txs) byId.set(tx.id, tx);
-			return Array.from(byId.values());
-		});
+		const byId = new Map(get(ledgerTxsStore).map((tx) => [tx.id, tx]));
+		for (const tx of txs) byId.set(tx.id, tx);
+		setIfChanged(ledgerTxsStore, Array.from(byId.values()), txSignature);
 	} catch (e) {
 		if ((e as Error)?.name !== 'AbortError') {
 			console.error('Failed to fetch ledger-credited transactions', e);
@@ -568,25 +597,31 @@ export async function fetchTxs(
 			if (fetchedTxs.length > 0) clearLastPaidCache();
 			switch (type) {
 				case 'set':
-					magiTxsStore.set(fetchedTxs);
+					setIfChanged(magiTxsStore, fetchedTxs, txSignature);
 					break;
 				case 'extend':
 					magiTxsStore.update((currentTxs) => currentTxs.concat(fetchedTxs));
 					break;
-				default: // also case for update, since this is most robust
-					if (get(magiTxsStore).length > 0 && fetchedTxs[0].id == get(magiTxsStore)[0].id) break; // nothing to update
-					magiTxsStore.update((currentTxs) => {
-						const fetchedTxs = toTransactionInter(post.data!.findTransaction!);
-						const prevUpdate = fetchedTxs.findIndex((v) => v.id === currentTxs[0]?.id);
-
-						// sets the store to only new txs if > limit new txs
-						if (prevUpdate === -1) {
-							return fetchedTxs;
-						}
-
-						// Prepend only new transactions
-						return [...fetchedTxs.slice(0, prevUpdate), ...currentTxs];
-					});
+				default: {
+					// also case for update, since this is most robust
+					const currentTxs = get(magiTxsStore);
+					const prevUpdate = fetchedTxs.findIndex((v) => v.id === currentTxs[0]?.id);
+					// A transaction still inside the fetched window may have
+					// CHANGED — pending to confirmed — so the fetched copy
+					// replaces the held one rather than the other way round.
+					const fresh = new Map(fetchedTxs.map((tx) => [tx.id, tx]));
+					const next =
+						// More new transactions than one page: take the page.
+						prevUpdate === -1
+							? fetchedTxs
+							: [
+									...fetchedTxs.slice(0, prevUpdate),
+									...currentTxs.map((tx) => fresh.get(tx.id) ?? tx)
+								];
+					// `setIfChanged` is what keeps the table still: this runs
+					// every poll and almost always finds the same list.
+					setIfChanged(magiTxsStore, next, txSignature);
+				}
 			}
 			if (fetchedTxs.length > 0) {
 				blockSync.set({

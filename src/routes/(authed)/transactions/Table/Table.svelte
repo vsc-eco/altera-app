@@ -282,9 +282,36 @@
 			loadUntilTxFound(initialOpen[0]);
 		}
 	});
+	/**
+	 * One tick is FIVE requests — the node, the ledger (two round trips), and
+	 * the BTC, EVM and token indexers — so this interval is the whole page's
+	 * request budget. Poll fast only while something can still change on its
+	 * own, which means an unconfirmed transaction; otherwise a wallet whose
+	 * history is settled asked the node 150 times a minute to be told nothing.
+	 * A hidden tab asks for nothing at all, and catches up when it comes back.
+	 */
+	const POLL_PENDING_MS = 2000;
+	const POLL_IDLE_MS = 15000;
+	const anyPending = $derived(
+		$allTransactionsStore.some(
+			(item) => item.kind === 'vsc' && item.tx.status !== 'CONFIRMED' && item.tx.status !== 'FAILED'
+		)
+	);
 	$effect(() => {
-		const intervalId = setInterval(updateAll, 2000);
-		return () => clearInterval(intervalId);
+		const intervalId = setInterval(
+			() => {
+				if (!document.hidden) updateAll();
+			},
+			anyPending ? POLL_PENDING_MS : POLL_IDLE_MS
+		);
+		const onVisible = () => {
+			if (!document.hidden) updateAll();
+		};
+		document.addEventListener('visibilitychange', onVisible);
+		return () => {
+			clearInterval(intervalId);
+			document.removeEventListener('visibilitychange', onVisible);
+		};
 	});
 	let openOp: [string, number] | null = $state(null);
 	let openSnippet: (() => ReturnType<Snippet>) | undefined = $state();

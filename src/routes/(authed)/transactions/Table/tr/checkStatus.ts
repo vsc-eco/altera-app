@@ -2,34 +2,40 @@ import { GetStatusesStore, TransactionStatus, type ValueOf } from '$houdini';
 import { queryOnce } from '$lib/queryOnce';
 import { readonly, writable, type Readable, type Writable } from 'svelte/store';
 
-export type TxStatus = ValueOf<typeof TransactionStatus>
+export type TxStatus = ValueOf<typeof TransactionStatus>;
 
 const checkingStores: { [tx_id: string]: Writable<TxStatus> } = {};
 
 function updateStatuses() {
 	const idsToFetch = Object.keys(checkingStores);
+	// Nothing left to watch. A settled row must not keep a once-a-second
+	// query alive for an empty id list.
+	if (idsToFetch.length === 0) {
+		clearInterval(timeout);
+		timeout = undefined;
+		return;
+	}
 	// console.log('fetching statuses for', idsToFetch);
 	queryOnce(new GetStatusesStore(), {
 		variables: {
 			txIds: idsToFetch
 		},
 		policy: 'NetworkOnly'
-	})
-		.then((res) => {
-			// console.log('FETCHED');
-			const statuses = res.data?.findTransaction;
-			// console.log('got statuses', statuses);
-			if (!statuses) return;
-			for (const { status, id } of statuses) {
-				const store = checkingStores[id];
-				if (!store) continue; // specific op succeeded
-				// despite part of transaction being unconfirmed
-				store.set(status);
-				if (['CONFIRMED', 'FAILED'].includes(status)) {
-					removeFromChecks(id);
-				}
+	}).then((res) => {
+		// console.log('FETCHED');
+		const statuses = res.data?.findTransaction;
+		// console.log('got statuses', statuses);
+		if (!statuses) return;
+		for (const { status, id } of statuses) {
+			const store = checkingStores[id];
+			if (!store) continue; // specific op succeeded
+			// despite part of transaction being unconfirmed
+			store.set(status);
+			if (['CONFIRMED', 'FAILED'].includes(status)) {
+				removeFromChecks(id);
 			}
-		});
+		}
+	});
 }
 
 function removeFromChecks(tx_id: string) {

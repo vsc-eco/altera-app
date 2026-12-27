@@ -332,7 +332,9 @@
 			{/if}
 
 			{#if m.entry && lists}
-				<Card title={`Snapshot of Hive block ${m.entry.block.toLocaleString('en-US')}`}>
+				<Card
+					title={`Snapshot for your click in Hive block ${m.entry.block.toLocaleString('en-US')}`}
+				>
 					<StatRow label="Name" value={`${m.entry.tokenName} (${m.symbol.replaceAll('.', '')})`} />
 					<StatRow label="Given out" value={amount(m.entry.total)} strong />
 					<StatRow label="Of it staked" value={amount(m.entry.staked)} />

@@ -53,9 +53,9 @@ const TEXT: Partial<Record<Step, string>> = {
 		'This token stays on Hive Engine. It carries the name of a large coin or is a wrapped coin, and only the real one can have that name here. If it is something else, write to us.',
 	stopped: 'New migrations are stopped for now. Nothing is lost, look again later.',
 	request:
-		'Your signature sets the moment: everybody gets what they hold on Hive Engine in that block. Tell your holders first. What they buy or sell there afterwards does not count here. This click costs no fee, and you can take it back.',
+		'Your signature sets the moment: everybody gets what they hold on Hive Engine then. If the token is being moved right then, its first quiet minute after that counts. Tell your holders first. What they buy or sell there afterwards does not count here. This click costs no fee, and you can take it back.',
 	snapshot:
-		'Two machines read every balance at that block and must agree to the last digit. This takes some minutes. You can close the page and come back.',
+		"Two machines read every balance as of your click, or as of the token's first quiet minute after it, and must agree to the last digit. This takes some minutes. You can close the page and come back.",
 	deploy_token:
 		'Check the list above first. If something is wrong, cancel now: until here it cost nothing. The contract will be yours. Nobody can move the token before you go live.',
 	start:
@@ -107,7 +107,7 @@ export function delay(s: NameStatus | null, m: Migration, head: number): string 
 		case 'trouble':
 			return `Something stopped our machine, and one of us has been called. Nothing to do for you: it goes on by itself, and you can close the page. Nothing was paid and nothing is lost. Should it not be there ${when(Date.now() / 1000 + (m.block! + REQUEST_LIFE - head) * 3)}, you can ask again.`;
 		case 'old':
-			return 'Our machine was away for too long and cannot look back to your click any more. Ask for a new snapshot. That costs no fee, and what people hold at the new click counts.';
+			return 'The token had no quiet minute in the half hour after your click, or our machine was away. Ask for a new snapshot, best when few people trade. That costs no fee, and what people hold then counts.';
 		case 'other':
 			return late
 				? 'The first machine is done, the second one takes longer than usual. Nothing to do for you: we are told when it stays away. If it is not there tomorrow, ask again. That costs no fee.'

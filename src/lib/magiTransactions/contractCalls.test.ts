@@ -1,5 +1,31 @@
-import { describe, expect, it } from 'vitest';
-import { limits } from './contractCalls';
+import { describe, expect, it, vi } from 'vitest';
+
+/** What the node answers. */
+let says: Array<{ success: boolean; rc_used: number; err_msg?: string }> | undefined;
+vi.mock('$lib/queryOnce', () => ({
+	queryOnce: async () => ({
+		data: { simulateContractCalls: says, getAccountRC: { amount: 9000 }, localNodeInfo: {} }
+	})
+}));
+
+import { limits, tryOut } from './contractCalls';
+
+describe('tryOut', () => {
+	const calls = ['a', 'b', 'c'].map((action) => ({ contract: 'vsc1', action, payload: '' }));
+	const ok = { success: true, rc_used: 100 };
+	it('says which call is refused, also when the node stops there', async () => {
+		says = [ok, { success: false, rc_used: 5, err_msg: 'no' }];
+		const got = await tryOut('hive:me', calls, true);
+		expect(got.refused).toEqual(['', 'no', 'not tried']);
+		expect(got.need).toEqual([131, 8, 1]);
+		says = [ok, ok, ok];
+		expect((await tryOut('hive:me', calls, true)).refused).toEqual(['', '', '']);
+	});
+	it('takes no short answer for a yes', async () => {
+		for (says of [undefined, [], [ok], [ok, ok]])
+			await expect(tryOut('hive:me', calls, true)).rejects.toThrow('did not answer');
+	});
+});
 
 describe('limits', () => {
 	it('leaves room for what others sign in the same moment, when the account has it', () => {

@@ -6,7 +6,7 @@
  * Hive Engine calls this a mining pool. It draws up to 20 winners a round; here
  * everybody gets their share, which is what the draws come to.
  */
-import { heFind } from '$lib/migrate/heNodes';
+import { heFind, type HeFind } from '$lib/migrate/heNodes';
 import { readState } from '$lib/migrate/state';
 import { fetchTokenRegistry } from '$lib/tokens/customTokens';
 import type { Call } from '$lib/magiTransactions/contractCalls';
@@ -145,10 +145,13 @@ export function perRound(p: MiningPool, decimals: number): bigint {
  * are this token's. `other`: how many there are that pay for NFTs or pool shares,
  * neither of which comes over.
  */
-export async function heRewards(symbol: string): Promise<{ stakers: HeReward[]; other: number }> {
+export async function heRewards(
+	symbol: string,
+	find: HeFind = heFind
+): Promise<{ stakers: HeReward[]; other: number }> {
 	const [paid, staked] = await Promise.all([
-		heFind<MiningPool>('mining', 'pools', { minedToken: symbol, active: true }),
-		heFind<MiningPool>('mining', 'pools', { 'tokenMiners.symbol': symbol, active: true })
+		find<MiningPool>('mining', 'pools', { minedToken: symbol, active: true }),
+		find<MiningPool>('mining', 'pools', { 'tokenMiners.symbol': symbol, active: true })
 	]);
 	const pools = [...paid, ...staked.filter((p) => p.minedToken !== symbol)];
 	const simple = pools.filter(
@@ -156,7 +159,7 @@ export async function heRewards(symbol: string): Promise<{ stakers: HeReward[]; 
 	);
 	const symbols = [...new Set(simple.map((p) => p.minedToken))];
 	const tokens = symbols.length
-		? await heFind<{ symbol: string; precision: number }>('tokens', 'tokens', {
+		? await find<{ symbol: string; precision: number }>('tokens', 'tokens', {
 				symbol: { $in: symbols }
 			})
 		: [];

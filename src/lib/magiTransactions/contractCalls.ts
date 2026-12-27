@@ -55,8 +55,13 @@ export async function tryOut(did: string, calls: Call[], active: boolean) {
 		policy: 'NetworkOnly'
 	});
 	const res = await inTime(answer, 'The Magi node', 30_000);
-	const out = res.data?.simulateContractCalls;
-	if (out?.length !== calls.length) throw new Error('The Magi node did not answer. Trying again.');
+	const tried = res.data?.simulateContractCalls ?? [];
+	// The node stops at the first call it refuses: those behind it have no answer.
+	if (!tried.length || (tried.length < calls.length && tried[tried.length - 1].success))
+		throw new Error('The Magi node did not answer. Trying again.');
+	const out = calls.map(
+		(_, i) => tried[i] ?? { success: false, err_msg: 'not tried', err: '', rc_used: 0 }
+	);
 	return {
 		used: out.map((r) => Number(r.rc_used)),
 		need: out.map((r) => Math.ceil(Number(r.rc_used) * 1.3) + 1),

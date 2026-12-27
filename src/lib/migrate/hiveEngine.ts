@@ -6,13 +6,33 @@
 import { heRewards, type HeReward } from '$lib/staking/rewards';
 import { heFind, PAGE } from './heNodes';
 
-async function all<T>(contract: string, table: string, query: object): Promise<T[]> {
+/** Page by page behind the last row: nodes refuse to skip more than 10,000. */
+async function all<T>(contract: string, table: string, query: object, ids = [0]): Promise<T[]> {
 	const rows: T[] = [];
-	for (;;) {
-		const page = await heFind<T>(contract, table, query, rows.length);
+	for (let last = ids[0]; ; ) {
+		const page = await heFind<T & { _id: number }>(contract, table, {
+			...query,
+			_id: { $gt: last, ...(ids[1] && { $lte: ids[1] }) }
+		});
 		rows.push(...page);
 		if (page.length < PAGE) return rows;
+		last = Math.max(...page.map((r) => r._id));
 	}
+}
+
+/**
+ * Two million rows of all tokens, and no index to find those of one: a node is quick only
+ * when the question says where to stop.
+ */
+async function balancesOf(symbol: string): Promise<Balance[]> {
+	const [newest] = await heFind<{ _id: number }>('tokens', 'balances', {}, true);
+	const part = Math.ceil((newest?._id ?? 0) / 5);
+	const parts = await Promise.all(
+		[0, 1, 2, 3, 4].map((i) =>
+			all<Balance>('tokens', 'balances', { symbol }, [i * part, (i + 1) * part])
+		)
+	);
+	return parts.flat();
 }
 
 export type HeToken = {
@@ -67,7 +87,7 @@ export type Preview = {
 
 export async function preview(symbol: string): Promise<Preview> {
 	const [balances, orders, pools, held, tribes, mining] = await Promise.all([
-		all<Balance>('tokens', 'balances', { symbol }),
+		balancesOf(symbol),
 		all<{ quantity: string }>('market', 'sellBook', { symbol }),
 		all<Pool>('marketpools', 'pools', {}),
 		all<Balance>('tokens', 'contractsBalances', { symbol }),

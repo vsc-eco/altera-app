@@ -2,19 +2,31 @@
 import { env } from '$env/dynamic/public';
 import { isVscTestnet } from '../../client';
 
-/** Empty until the service runs: the page then says that it is not open. */
-const base = () =>
-	(isVscTestnet()
-		? env.PUBLIC_MIGRATION_FILES_URL_TESTNET
-		: env.PUBLIC_MIGRATION_FILES_URL
-	)?.replace(/\/+$/, '') ?? '';
+/**
+ * Empty until the service runs: the page then says that it is not open. With commas it is
+ * several places: both our machines make the same lists, and the next one is asked when
+ * one is away.
+ */
+const bases = () =>
+	((isVscTestnet() ? env.PUBLIC_MIGRATION_FILES_URL_TESTNET : env.PUBLIC_MIGRATION_FILES_URL) ?? '')
+		.split(',')
+		.map((b) => b.trim().replace(/\/+$/, ''))
+		.filter(Boolean);
 
-export const filesOpen = () => base() !== '';
+export const filesOpen = () => bases().length > 0;
 
 async function get(path: string, cache: RequestCache = 'no-store'): Promise<Response> {
-	const res = await fetch(`${base()}/${path}`, { cache });
-	if (!res.ok) throw new Error(`Could not read ${path} (${res.status}).`);
-	return res;
+	let last: unknown = new Error('No address for the files is set.');
+	for (const base of bases()) {
+		try {
+			const res = await fetch(`${base}/${path}`, { cache, signal: AbortSignal.timeout(60_000) });
+			if (res.ok) return res;
+			last = new Error(`Could not read ${path} (${res.status}).`);
+		} catch (err) {
+			last = err;
+		}
+	}
+	throw last;
 }
 
 /** `token` takes a migration, `new` starts from nothing. */
@@ -32,7 +44,7 @@ export const fetchPools = async (): Promise<Record<string, string>> =>
 /** Names with a logo at `iconUrl`, taken from Hive Engine (he-migration, cmd/icons). */
 export const fetchIconNames = async (): Promise<string[]> =>
 	(await get('icons/names.json', 'default')).json();
-export const iconUrl = (name: string) => `${base()}/icons/${name}.png`;
+export const iconUrl = (name: string) => `${bases()[0]}/icons/${name}.png`;
 
 /** Of one name, see service.go. */
 export type NameStatus = {

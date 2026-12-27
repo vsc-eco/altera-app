@@ -23,7 +23,7 @@ import { DEX_ROUTER_CONTRACT_ID, getHbdAssetName, vscNetworkId } from '../../cli
 import { chainNow, deploysOnHive, rememberDeploy, type Migration } from './state';
 import { fetchBuilds, type Kind } from './files';
 import { RC_PER_ROW, RC_STEPS } from './hiveEngine';
-import type { Payloads } from './lists';
+import type { Lists, Payloads } from './lists';
 
 export const DEPLOY_FEE = '10.000';
 /** Hive: custom_json operations of one account per block, and bytes of one. */
@@ -104,6 +104,44 @@ export function cancelCall(m: Migration): Call | null {
 		default:
 			return null;
 	}
+}
+
+/** Calls a node tries in one go. */
+const TRY_AT_ONCE = 10;
+
+/**
+ * "Go live" cannot be taken back. So the node first tries it on the finished contracts
+ * together with what holders do next: send, stake and unstake the smallest amount.
+ * Nothing of this is signed. An issuer who holds nothing has nothing to try it with.
+ */
+export async function tryLive(me: string, m: Migration, lists: Lists, live: Call[]) {
+	const own = BigInt(lists.liquid.find((r) => r.account === me)?.value ?? 0);
+	const other = lists.liquid.find((r) => r.account !== me)?.account;
+	const token = (action: string, payload: object): Call => ({
+		contract: m.token!,
+		action,
+		payload: JSON.stringify({ ...payload, amount: '1' })
+	});
+	const uses: Call[] = [];
+	if (own > 1n && other) uses.push(token('transfer', { to: `hive:${other}` }));
+	if (own > 1n && m.stake)
+		uses.push(
+			token('increaseAllowance', { spender: `contract:${m.stake}` }),
+			{ contract: m.stake, action: 'stake', payload: `${me}|1` },
+			{ contract: m.stake, action: 'unstake', payload: '1' }
+		);
+	if (!uses.length) return;
+	const { refused } = await tryOut(`hive:${me}`, [...live, ...uses].slice(0, TRY_AT_ONCE), true);
+	assertAccepted(refused.slice(0, live.length));
+	const no = refused.find(Boolean);
+	if (no)
+		throw new Problem(
+			'The finished token failed its last check.',
+			'Nothing was signed and nobody can move the token yet. Do not go live. Write to us, or cancel this migration.',
+			undefined,
+			false,
+			no
+		);
 }
 
 /** About the RC of everything the issuer still signs, so that one top-up is enough. */

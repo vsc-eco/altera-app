@@ -40,9 +40,40 @@
 type OneShotStore = {
 	fetch: (args?: never) => Promise<unknown>;
 	observer: { cleanup: () => Promise<void> };
+	/** The document's name, off the artifact. A plain property read — unlike
+	 *  `observer`, which is a lazy getter that builds one from the Houdini
+	 *  client and THROWS before `fetch()` has initialised it. */
+	name?: string;
 };
 
-export async function queryOnce<S extends OneShotStore>(
+/**
+ * Identical queries that are in flight AT THE SAME MOMENT, by document and
+ * variables.
+ *
+ * Several parts of a page ask the same question as it loads — the balance
+ * loop, the pools table and the swap card all read the same contract state,
+ * and each builds its own store — so the node was answering the same question
+ * two and three times within a few milliseconds. Joining a request that has
+ * not come back yet cannot return anything different from making it again, so
+ * this is a saving with no change in what callers see.
+ *
+ * Entries live only until the request settles: nothing is cached, and the next
+ * call after that goes to the network as before.
+ */
+const inFlight = new Map<string, Promise<unknown>>();
+
+function coalesceKey(store: OneShotStore, args: unknown): string | null {
+	const name = store.name;
+	if (!name) return null;
+	try {
+		return `${name}|${JSON.stringify(args ?? null)}`;
+	} catch {
+		// A variable that will not serialise (a cyclic object): don't join.
+		return null;
+	}
+}
+
+async function runOnce<S extends OneShotStore>(
 	store: S,
 	args: Parameters<S['fetch']>[0]
 ): Promise<Awaited<ReturnType<S['fetch']>>> {
@@ -56,4 +87,33 @@ export async function queryOnce<S extends OneShotStore>(
 			console.warn('queryOnce: cache cleanup failed', err);
 		}
 	}
+}
+
+export function queryOnce<S extends OneShotStore>(
+	store: S,
+	args: Parameters<S['fetch']>[0]
+): Promise<Awaited<ReturnType<S['fetch']>>> {
+	const key = coalesceKey(store, args);
+	if (key) {
+		const running = inFlight.get(key);
+		if (running) return running as Promise<Awaited<ReturnType<S['fetch']>>>;
+	}
+	if (!key) return runOnce(store, args);
+	// The entry has to go BEFORE the promise resolves. Clearing it from a
+	// `.finally()` on a derived promise is a microtask too late: the next
+	// caller, running in the continuation right after this one's `await`,
+	// would join the request that has already answered and be handed the
+	// previous answer.
+	const run = runOnce(store, args).then(
+		(value) => {
+			inFlight.delete(key);
+			return value;
+		},
+		(err) => {
+			inFlight.delete(key);
+			throw err;
+		}
+	);
+	inFlight.set(key, run);
+	return run;
 }

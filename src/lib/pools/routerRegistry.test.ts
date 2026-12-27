@@ -18,7 +18,7 @@ vi.mock('../../client', () => ({
 	DEX_ROUTER_CONTRACT_ID: 'vsc1Brvi4YZHLkocYNAFd7Gf1JpsPjzNnv4i45'
 }));
 
-const { fetchRouterRegistrations, registrationHint, registrationLabel } =
+const { fetchRouterRegistrations, registrationHint, registrationLabel, routerPoolFor } =
 	await import('./routerRegistry');
 
 const ROUTER = 'vsc1Brvi4YZHLkocYNAFd7Gf1JpsPjzNnv4i45';
@@ -183,5 +183,78 @@ describe('registrationLabel', () => {
 		for (const missing of ['register_token', 'register_pool', 'pool_mismatch'] as const) {
 			expect(registrationLabel({ registered: false, missing })).toBe('not on dex');
 		}
+	});
+});
+
+/**
+ * Pricing asks for one pool key per pair, and a wallet holding three custom
+ * tokens asked for three single keys of the same contract a millisecond apart.
+ */
+describe('routerPoolFor', () => {
+	beforeEach(() => queryOnceMock.mockReset());
+
+	it('pairs asked for in the same turn go out as ONE read', async () => {
+		queryOnceMock.mockResolvedValue({
+			data: {
+				getStateByKeys: {
+					'pool-hbd-lassecash': LASSE_POOL,
+					'pool-3sp-hbd': HIVE_POOL,
+					'pool-hbd-starpro': '   ' // registered empty: no pool
+				}
+			}
+		});
+		const [lasse, sp3, starpro] = await Promise.all([
+			routerPoolFor('hbd', 'lassecash'),
+			routerPoolFor('3sp', 'hbd'),
+			routerPoolFor('starpro', 'hbd')
+		]);
+		expect(queryOnceMock).toHaveBeenCalledTimes(1);
+		expect(queryOnceMock.mock.calls[0][1].variables.keys.sort()).toEqual([
+			'pool-3sp-hbd',
+			'pool-hbd-lassecash',
+			'pool-hbd-starpro'
+		]);
+		expect(lasse).toBe(LASSE_POOL);
+		expect(sp3).toBe(HIVE_POOL);
+		expect(starpro).toBeNull();
+	});
+
+	it('the same pair twice is asked once and answered twice', async () => {
+		queryOnceMock.mockResolvedValue({
+			data: { getStateByKeys: { 'pool-hbd-lassecash': LASSE_POOL } }
+		});
+		const both = await Promise.all([
+			routerPoolFor('hbd', 'lassecash'),
+			routerPoolFor('lassecash', 'hbd') // same pair, written the other way
+		]);
+		expect(queryOnceMock).toHaveBeenCalledTimes(1);
+		expect(both).toEqual([LASSE_POOL, LASSE_POOL]);
+	});
+
+	it('a later call is a new read: nothing is cached', async () => {
+		queryOnceMock.mockResolvedValue({
+			data: { getStateByKeys: { 'pool-hbd-lassecash': LASSE_POOL } }
+		});
+		await routerPoolFor('hbd', 'lassecash');
+		await routerPoolFor('hbd', 'lassecash');
+		expect(queryOnceMock).toHaveBeenCalledTimes(2);
+	});
+
+	it('a read that failed is undefined for every waiter, not "no pool"', async () => {
+		// `null` would read as "the router cannot swap this pair" and stop a
+		// swap that is perfectly fine; `undefined` means "could not be read".
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		queryOnceMock.mockRejectedValue(new Error('node down'));
+		const both = await Promise.all([
+			routerPoolFor('hbd', 'lassecash'),
+			routerPoolFor('3sp', 'hbd')
+		]);
+		expect(both).toEqual([undefined, undefined]);
+		warn.mockRestore();
+	});
+
+	it('a key the router does not hold is null, not undefined', async () => {
+		queryOnceMock.mockResolvedValue({ data: { getStateByKeys: {} } });
+		expect(await routerPoolFor('hbd', 'nosuch')).toBeNull();
 	});
 });

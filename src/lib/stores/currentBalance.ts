@@ -324,6 +324,18 @@ let intervalId: NodeJS.Timeout | null = null;
  */
 let pollingDid: string | null = null;
 
+/**
+ * One pass of `fetchAccountData` is a GetAccountBalance plus several contract
+ * state reads, and it runs for the whole app, on every page. At five seconds
+ * it was most of what a wallet sitting still asked the node for. Nothing here
+ * moves without a transaction, and a transaction the reader makes refreshes
+ * this directly rather than waiting for a tick.
+ */
+export const BALANCE_POLL_MS = 15000;
+
+/** Catches the tab coming back, so a skipped poll is made up at once. */
+let onVisible: (() => void) | null = null;
+
 export function startAccountPolling(auth: Auth) {
 	if (!browser || !auth.value) return;
 
@@ -341,10 +353,18 @@ export function startAccountPolling(auth: Auth) {
 	// Initial fetch
 	fetchAccountData(auth);
 
-	// Set up interval
+	// Set up interval. A hidden tab asks for nothing: this loop is several
+	// requests every five seconds, for a page nobody is looking at. It catches
+	// up the moment the tab comes back, so the balance is never stale on
+	// screen.
 	intervalId = setInterval(() => {
+		if (document.hidden) return;
 		fetchAccountData(auth);
-	}, 5000);
+	}, BALANCE_POLL_MS);
+	onVisible = () => {
+		if (!document.hidden && pollingDid === did) fetchAccountData(auth);
+	};
+	document.addEventListener('visibilitychange', onVisible);
 }
 
 async function fetchAccountData(auth: Auth) {
@@ -488,6 +508,10 @@ export function stopAccountPolling() {
 	if (intervalId) {
 		clearInterval(intervalId);
 		intervalId = null;
+	}
+	if (onVisible) {
+		document.removeEventListener('visibilitychange', onVisible);
+		onVisible = null;
 	}
 	// Also invalidates any in-flight fetchAccountData response.
 	pollingDid = null;

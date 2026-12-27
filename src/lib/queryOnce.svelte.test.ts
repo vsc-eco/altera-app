@@ -91,3 +91,88 @@ describe('queryOnce', () => {
 		expect(res.data?.getAccountRC?.amount).toBeGreaterThan(0);
 	});
 });
+
+/**
+ * Several parts of a page ask the same question as it loads, each with its own
+ * store, so the node answered the same question two and three times within a
+ * few milliseconds. Joining a request that has not come back yet cannot return
+ * anything different from making it again.
+ */
+describe('queryOnce coalescing', () => {
+	const args = { variables: { account: 'hive:same' }, policy: 'NetworkOnly' } as const;
+	let calls: () => number;
+
+	beforeEach(() => {
+		let n = 0;
+		const f = vi.fn(async () => new Response(JSON.stringify(balancePayload(n++)), { status: 200 }));
+		vi.stubGlobal('fetch', f);
+		calls = () => f.mock.calls.length;
+	});
+
+	it('two identical queries in flight at once make ONE request', async () => {
+		const [a, b] = await Promise.all([
+			queryOnce(new GetAccountBalanceStore(), args),
+			queryOnce(new GetAccountBalanceStore(), args)
+		]);
+		expect(calls()).toBe(1);
+		expect(a.data?.getAccountRC?.amount).toBe(b.data?.getAccountRC?.amount);
+	});
+
+	it('but one asked AFTER the first answered is its own request', async () => {
+		// The entry has to be cleared BEFORE the promise resolves. Clearing it
+		// from a `.finally()` on a derived promise is a microtask too late and
+		// this second call is handed the first call's answer.
+		const first = await queryOnce(new GetAccountBalanceStore(), args);
+		const second = await queryOnce(new GetAccountBalanceStore(), args);
+		expect(calls()).toBe(2);
+		expect(second.data?.getAccountRC?.amount).not.toBe(first.data?.getAccountRC?.amount);
+	});
+
+	it('different variables are different questions', async () => {
+		await Promise.all([
+			queryOnce(new GetAccountBalanceStore(), {
+				variables: { account: 'hive:a' },
+				policy: 'NetworkOnly'
+			}),
+			queryOnce(new GetAccountBalanceStore(), {
+				variables: { account: 'hive:b' },
+				policy: 'NetworkOnly'
+			})
+		]);
+		expect(calls()).toBe(2);
+	});
+
+	it('reads `observer` only AFTER fetch(), which is what starts the client', async () => {
+		// Houdini's `observer` is a lazy getter that calls getClient(), and
+		// getClient() throws until fetch() has run initClient(). Keying the
+		// coalescer on `store.observer.artifact.name` therefore broke every
+		// call site at once; the name is on the store itself.
+		const order: string[] = [];
+		const store = {
+			name: 'LazyObserver',
+			fetch: async () => {
+				order.push('fetch');
+				return 'answer';
+			},
+			get observer() {
+				order.push('observer');
+				if (!order.includes('fetch')) throw new Error('getClient() before initClient()');
+				return { cleanup: async () => {} };
+			}
+		};
+		expect(await queryOnce(store as never, undefined as never)).toBe('answer');
+		expect(order).toEqual(['fetch', 'observer']);
+	});
+
+	it('a store with no name is simply not joined', async () => {
+		const store = () => ({
+			fetch: async () => 'x',
+			observer: { cleanup: async () => {} }
+		});
+		const [a, b] = await Promise.all([
+			queryOnce(store() as never, undefined as never),
+			queryOnce(store() as never, undefined as never)
+		]);
+		expect([a, b]).toEqual(['x', 'x']);
+	});
+});

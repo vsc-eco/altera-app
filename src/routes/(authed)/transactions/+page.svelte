@@ -34,6 +34,26 @@
 		}
 	});
 
+	// ── Arriving from the Assets card ──────────────────────────────────────
+	// `?token=` is how a row in the portfolio links here with itself already
+	// filtered: a base asset ('hive', 'btc') or a custom token's contract id,
+	// which is exactly what `filters.tokens` holds, so one parameter serves
+	// both lists. Seeded once and then dropped from the URL, like the `tx`
+	// deep link above, so the chip becomes ordinary state they can switch off.
+	let seeded = false;
+	$effect(() => {
+		const token = page.url.searchParams.get('token')?.trim();
+		if (!token || seeded) return;
+		seeded = true;
+		if (!filters.tokens.includes(token)) {
+			filters = { ...filters, tokens: [...filters.tokens, token] };
+		}
+		const url = new URL(page.url);
+		url.searchParams.delete('token');
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same page, one param fewer
+		goto(url.pathname + url.search, { replaceState: true });
+	});
+
 	// ── Account lookup ─────────────────────────────────────────────────────
 	// `?account=<name|address>` shows another account's history; without it
 	// the page shows the signed-in account. Kept in the URL so a lookup can be

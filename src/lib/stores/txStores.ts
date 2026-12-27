@@ -1,4 +1,4 @@
-import { writable, derived, get } from 'svelte/store';
+import { writable, derived, get, type Writable } from 'svelte/store';
 import {
 	type GetTransactions$result,
 	GetTransactionsStore,
@@ -11,6 +11,7 @@ import moment from 'moment';
 import { authStore } from '$lib/auth/store';
 import { clearLastPaidCache } from '$lib/sendswap/utils/sendUtils';
 import { type BtcDepositEvent, fetchBtcDepositsByRecipient } from '$lib/indexer/btcMappingQueries';
+import { type TokenTransferEvent, fetchTokenTransfersFor } from '$lib/indexer/tokenTransferQueries';
 import { type EvmDepositEvent, fetchEvmDepositsByRecipient } from '$lib/indexer/evmMappingQueries';
 import { queryOnce } from '$lib/queryOnce';
 import { ledgerRecordTxIds } from '$lib/ledgerRecords';
@@ -39,6 +40,33 @@ export function formatOpType(type: string, sequence: string = 'hbd') {
 export function toTransactionInter(txs: MagiTransaction[]): TransactionInter[] {
 	return txs.map((tx) => ({ ...tx, isPending: false }));
 }
+
+/**
+ * Write a list store only when its CONTENT changed.
+ *
+ * `set` wakes every subscriber whether or not anything moved, and
+ * `allTransactionsStore` then hands the table a fresh array of fresh objects.
+ * The rows are keyed, so they are not rebuilt, but every row component re-runs
+ * on new props and re-reads what it needs. Polled every couple of seconds that
+ * reads as a table reloading on its own, with nothing new in it.
+ *
+ * `signature` must cover everything the page renders FROM the store rather
+ * than fetches itself — an id alone would freeze a pending row as pending.
+ */
+function setIfChanged<T>(store: Writable<T[]>, next: T[], signature: (v: T) => string): void {
+	const current = get(store);
+	if (
+		current.length === next.length &&
+		current.every((v, i) => signature(v) === signature(next[i]))
+	) {
+		return;
+	}
+	store.set(next);
+}
+
+/** Id and status: a confirmation has to reach the table, a re-fetch of the
+ *  same confirmed transaction must not. */
+const txSignature = (tx: TransactionInter) => `${tx.id}:${tx.status}`;
 
 export type TxListItem =
 	| { kind: 'vsc'; tx: TransactionInter }
@@ -70,6 +98,66 @@ export const magiTxsStore = writable<TransactionInter[]>([]);
 export const ledgerTxsStore = writable<TransactionInter[]>([]);
 export const localTxsStore = writable<TransactionInter[]>([]);
 export const btcDepositStore = writable<BtcDepositEvent[]>([]);
+
+/**
+ * The custom token transfers this account sent or received.
+ *
+ * Kept beside the other indexer stores for the same reason, and turned into
+ * ordinary transactions in `allTransactionsStore` rather than into a kind of
+ * their own: a token transfer IS a contract call, so if it is shaped like the
+ * call the node reports, the table renders it and the filter matches it with
+ * no special case anywhere.
+ */
+export const tokenTransferStore = writable<TokenTransferEvent[]>([]);
+
+/**
+ * Token transfer events as the transactions they were, one per transaction.
+ *
+ * Grouped by transaction and NOT one transaction per event: mainnet carries
+ * batch transfers — a single tx hash with 88 transfer events on 2026-12-27 —
+ * and the table renders a row per op, so a batch belongs in one transaction as
+ * many ops. One synthetic transaction per event would share an id with its
+ * siblings and `deduplicate` would keep only the first, losing the rest.
+ *
+ * Each op is built in the exact shape `findTransaction` returns for a token
+ * transfer — `call` / `contract_id` / `action` / JSON `payload` — so
+ * `customTokenOpAsTransfer` turns it into a transfer row and `filters.ts`
+ * matches it by contract, both unchanged. `required_auths[0]` is what those
+ * read as the sender; a mint has none, and shows no sender, which is what a
+ * mint is. One transaction has one signer, so the group's first `from` speaks
+ * for all of its ops.
+ */
+function tokenTransfersAsTxs(events: TokenTransferEvent[]): TransactionInter[] {
+	const byTx = new Map<string, TokenTransferEvent[]>();
+	for (const event of events) {
+		const group = byTx.get(event.indexer_tx_hash);
+		if (group) group.push(event);
+		else byTx.set(event.indexer_tx_hash, [event]);
+	}
+	return Array.from(byTx.entries()).map(([txHash, group]) => {
+		const first = group[0];
+		return {
+			id: txHash,
+			anchr_height: first.indexer_block_height,
+			anchr_ts: first.indexer_ts,
+			first_seen: first.indexer_ts,
+			status: 'CONFIRMED',
+			isPending: false,
+			type: 'call',
+			required_auths: first.from ? [first.from] : [],
+			ledger: [],
+			ops: group.map((event, index) => ({
+				index,
+				type: 'call',
+				data: {
+					contract_id: event.indexer_contract_id,
+					action: 'transfer',
+					payload: JSON.stringify({ to: event.to, amount: event.amount })
+				}
+			}))
+		} as unknown as TransactionInter;
+	});
+}
 /** ETH/USDC deposits the EVM bridge credited to this account (indexer). */
 export const evmDepositStore = writable<EvmDepositEvent[]>([]);
 
@@ -181,15 +269,34 @@ function deduplicate(txs: TransactionInter[]) {
 
 // Create a derived store that combines and sorts transactions
 export const allTransactionsStore = derived(
-	[magiTxsStore, ledgerTxsStore, localTxsStore, btcDepositStore, evmDepositStore],
-	([$magiTxsStore, $ledgerTxsStore, $localTxsStore, $btcDepositStore, $evmDepositStore]) => {
+	[
+		magiTxsStore,
+		ledgerTxsStore,
+		localTxsStore,
+		btcDepositStore,
+		evmDepositStore,
+		tokenTransferStore
+	],
+	([
+		$magiTxsStore,
+		$ledgerTxsStore,
+		$localTxsStore,
+		$btcDepositStore,
+		$evmDepositStore,
+		$tokenTransferStore
+	]) => {
 		// Signer rows first, so a transaction this account BOTH signed and was
 		// credited by keeps the copy the paginated query returned (deduplicate
 		// keeps the first of each id) and the ledger copy is dropped.
+		// Token transfers go in LAST: `deduplicate` keeps the first of each id,
+		// so a transfer this account signed keeps the node's own copy and only
+		// the ones it could not see — the transfers it RECEIVED — come from the
+		// indexer.
 		const vscItems: TxListItem[] = deduplicate([
 			...$magiTxsStore,
 			...$ledgerTxsStore,
-			...$localTxsStore
+			...$localTxsStore,
+			...tokenTransfersAsTxs($tokenTransferStore)
 		]).map((tx) => ({
 			kind: 'vsc',
 			tx
@@ -241,16 +348,15 @@ export async function fetchBtcDeposits(
 		}
 		const events = await fetchBtcDepositsByRecipient(did, limit, beforeHeight);
 		if (storesDid !== did) return; // the stores moved to another account meanwhile
+		const key = (e: BtcDepositEvent) => e.indexer_tx_hash;
 		if (type === 'set') {
-			btcDepositStore.set(events);
+			setIfChanged(btcDepositStore, events, key);
 			return;
 		}
 		if (events.length === 0) return;
-		btcDepositStore.update((current) => {
-			const byHash = new Map(current.map((e) => [e.indexer_tx_hash, e]));
-			for (const e of events) byHash.set(e.indexer_tx_hash, e);
-			return Array.from(byHash.values());
-		});
+		const byHash = new Map(get(btcDepositStore).map((e) => [e.indexer_tx_hash, e]));
+		for (const e of events) byHash.set(e.indexer_tx_hash, e);
+		setIfChanged(btcDepositStore, Array.from(byHash.values()), key);
 	} catch (e) {
 		console.error('Failed to fetch BTC deposits', e);
 	}
@@ -261,6 +367,44 @@ export async function fetchBtcDeposits(
  * them into evmDepositStore, as fetchBtcDeposits does for BTC. Nothing until
  * the indexer has the EVM bridge's mapping (the query then returns []).
  */
+/**
+ * The token transfers for this DID, into `tokenTransferStore`. Mirrors
+ * `fetchBtcDeposits`, including its guard against a reply arriving after the
+ * stores have moved to another account.
+ */
+export async function fetchTokenTransfers(
+	did: string,
+	type: 'set' | 'update' | 'extend',
+	limit = 20
+): Promise<void> {
+	if (!did) return;
+	useStoresFor(did);
+	try {
+		let beforeId: number | undefined;
+		if (type === 'extend') {
+			const current = get(tokenTransferStore);
+			if (current.length === 0) return;
+			beforeId = Math.min(...current.map((e) => e.indexer_id));
+		}
+		const events = await fetchTokenTransfersFor(did, limit, beforeId);
+		if (storesDid !== did) return;
+		// Keyed on the EVENT id, not the transaction's: one transaction can
+		// carry many transfers, and keeping one per transaction would drop the
+		// rest of a batch.
+		const key = (e: TokenTransferEvent) => String(e.indexer_id);
+		if (type === 'set') {
+			setIfChanged(tokenTransferStore, events, key);
+			return;
+		}
+		if (events.length === 0) return;
+		const byId = new Map(get(tokenTransferStore).map((e) => [e.indexer_id, e]));
+		for (const e of events) byId.set(e.indexer_id, e);
+		setIfChanged(tokenTransferStore, Array.from(byId.values()), key);
+	} catch (e) {
+		console.error('Failed to fetch token transfers', e);
+	}
+}
+
 export async function fetchEvmDeposits(
 	did: string,
 	type: 'set' | 'update' | 'extend',
@@ -278,15 +422,13 @@ export async function fetchEvmDeposits(
 		const events = await fetchEvmDepositsByRecipient(did, limit, beforeHeight);
 		if (storesDid !== did) return;
 		if (type === 'set') {
-			evmDepositStore.set(events);
+			setIfChanged(evmDepositStore, events, depositRowKey);
 			return;
 		}
 		if (events.length === 0) return;
-		evmDepositStore.update((current) => {
-			const byKey = new Map(current.map((e) => [depositRowKey(e), e]));
-			for (const e of events) byKey.set(depositRowKey(e), e);
-			return Array.from(byKey.values());
-		});
+		const byKey = new Map(get(evmDepositStore).map((e) => [depositRowKey(e), e]));
+		for (const e of events) byKey.set(depositRowKey(e), e);
+		setIfChanged(evmDepositStore, Array.from(byKey.values()), depositRowKey);
 	} catch (e) {
 		console.error('Failed to fetch EVM deposits', e);
 	}
@@ -331,8 +473,16 @@ export async function fetchLedgerTxs(
 			new Set(get(magiTxsStore).map((tx) => tx.id))
 		);
 		if (ids.length === 0) {
-			if (type === 'set') ledgerTxsStore.set([]);
+			if (type === 'set') setIfChanged(ledgerTxsStore, [], txSignature);
 			return;
+		}
+		// A poll that turns up no id we do not already hold has nothing to
+		// hydrate, and hydrating is this page's second round trip per tick.
+		// Row status does not depend on it: an unconfirmed row watches itself
+		// (checkOpStatus).
+		if (type === 'update') {
+			const held = new Set(get(ledgerTxsStore).map((tx) => tx.id));
+			if (ids.every((id) => held.has(id))) return;
 		}
 		const hydrated = await queryOnce(new GetTransactionsByIdsStore(), {
 			variables: { ids },
@@ -341,15 +491,13 @@ export async function fetchLedgerTxs(
 		if (storesDid !== did) return;
 		const txs = toTransactionInter(hydrated.data?.findTransaction ?? []);
 		if (type === 'set') {
-			ledgerTxsStore.set(txs);
+			setIfChanged(ledgerTxsStore, txs, txSignature);
 			return;
 		}
 		if (txs.length === 0) return;
-		ledgerTxsStore.update((current) => {
-			const byId = new Map(current.map((tx) => [tx.id, tx]));
-			for (const tx of txs) byId.set(tx.id, tx);
-			return Array.from(byId.values());
-		});
+		const byId = new Map(get(ledgerTxsStore).map((tx) => [tx.id, tx]));
+		for (const tx of txs) byId.set(tx.id, tx);
+		setIfChanged(ledgerTxsStore, Array.from(byId.values()), txSignature);
 	} catch (e) {
 		if ((e as Error)?.name !== 'AbortError') {
 			console.error('Failed to fetch ledger-credited transactions', e);
@@ -390,6 +538,7 @@ export function clearAllStores() {
 	ledgerTxsStore.set([]);
 	localTxsStore.set([]);
 	btcDepositStore.set([]);
+	tokenTransferStore.set([]);
 	evmDepositStore.set([]);
 	storesDid = null;
 }
@@ -448,25 +597,31 @@ export async function fetchTxs(
 			if (fetchedTxs.length > 0) clearLastPaidCache();
 			switch (type) {
 				case 'set':
-					magiTxsStore.set(fetchedTxs);
+					setIfChanged(magiTxsStore, fetchedTxs, txSignature);
 					break;
 				case 'extend':
 					magiTxsStore.update((currentTxs) => currentTxs.concat(fetchedTxs));
 					break;
-				default: // also case for update, since this is most robust
-					if (get(magiTxsStore).length > 0 && fetchedTxs[0].id == get(magiTxsStore)[0].id) break; // nothing to update
-					magiTxsStore.update((currentTxs) => {
-						const fetchedTxs = toTransactionInter(post.data!.findTransaction!);
-						const prevUpdate = fetchedTxs.findIndex((v) => v.id === currentTxs[0]?.id);
-
-						// sets the store to only new txs if > limit new txs
-						if (prevUpdate === -1) {
-							return fetchedTxs;
-						}
-
-						// Prepend only new transactions
-						return [...fetchedTxs.slice(0, prevUpdate), ...currentTxs];
-					});
+				default: {
+					// also case for update, since this is most robust
+					const currentTxs = get(magiTxsStore);
+					const prevUpdate = fetchedTxs.findIndex((v) => v.id === currentTxs[0]?.id);
+					// A transaction still inside the fetched window may have
+					// CHANGED — pending to confirmed — so the fetched copy
+					// replaces the held one rather than the other way round.
+					const fresh = new Map(fetchedTxs.map((tx) => [tx.id, tx]));
+					const next =
+						// More new transactions than one page: take the page.
+						prevUpdate === -1
+							? fetchedTxs
+							: [
+									...fetchedTxs.slice(0, prevUpdate),
+									...currentTxs.map((tx) => fresh.get(tx.id) ?? tx)
+								];
+					// `setIfChanged` is what keeps the table still: this runs
+					// every poll and almost always finds the same list.
+					setIfChanged(magiTxsStore, next, txSignature);
+				}
 			}
 			if (fetchedTxs.length > 0) {
 				blockSync.set({

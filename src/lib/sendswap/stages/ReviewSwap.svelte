@@ -378,9 +378,17 @@
 		try {
 			const did = auth.value?.did;
 			if (!did) throw new Error('Sign in first.');
-			const vault = await fetchActiveVaultAddress(did);
-			if (!vault)
-				throw new Error('The bridge vault could not be read just now. Try again in a moment.');
+			// The vault is read when the wallet is about to be asked (below),
+			// not here: with a phone the pairing takes however long the user needs
+			// to find it, and a vault rotation in that time sent the swap to the
+			// previous generation. THORChain's clients read the inbound address
+			// right before signing for the same reason.
+			const readVault = async () => {
+				const vault = await fetchActiveVaultAddress(did);
+				if (!vault)
+					throw new Error('The bridge vault could not be read just now. Try again in a moment.');
+				return vault;
+			};
 			// USDC is paid through MagiDeposit, so it needs that contract's
 			// address. There is no account in this route to derive it from — the
 			// instruction occupies the argument an account would — so it is read
@@ -432,6 +440,7 @@
 							throw err;
 						}
 					}
+					const vault = await readVault();
 					return payWithUsdcWallet
 						? // USDC has no calldata channel: the instruction travels as
 							// MagiDeposit.depositToken's `recipient`, which is where the
@@ -458,6 +467,7 @@
 							);
 				});
 			} else {
+				const vault = await readVault();
 				ethSentHash = await sendBridgeDepositFromWallet(amount, vault, auth.value?.address ?? '', {
 					instruction: ethSwapInstruction.instruction,
 					...(depositContract ? { depositContract } : {})

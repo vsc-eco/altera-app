@@ -2,6 +2,7 @@
 	import SwapFees from './SwapFees.svelte';
 	import SwapAmountField from './SwapAmountField.svelte';
 	import { getAuth } from '$lib/auth/store';
+	import { isOwnHiveAccount } from '$lib/magiTransactions/bitcoin/swapDeposit';
 	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import {
 		getFee,
@@ -966,13 +967,29 @@
 	 * Keyed by the name it describes, so a result from an earlier keystroke
 	 * can never be read as a verdict on the current one.
 	 */
+	/** Tries before a Hive name check says it could not reach Hive, the gap,
+	 *  and how fast a failure must be to be tried again. */
+	const HIVE_NAME_CHECK_TRIES = 3;
+	const HIVE_NAME_RETRY_MS = 2_000;
+	const HIVE_NAME_QUICK_FAILURE_MS = 5_000;
 	let hiveNameCheck = $state<
 		{ name: string; state: 'checking' | 'missing' | 'present' | 'unreachable' } | undefined
 	>();
 
 	$effect(() => {
 		const raw = destAddress.trim();
-		const needed = recipientTarget === 'hive' && destCheck.ok && !!raw && !raw.startsWith('@');
+		// Kept on Magi, a payout to a Hive name does not revert: it credits
+		// hive:<name>, which whoever registers the name then holds. So a Hive
+		// name is checked there too (not an EVM address or a contract).
+		const onMagi = recipientTarget === 'magi' ? magiRecipient(raw, isVscTestnet()) : null;
+		const magiHive = !!onMagi?.ok && onMagi.did.startsWith('hive:');
+		// The connected account itself is not asked about (it signed in).
+		const needed =
+			(recipientTarget === 'hive' || magiHive) &&
+			destCheck.ok &&
+			!!raw &&
+			!raw.startsWith('@') &&
+			!isOwnHiveAccount(raw, auth.value?.did);
 		if (!needed) {
 			hiveNameCheck = undefined;
 			return;
@@ -981,12 +998,25 @@
 		hiveNameCheck = { name, state: 'checking' };
 		// Debounced: this is a network call per keystroke otherwise.
 		const timer = setTimeout(async () => {
-			let next: 'missing' | 'present' | 'unreachable';
-			try {
-				const { hiveAccountExists } = await import('$lib/magiTransactions/bitcoin/swapDeposit');
-				next = (await hiveAccountExists(name)) ? 'present' : 'missing';
-			} catch {
-				next = 'unreachable';
+			let next: 'missing' | 'present' | 'unreachable' = 'unreachable';
+			// A check that failed quickly (nodes erroring, or not agreeing) is
+			// tried again before the field says so: the error used to need the
+			// name typed again. One that waited out the nodes' limit is not: they
+			// will not answer in 2 s.
+			for (let attempt = 0; attempt < HIVE_NAME_CHECK_TRIES; attempt++) {
+				if (attempt > 0) {
+					await new Promise((r) => setTimeout(r, HIVE_NAME_RETRY_MS));
+					if (untrack(() => hiveNameCheck?.name) !== name) return;
+				}
+				const t0 = Date.now();
+				try {
+					const { hiveAccountExists } = await import('$lib/magiTransactions/bitcoin/swapDeposit');
+					next = (await hiveAccountExists(name)) ? 'present' : 'missing';
+					break;
+				} catch {
+					next = 'unreachable';
+					if (Date.now() - t0 >= HIVE_NAME_QUICK_FAILURE_MS) break;
+				}
 			}
 			// Still the name we were asked about?
 			if (untrack(() => hiveNameCheck?.name) === name) hiveNameCheck = { name, state: next };
@@ -1757,7 +1787,12 @@
 			const amt = inputAmount.toAmountString();
 			if (amt !== txState.fromAmount) txState.fromAmount = amt;
 		} else {
-			inputAmount.convertTo(txState.from.coin, Network.lightning).then((amt) => {
+			// A late answer must not overwrite a newer amount or a newer coin: it
+			// would set the amount the swap takes, not the one in the box.
+			const from = inputAmount;
+			const target = txState.from.coin;
+			from.convertTo(target, Network.lightning).then((amt) => {
+				if (inputAmount !== from || txState.from?.coin.value !== target.value) return;
 				if (txState.fromAmount !== amt.toAmountString()) {
 					txState.fromAmount = amt.toAmountString();
 				}

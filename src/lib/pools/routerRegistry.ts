@@ -19,6 +19,7 @@ import { queryOnce } from '$lib/queryOnce';
 import { DEX_ROUTER_CONTRACT_ID } from '../../client';
 import { isNativeAsset } from './assets';
 import { fetchListingState, listingKey, parseListing, type Listing } from './listing';
+import { firstFromOtherNodes, pageThenOthers } from './stateFromNodes';
 
 export const routerAssetKey = (symbol: string) => `asset-${symbol.toLowerCase()}`;
 export const routerPoolKey = (asset0: string, asset1: string) =>
@@ -90,26 +91,33 @@ export async function fetchRouterRegistrations(
 
 	let state: Record<string, string | null | undefined>;
 	try {
-		const res = (await queryOnce(new GetStateByKeysStore(), {
+		const fromPage = queryOnce(new GetStateByKeysStore(), {
 			variables: { contractId: DEX_ROUTER_CONTRACT_ID, keys },
 			policy: 'NetworkOnly'
-		})) as { data?: { getStateByKeys?: unknown } | null; errors?: unknown[] | null };
-		// A node that answers the query returns an OBJECT, with a null per key it
-		// does not hold — that is a real answer and the loop below reads it. A
-		// null/absent result, or GraphQL errors, mean the read itself did not
-		// happen. Houdini does not throw on GraphQL errors, so without this the
-		// failure arrived as `{}` and every key looked merely absent: a node that
-		// cannot serve contract state at all (`invalid cid: cid too short`) was
-		// reported as "these pools are not registered".
-		const answered = res?.data?.getStateByKeys;
-		if (res?.errors?.length || answered == null || typeof answered !== 'object') {
-			console.error('DEX router registration could not be read', res?.errors ?? answered);
-			for (const p of pools) out.set(p.contractId, UNREADABLE);
-			return out;
-		}
-		state = answered as Record<string, string | null | undefined>;
+		}).then((r) => {
+			const res = r as { data?: { getStateByKeys?: unknown } | null; errors?: unknown[] | null };
+			// A node that answers the query returns an OBJECT, with a null per key it
+			// does not hold — that is a real answer and the loop below reads it. A
+			// null/absent result, or GraphQL errors, mean the read itself did not
+			// happen. Houdini does not throw on GraphQL errors, so without this the
+			// failure arrived as `{}` and every key looked merely absent: a node that
+			// cannot serve contract state at all (`invalid cid: cid too short`) was
+			// reported as "these pools are not registered".
+			const answered = res?.data?.getStateByKeys;
+			if (res?.errors?.length || answered == null || typeof answered !== 'object')
+				throw new Error(
+					`DEX router registration could not be read: ${JSON.stringify(res?.errors ?? answered)}`
+				);
+			return answered as Record<string, unknown>;
+		});
+		// The page node, then every other listed node (stateFromNodes): unreadable
+		// on the page node alone withheld every custom token, and at Swap that
+		// refused every swap into or out of one ("Could not confirm ... swap").
+		state = (await pageThenOthers(fromPage, () =>
+			firstFromOtherNodes(DEX_ROUTER_CONTRACT_ID, keys, undefined, (s) => s)
+		)) as Record<string, string | null | undefined>;
 	} catch (err) {
-		console.error('Failed to read DEX router registration', err);
+		console.error('Failed to read DEX router registration on any listed node', err);
 		for (const p of pools) out.set(p.contractId, UNREADABLE);
 		return out;
 	}
@@ -248,19 +256,31 @@ async function flushPoolKeys() {
 	const keys = [...batch.keys()];
 	let state: Record<string, string | null | undefined> | null | undefined;
 	try {
-		const res = await queryOnce(new GetStateByKeysStore(), {
+		const fromPage = queryOnce(new GetStateByKeysStore(), {
 			variables: { contractId: DEX_ROUTER_CONTRACT_ID, keys },
 			policy: 'NetworkOnly'
+		}).then((res) => {
+			const answered = res.data?.getStateByKeys;
+			if (!answered || typeof answered !== 'object') throw new Error('no router state');
+			return answered as Record<string, unknown>;
 		});
-		state = res.data?.getStateByKeys as Record<string, string | null | undefined> | null;
+		// The page node, then every other listed node (stateFromNodes): unreadable
+		// on the page node alone used to price the swap on the indexer registry's
+		// first pool for the pair, which any contract logging pool_init can be
+		// (INDEXER-REGISTRY-FIRSTMATCH-1), and a node that never answered held the
+		// quote forever.
+		state = (await pageThenOthers(fromPage, () =>
+			firstFromOtherNodes(DEX_ROUTER_CONTRACT_ID, keys, undefined, (s) => s)
+		)) as Record<string, string | null | undefined>;
 	} catch (err) {
-		console.warn('Failed to read the DEX router pools for', keys, err);
+		console.warn('Failed to read the DEX router pools for', keys, 'on any listed node', err);
 		state = undefined;
 	}
 	for (const [key, resolvers] of batch) {
 		// `undefined` is "could not be read", and must not be confused with
 		// "the router has no pool for this pair", which is `null`.
-		const value = state ? state[key]?.trim() || null : undefined;
+		const v = state?.[key];
+		const value = state ? (typeof v === 'string' ? v.trim() || null : null) : undefined;
 		for (const resolve of resolvers) resolve(value);
 	}
 }

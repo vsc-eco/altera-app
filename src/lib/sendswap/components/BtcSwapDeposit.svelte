@@ -12,6 +12,7 @@
 		btcAddressNetwork,
 		buildBtcSwapInstruction,
 		hiveAccountExists,
+		isOwnHiveAccount,
 		requestBtcSwapDepositAddress
 	} from '$lib/magiTransactions/bitcoin/swapDeposit';
 	import { ethPayoutGasLimit } from '$lib/magiTransactions/eth/payoutFee';
@@ -100,7 +101,13 @@
 		try {
 			// A payout to a name Hive has no account for fails at the gateway and
 			// holds every Hive withdrawal behind it: never issue an address for one.
-			if (toNetwork.value === Network.hiveMainnet.value) {
+			// Kept on Magi it credits hive:<name> for whoever registers it.
+			// The connected account itself is not asked about (it signed in).
+			if (
+				(toNetwork.value === Network.hiveMainnet.value ||
+					(toNetwork.value === Network.magi.value && built.recipient.startsWith('hive:'))) &&
+				!isOwnHiveAccount(built.recipient, callerDid)
+			) {
 				let exists: boolean;
 				try {
 					exists = await hiveAccountExists(built.recipient);

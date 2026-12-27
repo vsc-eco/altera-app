@@ -64,7 +64,13 @@ vi.mock('$lib/currency/convert', async (importOriginal) => ({
 // The Hive payout's receiver must exist on Hive before an address is issued.
 const getAccounts = vi.fn();
 vi.mock('$lib/magiTransactions/dhive', () => ({
-	DHive: { database: { getAccounts: (names: string[]) => getAccounts(names) } }
+	DHive: { database: { getAccounts: (names: string[]) => getAccounts(names) } },
+	// Every listed node is asked; here two nodes giving getAccounts' answer.
+	hiveAccountAnswers: async (name: string) => {
+		const found = (await getAccounts([name])) as unknown[];
+		const has = Array.isArray(found) && found.length > 0;
+		return { asked: 2, answers: [has, has] };
+	}
 }));
 
 // refund_to and min_amount_out go into the instruction only once the contract
@@ -251,6 +257,19 @@ describe('ReviewSwap: swap paid with Bitcoin from a Bitcoin wallet', () => {
 		await screen.findByText('There is no Hive account innopay.');
 		expect(mappingBotCalls()).toHaveLength(0);
 		expect(sendBtc).not.toHaveBeenCalled();
+	});
+
+	it('refuses a Hive name kept on Magi that has no Hive account', async () => {
+		getAccounts.mockResolvedValue([]);
+		render(Harness, {
+			txState: swapState({ toNet: Network.magi, toUsername: 'bobb' }),
+			next: vi.fn(),
+			goHome: vi.fn()
+		});
+		await clickSwap();
+		await screen.findByText('There is no Hive account bobb.');
+		expect(getAccounts).toHaveBeenCalledWith(['bobb']);
+		expect(mappingBotCalls()).toHaveLength(0);
 	});
 
 	it('refuses to issue an address when Hive cannot be asked', async () => {
@@ -535,6 +554,40 @@ describe('ReviewSwap: every other swap still confirms through next()', () => {
 		 * therefore carry no refund_to at all — never the hive: name, which would
 		 * put a refund on a Magi balance instead of back on Bitcoin.
 		 */
+		it('the connected Hive account as the receiver is not asked about (it signed in)', async () => {
+			getAccounts.mockRejectedValue(new Error('rpc down'));
+			render(Harness, { txState: swapState({}), next: vi.fn(), goHome: vi.fn() });
+			await clickSwap();
+			expect(await screen.findByText(/Deposit address/)).toBeTruthy();
+			expect(getAccounts).not.toHaveBeenCalled();
+			expect(mappingBotCalls()).toHaveLength(1);
+		});
+
+		it('kept on Magi for the connected Hive account: not asked about, even with Hive down', async () => {
+			getAccounts.mockRejectedValue(new Error('rpc down'));
+			render(Harness, {
+				txState: swapState({ toNet: Network.magi, toUsername: 'innopay' }),
+				next: vi.fn(),
+				goHome: vi.fn()
+			});
+			await clickSwap();
+			expect(await screen.findByText(/Deposit address/)).toBeTruthy();
+			expect(getAccounts).not.toHaveBeenCalled();
+		});
+
+		it('another Hive name kept on Magi is still checked', async () => {
+			getAccounts.mockResolvedValue([]);
+			render(Harness, {
+				txState: swapState({ toNet: Network.magi, toUsername: 'bobb' }),
+				next: vi.fn(),
+				goHome: vi.fn()
+			});
+			await clickSwap();
+			await screen.findByText('There is no Hive account bobb.');
+			expect(getAccounts).toHaveBeenCalledWith(['bobb']);
+			expect(mappingBotCalls()).toHaveLength(0);
+		});
+
 		it('sends no refund_to: the contract pays the proven sender instead', async () => {
 			render(Harness, { txState: swapState({}), next: vi.fn(), goHome: vi.fn() });
 			await clickSwap();

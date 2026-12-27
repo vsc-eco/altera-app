@@ -334,6 +334,14 @@ describe('routerPoolFor', () => {
 		warn.mockRestore();
 	});
 
+	it('a value that is no text is no pool, and holds up nobody else in the batch', async () => {
+		queryOnceMock.mockResolvedValue({
+			data: { getStateByKeys: { 'pool-3sp-hbd': 7, 'pool-hbd-lassecash': LASSE_POOL } }
+		});
+		const got = await Promise.all([routerPoolFor('3sp', 'hbd'), routerPoolFor('hbd', 'lassecash')]);
+		expect(got).toEqual([null, LASSE_POOL]);
+	});
+
 	it('a key the router does not hold is null, not undefined', async () => {
 		queryOnceMock.mockResolvedValue({ data: { getStateByKeys: {} } });
 		expect(await routerPoolFor('hbd', 'nosuch')).toBeNull();

@@ -1,5 +1,12 @@
 import { type AggregateResult, hasuraQuery } from './query';
 import { isVscTestnet } from '../../client';
+import { TimeoutError, withinMs } from '$lib/withinMs';
+
+/** How long the pool registry read may take when a saved one can stand in
+ *  (mainnet 25.12: under 2 s), and in all when none can: the cap only ends a
+ *  hang, a slow connection is waited for. */
+const REGISTRY_WAIT_MS = 5_000;
+const REGISTRY_CAP_MS = 60_000;
 
 export type TimeRange = '1d' | '7d' | '30d' | 'max';
 
@@ -261,12 +268,32 @@ function rememberRegistry(rows: PoolRegistryEntry[]) {
 	}
 }
 
-/** Every registered DEX pool: the indexer's registry, else the last one it returned. */
-export async function fetchPoolRegistry(): Promise<PoolRegistryEntry[]> {
+/**
+ * Every registered DEX pool: the indexer's registry, else the last one it
+ * returned. `has`: what the caller needs from the list (the pool it prices);
+ * only a caller that says so gets the saved list after a short wait.
+ */
+export async function fetchPoolRegistry(
+	opts: { has?: (rows: PoolRegistryEntry[]) => boolean } = {}
+): Promise<PoolRegistryEntry[]> {
 	let rows: PoolRegistryEntry[];
+	// Bounded: every swap quote reads the registry first, and an indexer that
+	// never answered held them all. A saved list with what the caller needs
+	// stands in after a short wait (a late answer still refreshes it). Any
+	// other read (the pool pages and the token list, which cannot say what is
+	// new; a first visit; a pool newer than the saved list) waits for a slow
+	// indexer, as before, up to the cap.
+	const query = queryPoolRegistry();
+	const saved = cachedRegistry();
+	const standIn = saved !== null && !!opts.has && opts.has(saved);
 	try {
-		rows = await queryPoolRegistry();
+		rows = await withinMs(query, standIn ? REGISTRY_WAIT_MS : REGISTRY_CAP_MS);
 	} catch (err) {
+		if (err instanceof TimeoutError)
+			query.then(
+				(late) => late.length > 0 && rememberRegistry(late),
+				() => {}
+			);
 		const cached = cachedRegistry();
 		if (cached) return cached;
 		throw err;

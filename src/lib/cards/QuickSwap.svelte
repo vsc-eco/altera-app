@@ -112,6 +112,7 @@
 		hasBtcSwapMinAmountOut,
 		loginHasBtcRefundAddress,
 		hiveAccountExists,
+		isOwnHiveAccount,
 		requestBtcSwapDepositAddress
 	} from '$lib/magiTransactions/bitcoin/swapDeposit';
 
@@ -1299,7 +1300,10 @@
 					testnet: isVscTestnet()
 				});
 				if (!built.ok) throw new Error(built.error);
-				if (txState.to!.network.value === Network.hiveMainnet.value) {
+				if (
+					txState.to!.network.value === Network.hiveMainnet.value &&
+					!isOwnHiveAccount(built.recipient, auth.value?.did)
+				) {
 					let exists: boolean;
 					try {
 						exists = await hiveAccountExists(built.recipient);

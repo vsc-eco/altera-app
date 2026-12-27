@@ -653,6 +653,23 @@ export function resolveSendAssets(
 	};
 }
 
+/**
+ * What the swap page says when send() cannot build the swap it was asked for.
+ *
+ * A swap request builds a swap or nothing. The token list send() reads at this
+ * moment withholds a custom token whose router read failed (customTokens.ts
+ * markRouterRegistered), and the pair then no longer read as a swap: send()
+ * went on to build a plain deposit or transfer of the OUTPUT amount instead,
+ * while Review showed the swap (1 HBD to 3SP asked the wallet for a deposit of
+ * "7525 HIVE"; 3SP to STARPRO for a transfer of the STARPRO amount to oneself).
+ * The same fall-through signed a plain transfer twice before: H1 (HIVE on the
+ * Bitcoin network) and HIVE to HBD on the Hive rail (getNetwork.ts throughHive).
+ * The list is read again on the next try, so trying again is the remedy.
+ */
+export function swapNotBuiltMessage(from: Coin, to: Coin): string {
+	return `Could not confirm the ${from.label} to ${to.label} swap just now, so nothing was sent. Try again.`;
+}
+
 export async function send(
 	details: TxState,
 	auth: Auth,
@@ -774,6 +791,13 @@ export async function send(
 			if (walletSwap && 'error' in walletSwap) {
 				setStatus(walletSwap.error, true);
 				return new Error(walletSwap.error);
+			}
+			// No swap was built (the coins match, or the input is not on Magi):
+			// getEVMOpType below would move the output asset instead.
+			if (details instanceof SwapTxState && !walletSwap) {
+				const msg = swapNotBuiltMessage(fromCoin.coin, toCoin.coin);
+				setStatus(msg, true);
+				return new Error(msg);
 			}
 			if (walletSwap) {
 				// Same overcharge guard as the Hive wallet path.
@@ -944,6 +968,12 @@ export async function send(
 			(fromOnMagi || (fromOnHiveL1 && fromIsNativeHive));
 		const isSwap = isInternalSwap || isL1ToMagiSwap || isSwapWithExternalSettlement;
 		const needsDeposit = isL1ToMagiSwap || (isSwapWithExternalSettlement && fromOnHiveL1);
+		// Every branch below that is not the swap moves the OUTPUT asset.
+		if (details instanceof SwapTxState && !isSwap) {
+			const msg = swapNotBuiltMessage(fromCoin.coin, toCoin.coin);
+			setStatus(msg, true);
+			return new Error(msg);
+		}
 
 		let sendOp: Operation;
 		// Extra op prepended for the L1→Magi case (the deposit).
@@ -1368,6 +1398,12 @@ export async function send(
 	}
 
 	if (intermediary == Network.hiveMainnet) {
+		// This rail is a plain Hive transfer of the output coin, never a swap.
+		if (details instanceof SwapTxState) {
+			const msg = swapNotBuiltMessage(fromCoin.coin, toCoin.coin);
+			setStatus(msg, true);
+			return new Error(msg);
+		}
 		if (!auth.value?.aioha)
 			return new Error("Hive Mainnet Transactions via an EVM wallet aren't supported yet.");
 		setStatus('Waiting for Hive wallet approval…');

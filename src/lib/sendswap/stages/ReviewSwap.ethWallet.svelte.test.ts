@@ -48,11 +48,14 @@ const DC = '0xc55F271dB1f0Ac7D5FF2FBC08c104CF05343ED08';
 const DC2 = '0x1FE57160EDd735aC8c8255DB70EBF6AF3a5b88Af';
 /** What the bridge names as its MagiDepositV2: null = none yet. */
 let dcV2: string | null = null;
+/** The active vault the nodes name at the moment of the read. */
+let vaultNow = VAULT;
+const NEXT_VAULT = '0x2222222222222222222222222222222222222222';
 
 // The Reown route: the login's own wallet, through wagmi.
 const sendViaReown = vi.fn();
 vi.mock('$lib/magiTransactions/eth/bridgeDeposit', () => ({
-	fetchActiveVaultAddress: async () => VAULT,
+	fetchActiveVaultAddress: async () => vaultNow,
 	fetchDepositContractAddress: async () => DC,
 	fetchDepositContractV2Address: async () => dcV2,
 	sendBridgeDepositFromWallet: (...a: unknown[]) => sendViaReown(...a),
@@ -137,6 +140,7 @@ const INSTRUCTION =
 beforeEach(() => {
 	auth = HIVE_LOGIN;
 	installed = [METAMASK];
+	vaultNow = VAULT;
 	evmMinDeposit.set({ eth: 1_000_000_000_000_000, usdc: 1_000_000 });
 	sendViaReown.mockReset();
 	sendVaultSwap.mockReset();
@@ -284,6 +288,19 @@ describe('ReviewSwap: a swap paid from Ethereum by a Hive login', () => {
 		// injected wallet (there are none).
 		const [, , , provider] = sendVaultSwap.mock.calls[0];
 		expect(provider).toBe(wcProvider);
+	});
+
+	it('a vault rotation while the phone pairs: the vault named after pairing is paid', async () => {
+		installed = [];
+		connectPhone.mockImplementation(async () => {
+			vaultNow = NEXT_VAULT; // the bridge rotated while the user found the phone
+			return wcProvider;
+		});
+		render(Harness, { txState: swapState(), next: vi.fn(), goHome: vi.fn() });
+		await screen.findByText(/A wallet on your phone signs the transfer/);
+		await clickSwap();
+		await waitFor(() => expect(sendVaultSwap).toHaveBeenCalledTimes(1));
+		expect(sendVaultSwap.mock.calls[0][1]).toBe(NEXT_VAULT);
 	});
 
 	/**

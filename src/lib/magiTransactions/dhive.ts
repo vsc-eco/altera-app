@@ -43,3 +43,56 @@ const opts: ClientOptions = {
 };
 
 export const DHive = new Client(urls, opts);
+
+/** How long one Hive node gets to say whether an account exists. The check
+ *  answers as soon as the nodes still open cannot change it, so a node that
+ *  never answers holds nothing up once two agree; this limit only ends a hang
+ *  of them all, as dhive's own 60 s did on main. A slow connection is waited
+ *  for (mainnet 25.12: every node took 12 to 15 s during a network stall, and
+ *  5 s refused every Hive name meanwhile). */
+export const HIVE_ACCOUNT_TIMEOUT_MS = 60_000;
+
+/**
+ * get_accounts is asked of every listed Hive node at once (DHive's failover
+ * asks one, and that one node decided whether a payout account exists). Plain
+ * fetches, each bounded: dhive's timeout never aborts a request in flight, so a
+ * node that hangs or does not resolve would hold the check. `answers`: per node
+ * that answered, whether it has the account. Resolves once every node is done,
+ * or earlier when `decided(answers, open, asked)` says the nodes still open
+ * cannot change the outcome.
+ */
+export function hiveAccountAnswers(
+	name: string,
+	decided: (answers: boolean[], open: number, asked: number) => boolean = () => false
+): Promise<{ asked: number; answers: boolean[] }> {
+	const nodes = [...new Set(urls)];
+	const answers: boolean[] = [];
+	let open = nodes.length;
+	return new Promise((resolve) => {
+		const finish = () => resolve({ asked: nodes.length, answers: [...answers] });
+		if (open === 0) return finish();
+		for (const node of nodes) {
+			fetch(node, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					jsonrpc: '2.0',
+					method: 'condenser_api.get_accounts',
+					params: [[name]],
+					id: 1
+				}),
+				signal: AbortSignal.timeout(HIVE_ACCOUNT_TIMEOUT_MS)
+			})
+				.then((r) => r.json())
+				.then((j: { result?: unknown }) => {
+					if (Array.isArray(j?.result)) answers.push(j.result.length > 0);
+				})
+				.catch(() => {})
+				.finally(() => {
+					open--;
+					if (open === 0 || decided(answers, open, nodes.length)) finish();
+				});
+		}
+	});
+}
+

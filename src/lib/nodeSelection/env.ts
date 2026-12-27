@@ -52,7 +52,6 @@ export const FALLBACK_HIVE_RPC_NODES = [
 	'https://api.hive.blog',
 	'https://api.openhive.network',
 	'https://api.c0ff33a.uk',
-	'https://hapi.ecency.com',
 	'https://api.syncad.com'
 ];
 /**

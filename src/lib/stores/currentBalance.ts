@@ -226,22 +226,25 @@ export function isBtcTestnetAddress(address: string): boolean {
  * their real wallet max instead of the Magi-mapped balance. Also
  * refreshes the miner-fee reserve a send must leave room for.
  */
-async function fetchOnChainBtcBalance(address: string): Promise<number> {
+async function fetchOnChainBtcBalance(address: string): Promise<number | undefined> {
 	if (!address) return 0;
 	const base = isBtcTestnetAddress(address)
 		? 'https://mempool.space/testnet/api/address/'
 		: 'https://mempool.space/api/address/';
+	// A failed read is unknown (undefined), not 0: 0 made the swap card say "Not
+	// enough BTC" over a wallet holding coins. The caller then keeps the last
+	// balance it had.
 	try {
 		const [res, reserve] = await Promise.all([
 			fetch(`${base}${address}`),
 			fetchBtcFeeReserve(isBtcTestnetAddress(address))
 		]);
 		btcSendFeeReserve.set(reserve);
-		if (!res.ok) return 0;
+		if (!res.ok) return undefined;
 		return spendableSats((await res.json()) as MempoolAddressStats);
 	} catch (err) {
 		console.error('Failed to fetch on-chain BTC balance', err);
-		return 0;
+		return undefined;
 	}
 }
 

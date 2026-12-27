@@ -157,9 +157,11 @@ export async function fetchPoolLiquiditySnapshot(
 	`;
 	try {
 		const data = await hasuraQuery(query, { pool: poolId });
-		const snap = (data?.dex_pool_liquidity as
-			| Array<{ reserve0: number | string; reserve1: number | string; total_lp: number | string }>
-			| undefined)?.[0];
+		const snap = (
+			data?.dex_pool_liquidity as
+				| Array<{ reserve0: number | string; reserve1: number | string; total_lp: number | string }>
+				| undefined
+		)?.[0];
 		if (!snap) return null;
 		return {
 			reserve0: Number(snap.reserve0) || 0,
@@ -196,9 +198,11 @@ export async function fetchPoolLiquidity(poolId: string): Promise<{
 	const data = await hasuraQuery(query, { pool: poolId });
 	const adds = (data?.adds as AggregateResult)?.aggregate?.sum;
 	const removes = (data?.removes as AggregateResult)?.aggregate?.sum;
-	const snap = (data?.dex_pool_liquidity as
-		| Array<{ reserve0: number | string; reserve1: number | string; total_lp: number | string }>
-		| undefined)?.[0];
+	const snap = (
+		data?.dex_pool_liquidity as
+			| Array<{ reserve0: number | string; reserve1: number | string; total_lp: number | string }>
+			| undefined
+	)?.[0];
 	return {
 		netAmount0: (adds?.amount0 ?? 0) - (removes?.amount0 ?? 0),
 		netAmount1: (adds?.amount1 ?? 0) - (removes?.amount1 ?? 0),
@@ -323,10 +327,7 @@ async function queryPoolRegistry(): Promise<PoolRegistryEntry[]> {
 	}>;
 	return rows.map((row) => ({
 		contractId: row.pool_contract,
-		symbols: [
-			parseRegistryAssetSymbol(row.asset0, '?'),
-			parseRegistryAssetSymbol(row.asset1, '?')
-		],
+		symbols: [parseRegistryAssetSymbol(row.asset0, '?'), parseRegistryAssetSymbol(row.asset1, '?')],
 		feeBps: row.fee_bps ?? null
 	}));
 }
@@ -362,4 +363,52 @@ export async function fetchUserLpPositions(did: string): Promise<UserLpPosition[
 		provider: row.provider,
 		lpBalance: Number(row.lp_balance) || 0
 	}));
+}
+
+export type RemoveLiquidityEvent = {
+	/** The pool's two sides, in the pool's own order — the same order the
+	 *  withdrawal payload names in `asset0` / `asset1`. Smallest units. */
+	amount0: string;
+	amount1: string;
+	lpBurned: string;
+};
+
+/**
+ * What a `withdrawal` actually paid out, from `dex_pool_rem_liq_events`.
+ *
+ * The transaction cannot say: its payload carries only `lp_amount` and the two
+ * asset names, and the ledger carries only the sides that are native to Hive —
+ * an eth/hbd or btc/hbd pool pays its other side out of a contract's own
+ * balances. Reading `ledger[0]` and `ledger[1]` (what the row did until
+ * 2026-12-27) picks up the two halves of the SAME hop, which is why every
+ * remove-liquidity row read "-1.347 HBD + 1.347 HBD".
+ *
+ * Returns null when the indexer has no row yet (it lags confirmation by a few
+ * seconds) or does not have the table at all.
+ */
+export async function fetchRemoveLiquidityEvent(
+	hashes: string[]
+): Promise<RemoveLiquidityEvent | null> {
+	if (hashes.length === 0) return null;
+	const query = `
+		query GetRemoveLiquidityAmounts($hashes: [String!]!) {
+			dex_pool_rem_liq_events(where: { indexer_tx_hash: { _in: $hashes } }, limit: 1) {
+				amount0
+				amount1
+				lp_burned
+			}
+		}
+	`;
+	const data = await hasuraQuery(query, { hashes });
+	const row = (
+		data?.dex_pool_rem_liq_events as
+			| Array<{ amount0: number | string; amount1: number | string; lp_burned: number | string }>
+			| undefined
+	)?.[0];
+	if (!row) return null;
+	return {
+		amount0: String(row.amount0),
+		amount1: String(row.amount1),
+		lpBurned: String(row.lp_burned)
+	};
 }

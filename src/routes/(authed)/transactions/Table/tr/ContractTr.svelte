@@ -27,6 +27,7 @@
 		bridgeCreditFor
 	} from './swapDisplay';
 	import { loadSwapRefund, type SwapRefund } from './failureReason';
+	import { fetchRemoveLiquidityEvent, type RemoveLiquidityEvent } from '$lib/indexer/poolQueries';
 	import {
 		coinForAsset,
 		isNativeAssetName,
@@ -241,19 +242,43 @@
 			: null
 	);
 
-	// Remove-liquidity: the ledger contains the actual amounts the user received back.
-	// Fall back to LP token count from the payload when ledger is unavailable (pending tx).
+	// Remove-liquidity: what the withdrawal actually paid out, from the indexer.
+	// NOT from the ledger — a withdrawal's ledger holds only the sides native to
+	// Hive, and holds each of them TWICE (pool out, user in), so `ledger[0]` and
+	// `ledger[1]` were the two halves of one hop: every row read
+	// "-1.347 HBD + 1.347 HBD" and the eth/btc side was never shown at all.
+	// Until the event lands the row falls back to the LP tokens burned, which
+	// the payload does state.
+	let remLiqEvent = $state.raw<RemoveLiquidityEvent | null>(null);
+	let remLiqFetchedTxId = '';
+	$effect(() => {
+		if (opKind !== 'remove-liquidity' || tx.isPending || tx.status === 'FAILED') return;
+		const thisTxId = tx.id;
+		if (thisTxId === remLiqFetchedTxId) return;
+		remLiqFetchedTxId = thisTxId;
+		remLiqEvent = null;
+		const hashes = swapEventHashCandidates(thisTxId, op.index);
+		// Same backoff as the swap settlement poll: ~15s before giving up.
+		(async () => {
+			for (const delay of [0, 1000, 2000, 4000, 8000]) {
+				if (delay) await new Promise((r) => setTimeout(r, delay));
+				if (remLiqFetchedTxId !== thisTxId) return; // superseded by a newer tx
+				const event = await fetchRemoveLiquidityEvent(hashes);
+				if (remLiqFetchedTxId !== thisTxId) return;
+				if (event) {
+					remLiqEvent = event;
+					return;
+				}
+			}
+		})();
+	});
 	const removeLiqAmount0 = $derived.by(() => {
-		if (opKind !== 'remove-liquidity') return null;
-		const entry = tx.ledger?.[0];
-		if (entry) return new CoinAmount(entry.amount, coinFromAsset(entry.asset), true);
-		return null;
+		if (opKind !== 'remove-liquidity' || !remLiqEvent || !parsedPayload) return null;
+		return new CoinAmount(remLiqEvent.amount0, coinFromAsset(String(parsedPayload.asset0)), true);
 	});
 	const removeLiqAmount1 = $derived.by(() => {
-		if (opKind !== 'remove-liquidity') return null;
-		const entry = tx.ledger?.[1];
-		if (entry) return new CoinAmount(entry.amount, coinFromAsset(entry.asset), true);
-		return null;
+		if (opKind !== 'remove-liquidity' || !remLiqEvent || !parsedPayload) return null;
+		return new CoinAmount(remLiqEvent.amount1, coinFromAsset(String(parsedPayload.asset1)), true);
 	});
 	const lpAmount = $derived(
 		opKind === 'remove-liquidity' && parsedPayload ? String(parsedPayload.lp_amount) : null
@@ -295,7 +320,7 @@
 		}
 		// Add-liquidity: show first token amount as the primary display
 		if (opKind === 'add-liquidity' && liqAmount0) return liqAmount0;
-		// Remove-liquidity: show first received amount from ledger
+		// Remove-liquidity: the pool's first side, once the indexer states it
 		if (opKind === 'remove-liquidity' && removeLiqAmount0) return removeLiqAmount0;
 		// Generic: fall back to first intent limit
 		const intents = op.data.intents;

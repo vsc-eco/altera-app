@@ -250,7 +250,7 @@ export async function nodeIsCurrent(block: number): Promise<void> {
 
 const LATE = 60;
 /** Null when Hive does not answer. */
-async function blocksBehind(block: number): Promise<number | null> {
+export async function blocksBehind(block: number): Promise<number | null> {
 	const props = await fromHive(DHive.database.getDynamicGlobalProperties()).catch(() => null);
 	return props && block ? props.head_block_number - block : null;
 }

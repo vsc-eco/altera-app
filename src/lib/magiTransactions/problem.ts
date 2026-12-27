@@ -46,6 +46,9 @@ export class Problem extends Error {
 const again: Fix = { kind: 'again' };
 const nothing = 'Nothing was sent and nothing was paid.';
 
+/** All contract calls of a slot share one budget, and this one found it used. */
+export const MAGI_FULL = 'Magi was full in that moment.';
+
 type Rule = [RegExp, (text: string) => Problem];
 
 /** Texts of the wallet and of Hive. Nothing has reached a chain when one of these comes. */
@@ -103,10 +106,7 @@ const WALLET: Rule[] = [
 
 /** Texts of the node and of our contracts. What it cost depends on when they come. */
 const MAGI: Rule[] = [
-	[
-		/slot'?s contract calls/i,
-		() => new Problem('Magi was full in that moment.', 'Try again now.', again)
-	],
+	[/slot'?s contract calls/i, () => new Problem(MAGI_FULL, 'Try again now.', again)],
 	[
 		/cost limit exceeded|gas limit/i,
 		() =>

@@ -17,7 +17,7 @@ vi.mock('./query', () => ({
 	hasuraQuery: (...args: unknown[]) => hasuraQueryMock(...args)
 }));
 
-const { fetchPoolFees } = await import('./poolQueries');
+const { fetchPoolFees, fetchRemoveLiquidityEvent } = await import('./poolQueries');
 
 afterEach(() => hasuraQueryMock.mockReset());
 
@@ -94,5 +94,37 @@ describe('fetchPoolFees — column mapping', () => {
 	it('returns [] when the response is missing the view key', async () => {
 		hasuraQueryMock.mockResolvedValue({});
 		expect(await fetchPoolFees(POOL, '7d')).toEqual([]);
+	});
+});
+
+describe('fetchRemoveLiquidityEvent', () => {
+	// tibfox's eth/hbd withdrawal, 2026-12-03: the ETH side exists only here.
+	// The transaction's own ledger holds the HBD leg twice and no ETH at all.
+	const ROW = { amount0: 835338933892809, amount1: 1347, lp_burned: 1060321975 };
+
+	it('asks for both hash forms and returns the settled amounts as strings', async () => {
+		hasuraQueryMock.mockResolvedValue({ dex_pool_rem_liq_events: [ROW] });
+		const out = await fetchRemoveLiquidityEvent(['abc', 'abc-0']);
+		expect(hasuraQueryMock.mock.calls[0][1]).toEqual({ hashes: ['abc', 'abc-0'] });
+		expect(out).toEqual({
+			amount0: '835338933892809',
+			amount1: '1347',
+			lpBurned: '1060321975'
+		});
+	});
+
+	it('is null while the indexer has no row yet', async () => {
+		hasuraQueryMock.mockResolvedValue({ dex_pool_rem_liq_events: [] });
+		expect(await fetchRemoveLiquidityEvent(['abc'])).toBeNull();
+	});
+
+	it('is null, without a round trip, when there is no hash to ask about', async () => {
+		expect(await fetchRemoveLiquidityEvent([])).toBeNull();
+		expect(hasuraQueryMock).not.toHaveBeenCalled();
+	});
+
+	it('survives an indexer that does not have the table', async () => {
+		hasuraQueryMock.mockResolvedValue(null);
+		expect(await fetchRemoveLiquidityEvent(['abc'])).toBeNull();
 	});
 });

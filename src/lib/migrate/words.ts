@@ -55,7 +55,7 @@ const TEXT: Partial<Record<Step, string>> = {
 	request:
 		'Your signature sets the moment: everybody gets what they hold on Hive Engine then. If the token is being moved right then, its first quiet minute after that counts. Tell your holders first. What they buy or sell there afterwards does not count here. This click costs no fee, and you can take it back.',
 	snapshot:
-		"Two machines read every balance as of your click, or as of the token's first quiet minute after it, and must agree to the last digit. This takes ten to fifteen minutes. You can close the page and come back.",
+		"Two machines read every balance as of your click, or as of the token's first quiet minute after it, and must agree to the last digit. This usually takes up to twenty minutes. You can close the page and come back.",
 	deploy_token:
 		'Check the list above first. If something is wrong, cancel now: until here it cost nothing. The contract will be yours. Nobody can move the token before you go live.',
 	start:

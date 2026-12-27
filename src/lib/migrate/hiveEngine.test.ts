@@ -45,9 +45,16 @@ it('adds up what moves, what goes back and what stays', async () => {
 	};
 	const asked: Record<string, unknown[]> = {};
 	vi.stubGlobal('fetch', async (_: string, o: { body: string }) => {
-		const { contract, table, query } = JSON.parse(o.body).params;
+		const { contract, table, query, limit } = JSON.parse(o.body).params;
 		(asked[`${contract}.${table}`] ??= []).push(query);
-		return { status: 200, json: async () => ({ result: rows[`${contract}.${table}`] }) };
+		// Rows are numbered as they came, 400 apart.
+		const all = rows[`${contract}.${table}`].map((r, i) => ({
+			...(r as object),
+			_id: 400 * i + 1
+		}));
+		const { $gt = 0, $lte = Infinity } = query._id ?? {};
+		const found = all.filter((r) => r._id > $gt && r._id <= $lte);
+		return { status: 200, json: async () => ({ result: limit === 1 ? found.slice(-1) : found }) };
 	});
 	expect(await preview('FUN')).toEqual({
 		holders: 2,
@@ -63,4 +70,7 @@ it('adds up what moves, what goes back and what stays', async () => {
 		rc: 4581
 	});
 	expect(asked['mining.pools']).toContainEqual({ minedToken: 'FUN', active: true });
+	// Every question for balances says where to stop, and together they leave no gap.
+	const ranges = asked['tokens.balances'].slice(1).map((q) => (q as { _id: object })._id);
+	expect(ranges).toEqual([0, 1, 2, 3, 4].map((i) => ({ $gt: i * 161, $lte: (i + 1) * 161 })));
 });

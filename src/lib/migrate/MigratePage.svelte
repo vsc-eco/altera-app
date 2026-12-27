@@ -8,6 +8,7 @@
 	import ProblemNotice from '$lib/magiTransactions/ProblemNotice.svelte';
 	import { canMend } from '$lib/magiTransactions/mend';
 	import { formatUnits } from '$lib/pools/listing';
+	import { heAgreed } from './heNodes';
 	import { heRewards, rewardCalls, type HeReward } from '$lib/staking/rewards';
 	import Button from '$lib/ui/Button.svelte';
 	import Card from '$lib/ui/Card.svelte';
@@ -16,7 +17,16 @@
 	import Spinner from '$lib/ui/Spinner.svelte';
 	import StatRow from '$lib/ui/StatRow.svelte';
 	import { getHbdAssetName } from '../../client';
-	import { cancelCall, callFor, deploy, DEPLOY_FEE, rcLeft, send, sendBatches } from './calls';
+	import {
+		cancelCall,
+		callFor,
+		deploy,
+		DEPLOY_FEE,
+		rcLeft,
+		send,
+		sendBatches,
+		tryLive
+	} from './calls';
 	import { fetchSnapshot, fetchStatus, filesOpen, type Line, type NameStatus } from './files';
 	import { Flow } from './flow.svelte';
 	import { preview, tokenNamed, tokensOf, type HeToken, type Preview } from './hiveEngine';
@@ -119,7 +129,7 @@
 		if (now.step === 'request' && !seen) void lookAtHiveEngine(asked);
 		if (now.step === 'finalize') {
 			// Hive Engine being away must not keep the token from going live.
-			const next = await heRewards(asked)
+			const next = await heAgreed((find) => heRewards(asked, find))
 				.then((r) => rewardCalls(now, account, r.stakers))
 				.catch((err) => {
 					console.error('Could not read the rewards', err);
@@ -183,11 +193,14 @@
 		again = next;
 		sure = false;
 		if (copies(shown.step)) return copyAll(wallet, account);
-		await flow.act('next', shown, () => {
+		await flow.act('next', shown, async () => {
 			if (shown.step === 'deploy_token' || shown.step === 'deploy_stake')
 				return deploy(wallet, account, shown);
-			if (shown.step === 'finalize' && withRewards && earn?.calls.length)
-				return sendCalls(auth.value, [callFor(shown)!, ...earn.calls]);
+			if (shown.step === 'finalize') {
+				const live = [callFor(shown)!, ...((withRewards && earn?.calls) || [])];
+				if (lists) await tryLive(account, shown, lists, live);
+				if (live.length > 1) return sendCalls(auth.value, live);
+			}
 			const step = shown.step === 'snapshot' ? 'request' : shown.step;
 			return send(wallet, account, callFor({ ...shown, step })!, rcLeft(shown));
 		});
@@ -425,6 +438,7 @@
 								>Go live without the rewards, and start them later</Button
 							>
 						{/if}
+						{#if m.step === 'finalize'}{@render writeToUs()}{/if}
 						{#if copies(m.step)}
 							<p class="note">
 								Somebody else can go on from here too, from any Hive account with RC on Magi.

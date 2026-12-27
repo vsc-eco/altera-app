@@ -50,8 +50,8 @@
 	 * An empty-handed reader has nowhere in the wallet to learn that tokens
 	 * exist at all, and a holder of two cannot find the third. "Show all"
 	 * answers both: the list grows from the holdings to the whole registry,
-	 * holdings first, and the panel joins the flow so the card takes the
-	 * length of it.
+	 * holdings first. The CARD does not grow with it — the box stays the
+	 * height Base sets and the longer list scrolls inside it.
 	 *
 	 * The choice is REMEMBERED. It is a way of reading the page, not a thing
 	 * done to one account, so it survives a reload and an account switch —
@@ -130,7 +130,7 @@
 				     `visibility: hidden` and not `display: none`: the hidden
 				     panel still has to occupy its space, and visibility already
 				     takes it out of the tab order and the a11y tree. -->
-				<div class="panels" class:expanded={assetTab === 'custom' && allTokens}>
+				<div class="panels">
 					<div class="panel" class:off={assetTab !== 'base'}>
 						<AccBalance {did} />
 					</div>
@@ -142,11 +142,20 @@
 						</div>
 					{/if}
 				</div>
-				{#if assetTab === 'custom'}
-					<button type="button" class="show-all" onclick={toggleAllTokens}>
-						{allTokens ? 'Only my tokens' : 'Show all tokens'}
-					</button>
-				{/if}
+				<!-- Always rendered, and only hidden on Base: the card must be the
+				     same height on both tabs, and a button that comes and goes
+				     would move everything under it by its own height. Same
+				     reason the hidden panel keeps its space. -->
+				<button
+					type="button"
+					class="show-all"
+					class:off={assetTab !== 'custom'}
+					tabindex={assetTab === 'custom' ? 0 : -1}
+					aria-hidden={assetTab !== 'custom'}
+					onclick={toggleAllTokens}
+				>
+					{allTokens ? 'Only my tokens' : 'Show all tokens'}
+				</button>
 			{:else}
 				<p class="empty">Connect a wallet to see your balances.</p>
 			{/if}
@@ -322,20 +331,13 @@
 		   button under the box is what actually says there is more. */
 		scrollbar-width: thin;
 	}
-	/* Expanded: Custom joins the flow and sets the card's height, and Base —
-	   which is only there to hold the box open — leaves the layout, so the
-	   card is the length of the list and nothing else. */
-	.panels.expanded .panel.over {
-		position: static;
-		overflow-y: visible;
-	}
-	.panels.expanded .panel:not(.over) {
-		display: none;
-	}
 	/* Wraps the list so there is one stable child to measure, whatever the
 	   list itself is rendering (spinner, rows, "no tokens yet"). */
 	.measure {
 		min-width: 0;
+	}
+	.show-all.off {
+		visibility: hidden;
 	}
 	.show-all {
 		margin-top: 10px;

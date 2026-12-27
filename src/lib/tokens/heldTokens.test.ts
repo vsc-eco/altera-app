@@ -9,7 +9,9 @@ const at = vi.hoisted(() => ({
 	error: false,
 	noStakes: false,
 	known: [] as object[],
-	later: [] as object[]
+	later: [] as object[],
+	hidden: [] as string[],
+	fresh: 0
 }));
 vi.mock('$lib/indexer/query', () => ({
 	hasuraQuery: async () => {
@@ -24,7 +26,11 @@ vi.mock('$lib/staking/staking', () => ({
 	}
 }));
 vi.mock('./customTokens', () => ({
-	fetchTokenRegistry: async (fresh = false) => (fresh ? at.later : at.known)
+	fetchTokenRegistry: async (fresh = false) => {
+		if (fresh) at.fresh++;
+		return fresh ? at.later : at.known;
+	},
+	isHiddenContract: (id: string) => at.hidden.includes(id)
 }));
 const { heldTokens, refreshHeldTokens } = await import('./heldTokens');
 const token = (contractId: string) => ({ contractId, label: contractId.toUpperCase() });
@@ -37,7 +43,9 @@ beforeEach(() =>
 		noStakes: false,
 		rows: [],
 		known: [token('a')],
-		later: []
+		later: [],
+		hidden: [],
+		fresh: 0
 	})
 );
 
@@ -82,4 +90,20 @@ it('says when only the stakes are missing', async () => {
 	at.noStakes = false;
 	await refreshHeldTokens('hive:alice');
 	expect(get(heldTokens).noStakes).toBe(false);
+});
+
+it('does not refetch the registry for a balance in a hidden contract', async () => {
+	// A hidden contract is never in the registry, so treating it as "a token
+	// made since we looked" would refetch the whole registry on every single
+	// load, for as long as the reader holds it.
+	at.rows = [row('a'), row('dead')];
+	at.hidden = ['dead'];
+	await refreshHeldTokens('hive:alice');
+	expect(at.fresh).toBe(0);
+	expect(get(heldTokens).tokens.map((t) => t.contractId)).toEqual(['a']);
+	// An unknown contract that is NOT hidden still gets the fresh look.
+	at.rows = [row('a'), row('new')];
+	at.later = [token('a'), token('new')];
+	await refreshHeldTokens('hive:alice');
+	expect(at.fresh).toBe(1);
 });

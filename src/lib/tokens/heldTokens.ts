@@ -18,7 +18,7 @@
 import { writable } from 'svelte/store';
 import { hasuraQuery } from '$lib/indexer/query';
 import { fetchStakedIn } from '$lib/staking/staking';
-import { fetchTokenRegistry, type TokenRegistryEntry } from './customTokens';
+import { fetchTokenRegistry, isHiddenContract, type TokenRegistryEntry } from './customTokens';
 
 export type HeldToken = TokenRegistryEntry & {
 	/** Raw smallest units of this token's own `decimals`. 0 for a token that is
@@ -98,7 +98,9 @@ export async function fetchHeldTokens(
 	]);
 	// The registry is kept from the first look. A token made since is not in it.
 	const has = new Set(known.map((t) => t.contractId));
-	const held = [...balances.keys(), ...Object.keys(staked)];
+	// A hidden contract is never in the registry, so leaving it in would make
+	// the completeness check below miss forever and refetch on every load.
+	const held = [...balances.keys(), ...Object.keys(staked)].filter((id) => !isHiddenContract(id));
 	const registry = held.every((id) => has.has(id)) ? known : await fetchTokenRegistry(true);
 	if (held.length && !registry.length) throw new Error('The indexer did not answer.');
 	const out: HeldToken[] = [];

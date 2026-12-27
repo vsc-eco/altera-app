@@ -11,6 +11,7 @@ import moment from 'moment';
 import { authStore } from '$lib/auth/store';
 import { clearLastPaidCache } from '$lib/sendswap/utils/sendUtils';
 import { type BtcDepositEvent, fetchBtcDepositsByRecipient } from '$lib/indexer/btcMappingQueries';
+import { type TokenTransferEvent, fetchTokenTransfersFor } from '$lib/indexer/tokenTransferQueries';
 import { type EvmDepositEvent, fetchEvmDepositsByRecipient } from '$lib/indexer/evmMappingQueries';
 import { queryOnce } from '$lib/queryOnce';
 import { ledgerRecordTxIds } from '$lib/ledgerRecords';
@@ -70,6 +71,66 @@ export const magiTxsStore = writable<TransactionInter[]>([]);
 export const ledgerTxsStore = writable<TransactionInter[]>([]);
 export const localTxsStore = writable<TransactionInter[]>([]);
 export const btcDepositStore = writable<BtcDepositEvent[]>([]);
+
+/**
+ * The custom token transfers this account sent or received.
+ *
+ * Kept beside the other indexer stores for the same reason, and turned into
+ * ordinary transactions in `allTransactionsStore` rather than into a kind of
+ * their own: a token transfer IS a contract call, so if it is shaped like the
+ * call the node reports, the table renders it and the filter matches it with
+ * no special case anywhere.
+ */
+export const tokenTransferStore = writable<TokenTransferEvent[]>([]);
+
+/**
+ * Token transfer events as the transactions they were, one per transaction.
+ *
+ * Grouped by transaction and NOT one transaction per event: mainnet carries
+ * batch transfers — a single tx hash with 88 transfer events on 2026-12-27 —
+ * and the table renders a row per op, so a batch belongs in one transaction as
+ * many ops. One synthetic transaction per event would share an id with its
+ * siblings and `deduplicate` would keep only the first, losing the rest.
+ *
+ * Each op is built in the exact shape `findTransaction` returns for a token
+ * transfer — `call` / `contract_id` / `action` / JSON `payload` — so
+ * `customTokenOpAsTransfer` turns it into a transfer row and `filters.ts`
+ * matches it by contract, both unchanged. `required_auths[0]` is what those
+ * read as the sender; a mint has none, and shows no sender, which is what a
+ * mint is. One transaction has one signer, so the group's first `from` speaks
+ * for all of its ops.
+ */
+function tokenTransfersAsTxs(events: TokenTransferEvent[]): TransactionInter[] {
+	const byTx = new Map<string, TokenTransferEvent[]>();
+	for (const event of events) {
+		const group = byTx.get(event.indexer_tx_hash);
+		if (group) group.push(event);
+		else byTx.set(event.indexer_tx_hash, [event]);
+	}
+	return Array.from(byTx.entries()).map(([txHash, group]) => {
+		const first = group[0];
+		return {
+			id: txHash,
+			anchr_height: first.indexer_block_height,
+			anchr_ts: first.indexer_ts,
+			first_seen: first.indexer_ts,
+			status: 'CONFIRMED',
+			isPending: false,
+			type: 'call',
+			required_auths: first.from ? [first.from] : [],
+			ledger: [],
+			ops: group.map((event, index) => ({
+				index,
+				type: 'call',
+				data: {
+					contract_id: event.indexer_contract_id,
+					action: 'transfer',
+					payload: JSON.stringify({ to: event.to, amount: event.amount })
+				}
+			}))
+		} as unknown as TransactionInter;
+	});
+}
 /** ETH/USDC deposits the EVM bridge credited to this account (indexer). */
 export const evmDepositStore = writable<EvmDepositEvent[]>([]);
 
@@ -181,15 +242,34 @@ function deduplicate(txs: TransactionInter[]) {
 
 // Create a derived store that combines and sorts transactions
 export const allTransactionsStore = derived(
-	[magiTxsStore, ledgerTxsStore, localTxsStore, btcDepositStore, evmDepositStore],
-	([$magiTxsStore, $ledgerTxsStore, $localTxsStore, $btcDepositStore, $evmDepositStore]) => {
+	[
+		magiTxsStore,
+		ledgerTxsStore,
+		localTxsStore,
+		btcDepositStore,
+		evmDepositStore,
+		tokenTransferStore
+	],
+	([
+		$magiTxsStore,
+		$ledgerTxsStore,
+		$localTxsStore,
+		$btcDepositStore,
+		$evmDepositStore,
+		$tokenTransferStore
+	]) => {
 		// Signer rows first, so a transaction this account BOTH signed and was
 		// credited by keeps the copy the paginated query returned (deduplicate
 		// keeps the first of each id) and the ledger copy is dropped.
+		// Token transfers go in LAST: `deduplicate` keeps the first of each id,
+		// so a transfer this account signed keeps the node's own copy and only
+		// the ones it could not see — the transfers it RECEIVED — come from the
+		// indexer.
 		const vscItems: TxListItem[] = deduplicate([
 			...$magiTxsStore,
 			...$ledgerTxsStore,
-			...$localTxsStore
+			...$localTxsStore,
+			...tokenTransfersAsTxs($tokenTransferStore)
 		]).map((tx) => ({
 			kind: 'vsc',
 			tx
@@ -261,6 +341,45 @@ export async function fetchBtcDeposits(
  * them into evmDepositStore, as fetchBtcDeposits does for BTC. Nothing until
  * the indexer has the EVM bridge's mapping (the query then returns []).
  */
+/**
+ * The token transfers for this DID, into `tokenTransferStore`. Mirrors
+ * `fetchBtcDeposits`, including its guard against a reply arriving after the
+ * stores have moved to another account.
+ */
+export async function fetchTokenTransfers(
+	did: string,
+	type: 'set' | 'update' | 'extend',
+	limit = 20
+): Promise<void> {
+	if (!did) return;
+	useStoresFor(did);
+	try {
+		let beforeId: number | undefined;
+		if (type === 'extend') {
+			const current = get(tokenTransferStore);
+			if (current.length === 0) return;
+			beforeId = Math.min(...current.map((e) => e.indexer_id));
+		}
+		const events = await fetchTokenTransfersFor(did, limit, beforeId);
+		if (storesDid !== did) return;
+		if (type === 'set') {
+			tokenTransferStore.set(events);
+			return;
+		}
+		if (events.length === 0) return;
+		// Keyed on the EVENT id, not the transaction's: one transaction can
+		// carry many transfers, and keeping one per transaction would drop the
+		// rest of a batch.
+		tokenTransferStore.update((current) => {
+			const byId = new Map(current.map((e) => [e.indexer_id, e]));
+			for (const e of events) byId.set(e.indexer_id, e);
+			return Array.from(byId.values());
+		});
+	} catch (e) {
+		console.error('Failed to fetch token transfers', e);
+	}
+}
+
 export async function fetchEvmDeposits(
 	did: string,
 	type: 'set' | 'update' | 'extend',
@@ -390,6 +509,7 @@ export function clearAllStores() {
 	ledgerTxsStore.set([]);
 	localTxsStore.set([]);
 	btcDepositStore.set([]);
+	tokenTransferStore.set([]);
 	evmDepositStore.set([]);
 	storesDid = null;
 }

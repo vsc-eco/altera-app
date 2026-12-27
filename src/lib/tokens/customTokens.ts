@@ -393,6 +393,29 @@ export type TokenRegistryEntry = {
 	owner: string;
 };
 
+/**
+ * Contracts the wallet does not show.
+ *
+ * Mainnet carries two LASSECASH deployments. `vsc1BUDsVcc…` is the live one —
+ * 41 holders and 1,195 transfers on 2026-12-27 — against 4 holders and 19
+ * transfers on the other, which is a dead first attempt. Two chips and two
+ * rows both reading LASSECASH is a coin flip for the reader, so the wallet
+ * offers only the one people actually use.
+ *
+ * 🚨 This hides a real balance: the four accounts holding the dead contract
+ * stop seeing it in the wallet. Nothing changes on chain and the contract
+ * still answers; it is the wallet that looks away.
+ */
+const HIDDEN_CONTRACTS = new Set(['vsc1Bq7L9VhLbN6eJdCD8My9jmjAdpxADJLEGR']);
+
+/** Whether the wallet looks away from this contract. Callers that read raw
+ *  balance rows need it: a hidden contract never resolves against the
+ *  registry, so without this check a holder's row looks like a token the
+ *  registry has not caught up with yet. */
+export function isHiddenContract(contractId: string): boolean {
+	return HIDDEN_CONTRACTS.has(contractId);
+}
+
 let registryInFlight: Promise<TokenRegistryEntry[]> | null = null;
 let registryCache: TokenRegistryEntry[] | null = null;
 
@@ -414,7 +437,7 @@ export async function fetchTokenRegistry(fresh = false): Promise<TokenRegistryEn
 				const rows: TokenRegistryEntry[] = [];
 				for (const [contractId, row] of overview) {
 					const symbol = (row.symbol ?? '').toLowerCase();
-					if (!symbol) continue;
+					if (!symbol || HIDDEN_CONTRACTS.has(contractId)) continue;
 					rows.push({
 						contractId,
 						symbol,

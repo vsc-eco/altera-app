@@ -36,20 +36,21 @@
 	});
 
 	// ── Arriving from the Assets card ──────────────────────────────────────
-	// `?contract=vsc1…` is how a custom token row in the portfolio links here:
-	// the token is filtered before the reader sees the page. Seeded once and
-	// then dropped from the URL, like the `tx` deep link above, so the chip
-	// becomes ordinary state they can switch off again.
+	// `?token=` is how a row in the portfolio links here with itself already
+	// filtered: a base asset ('hive', 'btc') or a custom token's contract id,
+	// which is exactly what `filters.tokens` holds, so one parameter serves
+	// both lists. Seeded once and then dropped from the URL, like the `tx`
+	// deep link above, so the chip becomes ordinary state they can switch off.
 	let seeded = false;
 	$effect(() => {
-		const contract = page.url.searchParams.get('contract')?.trim();
-		if (!contract || seeded) return;
+		const token = page.url.searchParams.get('token')?.trim();
+		if (!token || seeded) return;
 		seeded = true;
-		if (!filters.tokens.includes(contract)) {
-			filters = { ...filters, tokens: [...filters.tokens, contract] };
+		if (!filters.tokens.includes(token)) {
+			filters = { ...filters, tokens: [...filters.tokens, token] };
 		}
 		const url = new URL(page.url);
-		url.searchParams.delete('contract');
+		url.searchParams.delete('token');
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- same page, one param fewer
 		goto(url.pathname + url.search, { replaceState: true });
 	});

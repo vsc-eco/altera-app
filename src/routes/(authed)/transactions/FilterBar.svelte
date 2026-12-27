@@ -115,25 +115,39 @@
      The trigger sits at the right END of the chips row (margin-left auto),
      not up on the title line. -->
 <div class="quick-filters">
-	<div class="quick-group">
-		{#each TOKEN_OPTIONS as opt (opt.value)}
-			<button
-				class="chip"
-				class:on={filters.tokens.includes(opt.value)}
-				onclick={() => toggleToken(opt.value)}
-			>
-				{opt.label}
-			</button>
-		{/each}
-		{#each customTokens as opt (opt.value)}
-			<button
-				class="chip"
-				class:on={filters.tokens.includes(opt.value)}
-				onclick={() => toggleToken(opt.value)}
-			>
-				{opt.label}
-			</button>
-		{/each}
+	<!-- Base and custom are different kinds of thing — one is the five assets
+	     the wallet itself holds, the other grows every time somebody deploys a
+	     token — so they are labelled and kept apart. The strip scrolls
+	     sideways: the custom list is open-ended and would otherwise run off
+	     the right edge. -->
+	<div class="token-scroll">
+		<span class="group-label">Base</span>
+		<div class="quick-group">
+			{#each TOKEN_OPTIONS as opt (opt.value)}
+				<button
+					class="chip"
+					class:on={filters.tokens.includes(opt.value)}
+					onclick={() => toggleToken(opt.value)}
+				>
+					{opt.label}
+				</button>
+			{/each}
+		</div>
+		{#if customTokens.length}
+			<div class="quick-sep"></div>
+			<span class="group-label">Custom</span>
+			<div class="quick-group">
+				{#each customTokens as opt (opt.value)}
+					<button
+						class="chip"
+						class:on={filters.tokens.includes(opt.value)}
+						onclick={() => toggleToken(opt.value)}
+					>
+						{opt.label}
+					</button>
+				{/each}
+			</div>
+		{/if}
 	</div>
 	<div class="quick-sep"></div>
 	<div class="quick-group">
@@ -251,7 +265,7 @@
 {#snippet panelContent()}
 	<div class="filter-panel">
 		<section>
-			<h4>Tokens</h4>
+			<h4>Base tokens</h4>
 			<div class="chip-group">
 				{#each TOKEN_OPTIONS as opt (opt.value)}
 					<button
@@ -262,17 +276,25 @@
 						{opt.label}
 					</button>
 				{/each}
-				{#each customTokens as opt (opt.value)}
-					<button
-						class="chip large"
-						class:on={filters.tokens.includes(opt.value)}
-						onclick={() => toggleToken(opt.value)}
-					>
-						{opt.label}
-					</button>
-				{/each}
 			</div>
 		</section>
+
+		{#if customTokens.length}
+			<section>
+				<h4>Custom tokens</h4>
+				<div class="chip-group">
+					{#each customTokens as opt (opt.value)}
+						<button
+							class="chip large"
+							class:on={filters.tokens.includes(opt.value)}
+							onclick={() => toggleToken(opt.value)}
+						>
+							{opt.label}
+						</button>
+					{/each}
+				</div>
+			</section>
+		{/if}
 
 		<section>
 			<h4>Time range</h4>
@@ -400,12 +422,45 @@
 		gap: 0.4rem;
 		flex-wrap: wrap;
 	}
+
+	/* The token chips get a row of their own that scrolls sideways. The custom
+	   list is open-ended — a chip per deployed token — so wrapping turns the
+	   page header into a wall of chips and not wrapping runs it off the right
+	   edge. `min-width: 0` is what actually lets a flex child scroll: without
+	   it the strip grows to its content instead. */
+	.token-scroll {
+		flex: 1 1 100%;
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		overflow-x: auto;
+		overscroll-behavior-x: contain;
+		scrollbar-width: thin;
+		padding-bottom: 0.25rem;
+	}
+	.token-scroll .quick-group {
+		flex-wrap: nowrap;
+	}
+	.token-scroll .chip,
+	.token-scroll .quick-sep,
+	.token-scroll .group-label {
+		flex: 0 0 auto;
+	}
+	.group-label {
+		font-size: 0.7rem;
+		font-weight: 600;
+		letter-spacing: 0.03em;
+		text-transform: uppercase;
+		color: var(--dash-text-muted);
+	}
 	/* On narrow screens the quick chips take too much vertical space —
 	   the side panel covers everything, so hide them and keep just the
 	   summary chips (which only render when something is active). */
 	@media (max-width: 900px) {
 		.quick-group,
-		.quick-sep {
+		.quick-sep,
+		.token-scroll {
 			display: none;
 		}
 	}

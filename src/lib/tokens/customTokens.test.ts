@@ -48,8 +48,12 @@ const {
 const LASSE_POOL = 'vsc1BrBFAwZ3Mr8L4ijRqT9RPEPvhK9FWDaYSr';
 /** The contract the pool is actually bound to. */
 const LASSE_BOUND = 'vsc1BUDsVccMPGycTmpc98WsQYSKyTBsZqFq4h';
-/** A second contract with the SAME symbol — the decoy. */
-const LASSE_DECOY = 'vsc1Bq7L9VhLbN6eJdCD8My9jmjAdpxADJLEGR';
+/** A second contract with the SAME symbol — the decoy. Not a live id: the one
+ *  mainnet really carries is hidden (see LASSE_HIDDEN), and these tests are
+ *  about the duplicate-symbol rules, which outlive that one exception. */
+const LASSE_DECOY = 'vsc1BdecoyMPGycTmpc98WsQYSKyTBsZqFq4h';
+/** The dead LASSECASH deployment the wallet refuses to show. */
+const LASSE_HIDDEN = 'vsc1Bq7L9VhLbN6eJdCD8My9jmjAdpxADJLEGR';
 const DIY_CONTRACT = 'vsc1BZ2MxAyWQH6ookn11xzVzbugBGjbkTUYgT';
 const ROUTER = 'vsc1Brvi4YZHLkocYNAFd7Gf1JpsPjzNnv4i45';
 
@@ -75,6 +79,13 @@ const OVERVIEW = [
 	},
 	{
 		contract_id: LASSE_BOUND,
+		symbol: 'LASSECASH',
+		name: 'LasseCash',
+		decimals: 8,
+		paused: false
+	},
+	{
+		contract_id: LASSE_HIDDEN,
 		symbol: 'LASSECASH',
 		name: 'LasseCash',
 		decimals: 8,
@@ -353,6 +364,16 @@ describe('fetchTransferableTokens', () => {
 		expect(lasse[0].contractId).toBe(LASSE_DECOY);
 		// Resolved from the registry, so it carries no pool — transfer only.
 		expect(lasse[0].routerRegistered).toBe(false);
+	});
+
+	it('never offers the hidden contract, not even when it is held', async () => {
+		// Mainnet's dead LASSECASH. A reader holding it would otherwise get a
+		// second LASSECASH entry and no way to tell the two apart.
+		const lasse = (await fetchTransferableTokens(new Set([LASSE_HIDDEN]))).filter(
+			(t) => t.symbol === 'lassecash'
+		);
+		expect(lasse).toHaveLength(1);
+		expect(lasse[0].contractId).toBe(LASSE_BOUND);
 	});
 
 	it('offers each symbol exactly once', async () => {

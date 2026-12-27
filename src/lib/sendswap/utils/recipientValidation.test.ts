@@ -48,7 +48,7 @@ describe('validateRecipient', () => {
 			expect(validateRecipient(HIVE, 'magi').ok).toBe(true);
 			expect(validateRecipient(EVM, 'magi').ok).toBe(true);
 			expect(validateRecipient(BTC, 'magi').ok).toBe(true);
-			expect(validateRecipient('did:pkh:eip155:1:' + EVM.slice(2), 'magi').ok).toBe(true);
+			expect(validateRecipient('did:pkh:eip155:1:' + EVM, 'magi').ok).toBe(true);
 		});
 		/** Used to accept anything, because the address was ignored entirely. */
 		it('rejects nonsense', () => {

@@ -2,6 +2,7 @@ import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 import { verifiedBtcDepositAddress } from './depositAddress';
 import { hasPositiveMinAmountOut } from '$lib/sendswap/utils/minAmountOut';
 import { getDidFromUsername } from '$lib/getAccountName';
+import { ETH_ADDRESS_WRONG, isEthAddress } from '$lib/sendswap/utils/magiRecipient';
 import {
 	BTC_SENDER_REFUNDS_ACTIVE,
 	DEPOSIT_SWAP_REFUNDS_ACTIVE,
@@ -263,8 +264,8 @@ export function buildBtcSwapInstruction(input: BtcSwapInstructionInput): BtcSwap
 		// The BTC contract pays a user identity: an Ethereum address as its DID,
 		// which the router pays at the address.
 		const addr = raw.replace(/^did:pkh:eip155:1:/i, '');
-		if (!/^0x[0-9a-fA-F]{40}$/.test(addr) || /^0x0{40}$/.test(addr)) {
-			return { ok: false, error: 'Enter an Ethereum address to receive on Ethereum.' };
+		if (!isEthAddress(addr) || /^0x0{40}$/.test(addr)) {
+			return { ok: false, error: ETH_ADDRESS_WRONG };
 		}
 		return finishBtcSwapInstruction(
 			input,

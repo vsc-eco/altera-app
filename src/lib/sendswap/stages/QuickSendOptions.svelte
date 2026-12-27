@@ -114,6 +114,18 @@
 
 	// MEMO SECTION
 	let memo = $state('');
+	// Only these carry one; typed for another asset it is dropped, not shown on Review.
+	const memoCarried = $derived(
+		[Coin.hive.value, Coin.hbd.value, Coin.shbd.value].includes(txState.from?.coin.value ?? '')
+	);
+	$effect(() => {
+		if (!memoCarried) {
+			untrack(() => {
+				memo = '';
+				txState.memo = '';
+			});
+		}
+	});
 
 	let contact = $state<Contact>();
 	const toggleContact = (open = false) => {
@@ -259,17 +271,19 @@
 			</div>
 		</div>
 		<Divider text="Details" />
-		<div class="section memo">
-			<span class="sm-caption">Memo (optional)</span>
-			<input
-				bind:value={memo}
-				maxlength="300"
-				onchange={() => {
-					txState.memo = memo;
-				}}
-				id="memo-input"
-			/>
-		</div>
+		{#if memoCarried}
+			<div class="section memo">
+				<span class="sm-caption">Memo (optional)</span>
+				<input
+					bind:value={memo}
+					maxlength="300"
+					onchange={() => {
+						txState.memo = memo;
+					}}
+					id="memo-input"
+				/>
+			</div>
+		{/if}
 		<div class="section note sm-caption">
 			<div class="info-icon">
 				<Info size={16} />

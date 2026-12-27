@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { SwapTxState } from '$lib/sendswap/utils/txState.svelte';
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 
@@ -482,6 +483,28 @@ describe('ReviewSwap: every other swap still confirms through next()', () => {
 			expect(params.get('destination_chain')).toBe('ETH');
 			expect(params.get('payout_gas_limit')).toBe('42000');
 			expect(gasLimit).toHaveBeenCalledTimes(1);
+		});
+
+		it('the address carries the minimum of the press, also when the pool moves meanwhile', async () => {
+			let answer: (gas: number) => void = () => {};
+			gasLimit.mockReturnValue(new Promise((r) => (answer = r)));
+			const txState = swapState({
+				to: Coin.eth,
+				toNet: Network.ethMainnet,
+				toUsername: ETH_RECIPIENT,
+				minAmountOut: '5000000000000000'
+			});
+			render(Harness, { txState, next: vi.fn(), goHome: vi.fn() });
+			await clickSwap();
+			await waitFor(() => expect(gasLimit).toHaveBeenCalled());
+			txState.minAmountOut = '1';
+			await tick();
+			answer(42_000);
+			await screen.findByText('Send with connected wallet');
+
+			const params = new URLSearchParams(JSON.parse(mappingBotCalls()[0][1].body).instruction);
+			// 5000000000000000 less the 0.25% OsaSwap fee.
+			expect(params.get('min_amount_out')).toBe('4987500000000000');
 		});
 
 		it('a Taproot sender is refused before any address is issued', async () => {

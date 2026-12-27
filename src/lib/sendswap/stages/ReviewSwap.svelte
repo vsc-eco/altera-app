@@ -375,6 +375,11 @@
 		if (!ethSwapInstruction?.ok || ethSending) return;
 		ethSending = true;
 		ethSendError = null;
+		// The amount and the words of this press: both follow the form and the pools
+		// while a wallet is being connected, and a large amount must not go out with
+		// the minimum of another one.
+		const { instruction } = ethSwapInstruction;
+		const amount = new CoinAmount(txState.fromAmount || '0', fromCoin);
 		try {
 			const did = auth.value?.did;
 			if (!did) throw new Error('Sign in first.');
@@ -403,7 +408,6 @@
 				throw new Error(
 					'The bridge deposit contract could not be read just now. Try again in a moment.'
 				);
-			const amount = new CoinAmount(txState.fromAmount || '0', fromCoin);
 			if (ethNeedsBrowserWallet) {
 				// A wallet signs beside the login, inside `withSideWallet` so it
 				// never becomes the login (sideWallet.ts). Either an extension in
@@ -449,7 +453,7 @@
 								amount,
 								depositContract!,
 								vault,
-								ethSwapInstruction.instruction,
+								instruction,
 								provider!,
 								{ pickAccount: !usingPhone }
 							)
@@ -458,18 +462,14 @@
 							// No account picker over WalletConnect: the pairing already
 							// settled which account signs, and asking again is a second
 							// prompt on the phone for a choice already made.
-							sendVaultSwapFromBrowserWallet(
-								amount,
-								vault,
-								ethSwapInstruction.instruction,
-								provider!,
-								{ pickAccount: !usingPhone }
-							);
+							sendVaultSwapFromBrowserWallet(amount, vault, instruction, provider!, {
+								pickAccount: !usingPhone
+							});
 				});
 			} else {
 				const vault = await readVault();
 				ethSentHash = await sendBridgeDepositFromWallet(amount, vault, auth.value?.address ?? '', {
-					instruction: ethSwapInstruction.instruction,
+					instruction,
 					...(depositContract ? { depositContract } : {})
 				});
 			}

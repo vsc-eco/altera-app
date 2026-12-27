@@ -58,7 +58,13 @@ import {
 } from '$lib/tokens/customTokens';
 import { assertBtcRecipientAllowed } from './btcAddressGuard';
 import { getCustomTokenTransferOp } from '$lib/magiTransactions/hive/vscOperations/customTokenTransfer';
-import { magiRecipient, magiSettlementMismatch, sameMagiAccount } from './magiRecipient';
+import {
+	ETH_ADDRESS_WRONG,
+	isEthAddress,
+	magiRecipient,
+	magiSettlementMismatch,
+	sameMagiAccount
+} from './magiRecipient';
 import { getHbdAssetName, getHiveAssetName, isVscTestnet } from '../../../client';
 import {
 	accountBalance,
@@ -152,6 +158,7 @@ export async function validateAddress(
 			error: 'No hive account found with this username'
 		};
 	} else if (address.length === 42 && address.startsWith('0x')) {
+		if (!isEthAddress(address)) return { success: false, error: ETH_ADDRESS_WRONG };
 		return {
 			success: true
 		};
@@ -678,6 +685,11 @@ export async function send(
 	signal?: AbortSignal | undefined
 ): Promise<Error | { id: string }> {
 	// console.log('start of send() function, details:', details);
+	// Of this press: the pools move the minimum, and the field stays open, during the waits below.
+	const pressMin = details instanceof SwapTxState ? details.minAmountOut : undefined;
+	const pressMaxFee = details instanceof SwapTxState ? details.payoutFeeLimit?.maxFee : undefined;
+	const pressFrom = details.fromAmount;
+	const pressTo = details.toAmount;
 	// Custom tokens are discovered, not listed in the static catalog, so fetch
 	// them at most once per send and only when something actually needs them.
 	let customTokensCache: CustomToken[] | null = null;
@@ -721,23 +733,52 @@ export async function send(
 	}
 	const fromNetwork = details.from!.network;
 	const toNetwork = details.to!.network;
-	const toUsername = details.toUsername;
+	let toUsername = details.toUsername;
+	// The token list was read again just now: amounts were typed for the page's decimals.
+	if (fromCoin.coin.decimalPlaces !== details.from!.coin.decimalPlaces) {
+		const msg = `${fromCoin.coin.label} was read with other decimals than this page shows, so nothing was sent. Reload the page and try again.`;
+		setStatus(msg, true);
+		return new Error(msg);
+	}
+	if (/^0x/i.test(toUsername ?? '') && !isEthAddress(toUsername)) {
+		setStatus(ETH_ADDRESS_WRONG, true);
+		return new Error(ETH_ADDRESS_WRONG);
+	}
 	// A display name typed instead of picked would be paid as hive:<that name>.
-	if (toUsername && getDidFromUsername(toUsername).startsWith('hive:')) {
+	if (toUsername && /^(hive:|did:pkh:eip155:|$)/.test(getDidFromUsername(toUsername))) {
 		const name = magiRecipient(toUsername, isVscTestnet());
 		if (!name.ok) {
 			setStatus(name.error, true);
 			return new Error(name.error);
 		}
+		// Paid is the account that was checked, not the text ("@bob", "bob ").
+		if (!/^0x/i.test(toUsername)) toUsername = name.did.replace(/^hive:/, '');
+		// Nobody owns a name Hive has no account for; the swap page asks this itself.
+		if (name.did.startsWith('hive:') && !(details instanceof SwapTxState)) {
+			const { hiveAccountExists, isOwnHiveAccount } = await import(
+				'$lib/magiTransactions/bitcoin/swapDeposit'
+			);
+			// No answer in 3 s: as before. A payment does not wait for a slow Hive node.
+			const inTime = new Promise<boolean>((r) => setTimeout(r, 3000, true));
+			if (
+				!isOwnHiveAccount(name.did, auth.value?.did) &&
+				!(await Promise.race([hiveAccountExists(name.did), inTime]).catch(() => true))
+			) {
+				const msg = `There is no Hive account ${toUsername}, so nothing was sent.`;
+				setStatus(msg, true);
+				return new Error(msg);
+			}
+			if (signal?.aborted) return new Error('Transaction canceled by the user.');
+		}
 	}
 	// Resolve send amount — toAmount may lag on deposit/withdraw due to effect timing,
 	// fall back to fromAmount which is always set by the stage components.
-	const raw = details.toAmount;
+	const raw = pressTo;
 	const amount =
 		raw && raw !== '0'
 			? raw
-			: details.fromAmount && details.fromAmount !== '0'
-				? details.fromAmount
+			: pressFrom && pressFrom !== '0'
+				? pressFrom
 				: raw;
 	// Refuse any BTC-mainnet settlement/withdrawal whose recipient is an address
 	// the app generated for this user (their own deposit address). Such a
@@ -787,10 +828,10 @@ export async function send(
 					toCoin: toCoin.coin,
 					fromNetwork: fromNetwork.value,
 					toNetwork: toNetwork.value,
-					fromAmount: details.fromAmount ?? '',
+					fromAmount: pressFrom ?? '',
 					toUsername,
-					minAmountOut: details instanceof SwapTxState ? details.minAmountOut : undefined,
-					payoutMaxFee: details instanceof SwapTxState ? details.payoutFeeLimit?.maxFee : undefined,
+					minAmountOut: pressMin,
+					payoutMaxFee: pressMaxFee,
 					swapCoins: [...nativeSwapCoins(), ...customTokens.map((t) => t.symbol)],
 					customTokenContractId: customTokens.find((t) => t.symbol === fromCoin.coin.value)
 						?.contractId
@@ -825,6 +866,11 @@ export async function send(
 				}
 				txOps = prepared.ops;
 			} else {
+				if (!isNativeAsset(toCoin.coin.value) && toCoin.coin.value !== Coin.shbd.value) {
+					const msg = `${toCoin.coin.label} can be sent with a Hive login only. Nothing was sent.`;
+					setStatus(msg, true);
+					return new Error(msg);
+				}
 				const evmToDid =
 					toNetwork.value === Network.btcMainnet.value || toNetwork.value === Network.ethMainnet.value
 						? toUsername
@@ -844,6 +890,16 @@ export async function send(
 							: details.evmWithdrawFee
 						: undefined
 				);
+				if (
+					details instanceof TransferTxState &&
+					details.memo &&
+					(sendOp.op === 'transfer' || sendOp.op === 'withdraw')
+				)
+					// as the Hive path: msg= is read by our history, a withdrawal lands on Hive as typed
+					sendOp.payload.memo =
+						sendOp.op === 'withdraw'
+							? details.memo
+							: new URLSearchParams({ msg: details.memo }).toString();
 
 				// A BTC withdrawal's cost grows with the vault coins it spends: size its
 				// rc_limit from a dry run, as the Hive path does. If the node cannot answer,
@@ -1004,11 +1060,8 @@ export async function send(
 			setStatus('Waiting for Hive wallet approval…');
 			// For swap, amount_in must be the from-asset amount (asset_in), e.g. 5 TBD => 5000
 			const fromAmountStr =
-				details.fromAmount && details.fromAmount !== '0' ? details.fromAmount : amount;
-			const minOut =
-				details instanceof SwapTxState && details.minAmountOut
-					? Number(details.minAmountOut)
-					: undefined;
+				pressFrom && pressFrom !== '0' ? pressFrom : amount;
+			const minOut = pressMin ? Number(pressMin) : undefined;
 			if (!hasQuoteMinimum(minOut)) {
 				setStatus(SWAP_NEEDS_QUOTE_MESSAGE, true);
 				return new Error(SWAP_NEEDS_QUOTE_MESSAGE);
@@ -1143,7 +1196,7 @@ export async function send(
 					payoutGasLimit = await ethPayoutGasLimit(
 						auth.value.did,
 						destinationRecipient,
-						BigInt((details as SwapTxState).minAmountOut || '1')
+						BigInt(pressMin || '1')
 					);
 				}
 				setStatus('Waiting for Hive wallet approval…');
@@ -1214,7 +1267,7 @@ export async function send(
 				fromCoin.coin,
 				toCoin.coin,
 				// The exact integer string, not the Number used for the check above.
-				(details as SwapTxState).minAmountOut ?? minOut,
+				pressMin ?? minOut,
 				destinationChain,
 				destinationRecipient,
 				payoutRcLimit,
@@ -1224,7 +1277,7 @@ export async function send(
 				needsDeposit,
 				payoutGasLimit,
 				hbdRcLimit,
-				(details as SwapTxState).payoutFeeLimit?.maxFee
+				pressMaxFee
 			);
 			opType = 'swap';
 		} else if (
@@ -1351,11 +1404,6 @@ export async function send(
 			// claimed by two contracts (mainnet has two LASSECASH), that list
 			// has already picked one; see `fetchTransferableTokens`.
 			const coin = customTokenCoin(customToken);
-			if (coin.decimalPlaces !== details.from!.coin.decimalPlaces) {
-				const msg = `${coin.label} was read with other decimals than this page shows, so nothing was sent. Reload the page and try again.`;
-				setStatus(msg, true);
-				return new Error(msg);
-			}
 			const raw = new CoinAmount(amount, coin).amount;
 			opType = 'transfer';
 			setStatus('Waiting for Hive wallet approval…');
@@ -1379,6 +1427,8 @@ export async function send(
 			);
 		}
 
+		// Cancelled during the reads above: the wallet is not asked, maybe beside a next press.
+		if (signal?.aborted) return new Error('Transaction canceled by the user.');
 		const res = await executeTx(auth.value.aioha, [...extraOps, sendOp]);
 		if (res.success) {
 			setStatus('Transaction submitted. You will be notified when your transaction is finished.');
@@ -1428,7 +1478,8 @@ export async function send(
 				{
 					from: auth.value.username!,
 					to: toUsername,
-					amount: toCoinAmount.toPrettyString(),
+					// not toPrettyString: Hive refuses "1,000.000 HIVE"
+					amount: `${toCoinAmount.toPrettyAmountString()} ${toCoinAmount.getDisplayUnit()}`,
 					memo: details instanceof TransferTxState ? details.memo : ''
 				}
 			] satisfies TransferOperation
@@ -1456,6 +1507,7 @@ export async function send(
 			});
 			return { id: res.result };
 		}
+		setStatus(res.error, true);
 		return new Error(res.error);
 	}
 

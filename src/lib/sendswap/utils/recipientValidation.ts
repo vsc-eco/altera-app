@@ -14,6 +14,7 @@
 import { validate as validateBtcAddr, Network as BtcNetwork } from 'bitcoin-address-validation';
 import { hiveRegex } from '$lib/auth/validateHiveUsername';
 import { mainnetSwapDest, Network } from './sendOptions';
+import { ETH_ADDRESS_WRONG, isEthAddress, magiRecipient } from './magiRecipient';
 
 /** Where the output lands, which is what decides the address format. */
 export type RecipientTarget = 'magi' | 'hive' | 'btc' | 'eth';
@@ -29,7 +30,6 @@ export type RecipientCheck = { ok: true } | { ok: false; reason: string };
  * silently paying `hive:UPPERCASE`.
  */
 const HIVE_NAME = new RegExp(`${hiveRegex}$`);
-const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
 /** Strips the decoration people paste along with a name. */
 function bare(address: string): string {
@@ -97,9 +97,7 @@ export function validateRecipient(
 			// revert the router call and spend the RC — and the bridge itself
 			// refuses the zero address, which is the one 0x form that passes
 			// the shape test and burns the funds.
-			if (!EVM_ADDRESS.test(addr)) {
-				return { ok: false, reason: `That is not ${recipientHint('eth')}.` };
-			}
+			if (!isEthAddress(addr)) return { ok: false, reason: ETH_ADDRESS_WRONG };
 			return /^0x0{40}$/i.test(addr)
 				? { ok: false, reason: 'The zero address cannot receive a payout.' }
 				: { ok: true };
@@ -107,14 +105,11 @@ export function validateRecipient(
 			// A Magi account can be reached as a Hive name or as the address of
 			// an EVM or Bitcoin wallet, all of which `getDidFromUsername`
 			// resolves to a DID.
-			return isHiveName(addr) ||
-				EVM_ADDRESS.test(addr) ||
-				isBtcAddress(addr, !!opts.testnet) ||
-				addr.startsWith('did:pkh:')
+			return isHiveName(addr) || magiRecipient(addr, !!opts.testnet).ok
 				? { ok: true }
 				: {
 						ok: false,
-						reason: `That is not ${recipientHint('magi')}.`
+						reason: /^0x/i.test(addr) ? ETH_ADDRESS_WRONG : `That is not ${recipientHint('magi')}.`
 					};
 	}
 }

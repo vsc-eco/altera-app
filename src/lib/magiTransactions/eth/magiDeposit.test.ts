@@ -103,6 +103,8 @@ function fakeWallet(o: {
 	usdc?: Record<string, bigint>;
 	allowance?: bigint;
 	cap?: bigint; // the spending cap the user typed on the approve screen
+	/** The endpoint answers nothing any more once the payment is out. */
+	silentAfterSend?: boolean;
 	speedUp?: number; // replace the n-th sent transaction (0-based) with a new hash
 	allowanceLag?: number; // reads of the allowance that still show the old value after an approve
 	estimateLag?: number; // deposit simulations that still revert after an approve (a lagging node)
@@ -233,6 +235,7 @@ function fakeWallet(o: {
 					return hash;
 				}
 				case 'eth_getTransactionReceipt': {
+					if (o.silentAfterSend) throw new Error('fetch failed');
 					const t = txs.get(params?.[0] as string);
 					return t && t.status !== 'replaced' ? { status: t.status } : null;
 				}
@@ -509,6 +512,14 @@ describe('sendMagiDepositFromBrowserWallet', () => {
 		await expect(send('0.005', Coin.eth, d.wallet)).rejects.toThrow(
 			/replaced the deposit transaction .* If the replacement went through it is credited as usual/
 		);
+	});
+
+	it('the endpoint is silent after the payment went out: it is named, not called a failure', async () => {
+		const f = fakeWallet({ silentAfterSend: true });
+		await expect(send('0.005', Coin.eth, f.wallet)).rejects.toThrow(
+			/^Your transaction 0xa+1 was sent, .*fetch failed.* before you try again; an approval alone moves no money\.$/
+		);
+		expect(f.sends()).toHaveLength(1);
 	});
 
 	it('exactly the amount (and its gas) is enough', async () => {

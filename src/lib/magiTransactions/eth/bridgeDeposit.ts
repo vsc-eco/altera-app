@@ -29,6 +29,7 @@ import { SimulateContractCallsStore } from '$houdini';
 import { queryOnce } from '$lib/queryOnce';
 import { initModal, wagmiConfig } from '$lib/auth/reown';
 import { CoinAmount } from '$lib/currency/CoinAmount';
+import { sentNotSeen } from '../outcomeUnknown';
 import { toChainUnits } from '$lib/currency/chainAmount';
 import { Coin } from '$lib/sendswap/utils/sendOptions';
 import { ETH_CHAIN_ID, EVM_BRIDGE_CONTRACT_ID, USDC_TOKEN_ADDRESS } from '$lib/constants';
@@ -269,7 +270,11 @@ export async function sendBridgeDepositFromWallet(
 			);
 	};
 	const mined = async (hash: Hex) => {
-		const receipt = await waitForTransactionReceipt(config, { hash, chainId: ETH_CHAIN_ID });
+		const receipt = await waitForTransactionReceipt(config, { hash, chainId: ETH_CHAIN_ID }).catch(
+			(err) => {
+				throw sentNotSeen(hash, err);
+			}
+		);
 		if (receipt.status !== 'success')
 			throw new Error(`The deposit transaction reverted (${hash}).`);
 		return hash;

@@ -5,6 +5,7 @@ import { decode as decodeCborg } from './cborg_utils/decode';
 import { ensureWalletConnection } from '$lib/auth/reown/reconnect';
 import { GetAccountNonceStore, SubmitTransactionV1Store } from '$houdini';
 import { queryOnce } from '$lib/queryOnce';
+import { OUTCOME_UNKNOWN } from '../outcomeUnknown';
 import { currentGqlUrl, vscNetworkId } from '../../../client';
 
 export type Client = {
@@ -21,6 +22,7 @@ export type TransferTransaction = {
 		to: string;
 		amount: string;
 		asset: string;
+		memo?: string;
 	};
 };
 
@@ -42,6 +44,7 @@ export type WithdrawTransaction = {
 		to: string;
 		amount: string;
 		asset: string;
+		memo?: string;
 	};
 };
 
@@ -158,6 +161,12 @@ export interface SignatureContainer {
 	sigs: Signature[];
 }
 
+// The node counts a transaction once it is in a block. Until then this page knows
+// more: the next free number after one the node took, and the number of one whose
+// answer was lost. Signing that number again is safe, only one of the two can run.
+const nextNonce = new Map<string, number>();
+const unanswered = new Map<string, number>();
+
 export function createClient(userId: string, api?: string): Client {
 	return {
 		api: api ?? currentGqlUrl,
@@ -231,7 +240,11 @@ function sortKeys(obj: unknown): unknown {
 export function createSigningShell(txContainer: VSCTransactionContainer): VSCTransactionSigningShell {
 	const decodedOps = txContainer.tx.map((op) => ({
 		type: op.type,
-		payload: JSON.stringify(sortKeys(decodeCborg(op.payload)))
+		// The node signs Go's JSON, which writes these as \u0026 and so on.
+		payload: JSON.stringify(sortKeys(decodeCborg(op.payload))).replace(
+			/[<>&\u2028\u2029]/g,
+			(c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')
+		)
 	}));
 
 	return {
@@ -280,14 +293,23 @@ export async function signAndBrodcastTransaction<
 
 	if (client.nonce === null) {
 		const res = await queryOnce(new GetAccountNonceStore(), {
-			variables: { account: client.userId }
+			variables: { account: client.userId },
+			policy: 'NetworkOnly'
 		});
 		client.nonce = res.data?.getAccountNonce?.nonce ?? null;
 	}
 
 	if (client.nonce === null) {
-		throw new Error(`error fetching nonce`);
+		throw new Error('The Magi node did not answer, so nothing was sent. Try again in a moment.');
 	}
+	// Something ran since the payment whose answer was lost, most likely that one.
+	if (client.nonce > (unanswered.get(client.userId) ?? Infinity)) {
+		unanswered.delete(client.userId);
+		throw new Error(
+			'A payment of this account went through since the one without an answer. Look in your history before you send it again.'
+		);
+	}
+	client.nonce = Math.max(client.nonce, nextNonce.get(client.userId) ?? 0);
 
 	// Create the transaction container with CBOR-encoded payloads
 	const txContainer = createVSCTransactionContainer(txs, client);
@@ -323,26 +345,35 @@ export async function signAndBrodcastTransaction<
 		throw new Error(`Transaction canceled by the user.`);
 	}
 
-	const response = await new SubmitTransactionV1Store().fetch({
-		variables: {
-			tx: txEncoded,
-			sig: sigEncoded
-		}
-	});
+	const response = await new SubmitTransactionV1Store()
+		.fetch({
+			variables: {
+				tx: txEncoded,
+				sig: sigEncoded
+			},
+			policy: 'NetworkOnly' // the store would answer a repeat from its memory
+		})
+		.catch(() => null);
 
-	if (response?.data?.submitTransactionV1) {
-		const submitResult = response.data.submitTransactionV1;
-		if (!submitResult.id) {
-			throw new Error(`No transaction ID found.`);
-		}
-		client.nonce!++;
-		// console.log('submitResult', submitResult);
-		return {
-			id: submitResult.id
-		};
+	const id = response?.data?.submitTransactionV1?.id;
+	const refused = response?.errors?.[0]?.message;
+	if (!id && !refused) {
+		unanswered.set(client.userId, client.nonce);
+		throw new Error(OUTCOME_UNKNOWN);
 	}
-
-	throw new Error(`vsc transaction failed: ${response.errors ? response.errors[0].message : ''}`);
+	if (!id) {
+		// The node lost the one before: start from its own number again.
+		if (/missing previous nonce/i.test(refused!)) {
+			nextNonce.delete(client.userId);
+			throw new Error(
+				'The node did not take an earlier payment of this account, so this one was not sent either. Look in your history, then try again.'
+			);
+		}
+		throw new Error(`vsc transaction failed: ${refused}`);
+	}
+	unanswered.delete(client.userId);
+	nextNonce.set(client.userId, ++client.nonce);
+	return { id };
 }
 
 export type OnchainTransaction = Transaction;

@@ -209,8 +209,9 @@ export async function fetchTypedPoolDepths(
 	const entry = match(registry);
 	if (!entry) return null;
 
-	const asset0 = entry.symbols[0].toLowerCase();
-	const asset1 = entry.symbols[1].toLowerCase();
+	// The pool contract keeps its two assets in this order (dex init), whatever
+	// order the indexer names them in.
+	const [asset0, asset1] = [a, b].sort();
 
 	const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

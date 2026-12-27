@@ -21,6 +21,7 @@ import {
 	type Hex
 } from 'viem';
 import { CoinAmount } from '$lib/currency/CoinAmount';
+import { sentNotSeen } from '../outcomeUnknown';
 import { toChainUnits } from '$lib/currency/chainAmount';
 import { Coin } from '$lib/sendswap/utils/sendOptions';
 import { ETH_CHAIN_ID, USDC_TOKEN_ADDRESS } from '$lib/constants';
@@ -363,31 +364,41 @@ async function waitForReceipt(
 ): Promise<'0x1' | '0x0' | 'replaced'> {
 	const until = Date.now() + timeoutMs;
 	let nonce: bigint | null = null;
+	let failed = 0;
 	while (Date.now() < until) {
-		const rc = (await wallet.request({ method: 'eth_getTransactionReceipt', params: [hash] })) as {
-			status?: string;
-		} | null;
-		if (rc?.status === '0x1' || rc?.status === '0x0') return rc.status;
-		if (nonce === null) {
-			const tx = (await wallet.request({
-				method: 'eth_getTransactionByHash',
+		try {
+			const rc = (await wallet.request({
+				method: 'eth_getTransactionReceipt',
 				params: [hash]
-			})) as { nonce?: string } | null;
-			if (tx?.nonce) nonce = hexInt(tx.nonce);
-		}
-		if (nonce !== null) {
-			const mined = hexInt(
-				await wallet.request({ method: 'eth_getTransactionCount', params: [from, 'latest'] })
-			);
-			if (mined > nonce) {
-				// One last look: our transaction may have been mined just now.
-				const again = (await wallet.request({
-					method: 'eth_getTransactionReceipt',
+			})) as {
+				status?: string;
+			} | null;
+			if (rc?.status === '0x1' || rc?.status === '0x0') return rc.status;
+			if (nonce === null) {
+				const tx = (await wallet.request({
+					method: 'eth_getTransactionByHash',
 					params: [hash]
-				})) as { status?: string } | null;
-				if (again?.status === '0x1' || again?.status === '0x0') return again.status;
-				return 'replaced';
+				})) as { nonce?: string } | null;
+				if (tx?.nonce) nonce = hexInt(tx.nonce);
 			}
+			if (nonce !== null) {
+				const mined = hexInt(
+					await wallet.request({ method: 'eth_getTransactionCount', params: [from, 'latest'] })
+				);
+				if (mined > nonce) {
+					// One last look: our transaction may have been mined just now.
+					const again = (await wallet.request({
+						method: 'eth_getTransactionReceipt',
+						params: [hash]
+					})) as { status?: string } | null;
+					if (again?.status === '0x1' || again?.status === '0x0') return again.status;
+					return 'replaced';
+				}
+			}
+			failed = 0;
+		} catch (err) {
+			// One question without an answer says nothing about the payment.
+			if (++failed >= 5) throw sentNotSeen(hash, err);
 		}
 		await new Promise((r) => setTimeout(r, depositTiming.receiptPollMs));
 	}

@@ -22,7 +22,8 @@ const h = vi.hoisted(() => ({
 	gasPrice: 1_000_000_000n,
 	estimateFails: false,
 	code: undefined as Hex | undefined,
-	codeFails: false
+	codeFails: false,
+	receiptFails: false
 }));
 
 vi.mock('$lib/auth/reown', () => ({ initModal: () => {}, wagmiConfig: {} }));
@@ -46,7 +47,10 @@ vi.mock('@wagmi/core', () => ({
 		if (tx.data?.startsWith('0x095ea7b3')) h.approved = true; // approve(address,uint256)
 		return '0x' + String((vi.mocked(core.sendTransaction).mock.calls.length % 9) + 1).repeat(64);
 	}),
-	waitForTransactionReceipt: async () => ({ status: 'success' })
+	waitForTransactionReceipt: async () => {
+		if (h.receiptFails) throw new Error('fetch failed');
+		return { status: 'success' };
+	}
 }));
 
 const { sendBridgeDepositFromWallet, isCreditableAccount } = await import('./bridgeDeposit');
@@ -65,7 +69,8 @@ beforeEach(() => {
 		gasPrice: 1_000_000_000n,
 		estimateFails: false,
 		code: undefined,
-		codeFails: false
+		codeFails: false,
+		receiptFails: false
 	});
 });
 
@@ -114,6 +119,13 @@ describe('sendBridgeDepositFromWallet (Ethereum-wallet login)', () => {
 		).rejects.toThrow("not the bridge's MagiDeposit for its vault");
 		expect(core.sendTransaction).not.toHaveBeenCalled();
 		expect(core.estimateGas).not.toHaveBeenCalled();
+	});
+
+	it('the endpoint is silent after the payment went out: it is named, not called a failure', async () => {
+		h.receiptFails = true;
+		await expect(send('0.01', Coin.eth)).rejects.toThrow(
+			/^Your transaction 0x2{64} was sent, .*fetch failed.* before you try again; an approval alone moves no money\.$/
+		);
 	});
 
 	it('USDC with enough allowance: depositToken only', async () => {

@@ -1927,7 +1927,8 @@
 	}
 
 	$effect(() => {
-		if (drivenBy !== 'buy' || !buyTyped) return;
+		// Not behind an open review: more would be paid than was reviewed.
+		if (drivenBy !== 'buy' || !buyTyped || !isActive) return;
 		const from = txState.from;
 		const to = txState.to;
 		const route = swapRoute;

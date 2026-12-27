@@ -1049,6 +1049,8 @@
 	let btcDepositOpen = $state(false);
 	let btcDepositToggle = $state<(open?: boolean) => void>(() => {});
 	let btcDepositAddress = $state<string | null>(null);
+	/** What the address was made for: its minimum belongs to this amount. */
+	let btcDepositSats = $state(0);
 	let btcDepositLoading = $state(false);
 	let btcDepositError = $state<string | null>(null);
 	// QR code for the mapping-bot deposit address. Encoded as a BIP21
@@ -1057,12 +1059,11 @@
 	let btcDepositQr = $state<string | null>(null);
 	$effect(() => {
 		const addr = btcDepositAddress;
-		const amountStr = txState.fromAmount ?? '0';
 		if (!addr) {
 			btcDepositQr = null;
 			return;
 		}
-		const amountCa = new CoinAmount(amountStr, Coin.btc);
+		const amountCa = new CoinAmount(btcDepositSats, Coin.btc, true);
 		const btcAmount = amountCa.toAmountString();
 		const uri =
 			btcAmount && btcAmount !== '0' ? `bitcoin:${addr}?amount=${btcAmount}` : `bitcoin:${addr}`;
@@ -1236,6 +1237,9 @@
 		return true;
 	}
 
+	/** The latest press that asked for a Bitcoin address: an answer to an earlier
+	 *  one belongs to another receiver and is dropped. */
+	let btcAsk = 0;
 	async function requestSwap() {
 		if (!validateSwap()) return;
 		if (noQuote) {
@@ -1269,6 +1273,11 @@
 				swapLoading = false;
 				return;
 			}
+			const ask = ++btcAsk;
+			// Of this press, not after the waits.
+			const minAmountOut = txState.minAmountOut;
+			const payoutMaxFee = txState.payoutFeeLimit?.maxFee;
+			btcDepositSats = inputAmount.amount;
 			btcDepositAddress = null;
 			btcDepositError = null;
 			btcDepositToggle(true);
@@ -1285,18 +1294,18 @@
 						? await ethPayoutGasLimit(
 								auth.value.did,
 								txState.toUsername!.trim(),
-								BigInt(txState.minAmountOut || '1')
+								BigInt(minAmountOut || '1')
 							)
 						: null;
 				const built = buildBtcSwapInstruction({
 					recipient: txState.toUsername,
 					toCoin: txState.to!.coin.value,
 					toNetwork: txState.to!.network.value,
-					amountSats: inputAmount.amount,
+					amountSats: btcDepositSats,
 					refundTo: btcRefundTo,
-					minAmountOut: txState.minAmountOut,
+					minAmountOut,
 					payoutGasLimit: btcPayoutGasLimit,
-					payoutMaxFee: txState.payoutFeeLimit?.maxFee,
+					payoutMaxFee,
 					testnet: isVscTestnet()
 				});
 				if (!built.ok) throw new Error(built.error);
@@ -1313,14 +1322,15 @@
 					if (!exists)
 						throw new Error(`There is no Hive account ${built.recipient.replace(/^hive:/, '')}.`);
 				}
-				btcDepositAddress = await requestBtcSwapDepositAddress(
+				const address = await requestBtcSwapDepositAddress(
 					built.instruction,
 					isVscTestnet() ? 'testnet' : 'mainnet'
 				);
+				if (ask === btcAsk) btcDepositAddress = address;
 			} catch (err) {
-				btcDepositError = err instanceof Error ? err.message : String(err);
+				if (ask === btcAsk) btcDepositError = err instanceof Error ? err.message : String(err);
 			} finally {
-				btcDepositLoading = false;
+				if (ask === btcAsk) btcDepositLoading = false;
 			}
 			return;
 		}
@@ -1345,9 +1355,8 @@
 		try {
 			const { sendBtcFromConnectedWallet } =
 				await import('$lib/magiTransactions/bitcoin/walletSend');
-			const satsAmount = new CoinAmount(txState.fromAmount ?? '0', Coin.btc).amount;
 			const txHash = await sendBtcFromConnectedWallet({
-				amountSats: satsAmount,
+				amountSats: btcDepositSats,
 				recipient: btcDepositAddress,
 				fallbackAddress: auth.value?.address
 			});
@@ -1381,9 +1390,8 @@
 			const { sendBtcFromSideWallet } = await import(
 				'$lib/magiTransactions/bitcoin/sideBtcWallet'
 			);
-			const satsAmount = new CoinAmount(txState.fromAmount ?? '0', Coin.btc).amount;
 			const txHash = await sendBtcFromSideWallet({
-				amountSats: satsAmount,
+				amountSats: btcDepositSats,
 				recipient: btcDepositAddress,
 				onStage: (stage) => {
 					swapStatus =
@@ -1422,6 +1430,9 @@
 		const toCoinDef = txState.to.coin;
 		const amount = new CoinAmount(txState.fromAmount, fromCoinDef);
 		const caller = auth.value.did;
+		// Of this press, not after the waits below.
+		const minAmountOut = txState.minAmountOut;
+		const payoutMaxFee = txState.payoutFeeLimit?.maxFee;
 
 		// QuickSwap is mainnet→mainnet: the DEX router must settle
 		// the swapped output back to an external chain, not leave it
@@ -1478,7 +1489,7 @@
 						)
 					);
 				}
-				const minOut = txState.minAmountOut ? Number(txState.minAmountOut) : undefined;
+				const minOut = minAmountOut ? Number(minAmountOut) : undefined;
 				// A BTC payout costs ~12,000 RC since the 0.12 BTC contract, over the
 				// fixed 10,000 every such swap failed with: give it the RC the account
 				// has, or say why it cannot pay. A HIVE/HBD input is deposited in this
@@ -1537,7 +1548,7 @@
 						fromCoinDef,
 						toCoinDef,
 						// The exact integer string, not the Number used above.
-						txState.minAmountOut ?? minOut,
+						minAmountOut ?? minOut,
 						destinationChain || undefined,
 						routerRecipient || undefined,
 						payoutRcLimit,
@@ -1546,7 +1557,7 @@
 						isNativeIn,
 						payoutGasLimit,
 						undefined,
-						txState.payoutFeeLimit?.maxFee
+						payoutMaxFee
 					)
 				);
 
@@ -1565,8 +1576,8 @@
 						fromCoin: fromCoinDef,
 						toCoin: toCoinDef,
 						amount,
-						minAmountOut: txState.minAmountOut,
-						payoutMaxFee: txState.payoutFeeLimit?.maxFee,
+						minAmountOut,
+						payoutMaxFee,
 						destinationChain: destinationChain || undefined,
 						recipient: routerRecipient || undefined
 					},
@@ -2053,7 +2064,7 @@
 				<div class="btc-deposit-field">
 					<span class="btc-deposit-label">Amount</span>
 					<Clipboard
-						value={new CoinAmount(txState.fromAmount ?? '0', Coin.btc).toAmountString()}
+						value={new CoinAmount(btcDepositSats, Coin.btc, true).toAmountString()}
 						label="Amount (BTC)"
 						disabled={false}
 					/>

@@ -32,7 +32,8 @@ export function getHiveWithdrawalOp(
 		amount: amount.toPrettyAmountString()
 	};
 	if (memo) {
-		jsonOutput.memo = memo.toString();
+		// As typed: it lands on Hive, where an exchange finds its customer by it.
+		jsonOutput.memo = memo.get('msg') ?? memo.toString();
 	}
 
 	return [

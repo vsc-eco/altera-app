@@ -375,6 +375,8 @@ export async function fetchTransferableTokens(
 
 	const bySymbol = new Map<string, CustomToken>();
 	for (const token of byContract.values()) {
+		// A coin is named by its symbol: a token called like one would stand for it.
+		if (isNativeAsset(token.symbol) || token.symbol === 'hbd_savings') continue;
 		const incumbent = bySymbol.get(token.symbol);
 		if (!incumbent) {
 			bySymbol.set(token.symbol, token);

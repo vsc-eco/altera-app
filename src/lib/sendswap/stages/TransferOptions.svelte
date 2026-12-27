@@ -491,7 +491,7 @@
 	// not offered there and a memo typed earlier is dropped, not shown on Review.
 	const memoCarried = $derived(
 		!!txState.from &&
-			(isNativeAsset(txState.from.coin.value) || txState.from.coin.value === Coin.shbd.value) &&
+			[Coin.hive.value, Coin.hbd.value, Coin.shbd.value].includes(txState.from.coin.value) &&
 			!isToBtcMainnet &&
 			!isToEthMainnet
 	);

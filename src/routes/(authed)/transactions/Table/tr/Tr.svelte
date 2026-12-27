@@ -279,7 +279,7 @@
 		{#if memo}
 			<div class="memo section">
 				<h3>Memo</h3>
-				<p>{memo.get('msg')}</p>
+				<p>{memo.get('msg') ?? data.memo}</p>
 			</div>
 		{/if}
 		{#if protocolFees.length > 0}

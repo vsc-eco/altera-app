@@ -14,6 +14,7 @@ import { getEvmTransferOp } from './vscOperations/evm';
 import { getAddLiquidityOp, getRemoveLiquidityOp } from './vscOperations/liquidity';
 import { getBtcApproveOp, getEvmAssetApproveOp, getTokenApproveOp } from './vscOperations/swap';
 import { isEvmBridgeCoin } from '../evmBridge';
+import { OUTCOME_UNKNOWN } from '../outcomeUnknown';
 import { fetchPoolTokens } from '$lib/tokens/customTokens';
 import {
 	ADD_LIQUIDITY_MIN_RC,
@@ -64,7 +65,7 @@ export const consensusTx = async (
 	let ops: Operation[] = [];
 	if (shouldDeposit) ops.push(depositOp);
 	ops.push(stakeOp);
-	let res = await aioha.signAndBroadcastTx(ops, KeyTypes.Active);
+	let res = await executeTx(aioha, ops);
 	return res;
 };
 
@@ -87,7 +88,7 @@ export const consensusUnstakeTx = async (
 	);
 	let ops: Operation[] = [];
 	ops.push(unstakeOp);
-	let res = await aioha.signAndBroadcastTx(ops, KeyTypes.Active);
+	let res = await executeTx(aioha, ops);
 	return res;
 };
 
@@ -109,7 +110,7 @@ export const hbdStakeTx = async (
 	let ops: Operation[] = [];
 	if (shouldDeposit) ops.push(depositOp);
 	ops.push(stakeOp);
-	let res = await aioha.signAndBroadcastTx(ops, KeyTypes.Active);
+	let res = await executeTx(aioha, ops);
 	return res;
 };
 
@@ -131,7 +132,7 @@ export const hbdUnstakeTx = async (
 	let ops: Operation[] = [];
 	if (shouldDeposit) ops.push(depositOp);
 	ops.push(stakeOp);
-	let res = await aioha.signAndBroadcastTx(ops, KeyTypes.Active);
+	let res = await executeTx(aioha, ops);
 	return res;
 };
 
@@ -293,6 +294,9 @@ export const removeLiquidityTx = async (
 
 export const executeTx = async (aioha: Aioha, ops: Operation[]) => {
 	const res = await aioha.signAndBroadcastTx(ops, KeyTypes.Active);
+	// No answer in time is not a no: the wallet may have sent it.
+	if (!res.success && /expired|timed? ?out/i.test(res.error))
+		return { ...res, error: OUTCOME_UNKNOWN };
 	return res;
 };
 

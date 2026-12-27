@@ -213,20 +213,54 @@ export async function routerPoolFor(
 	assetB: string
 ): Promise<string | null | undefined> {
 	const [a, b] = [assetA.toLowerCase(), assetB.toLowerCase()].sort();
-	const key = routerPoolKey(a, b);
+	return poolForKey(routerPoolKey(a, b));
+}
+
+/**
+ * Pool-key reads waiting to go out together.
+ *
+ * Pricing asks this once per pair, and a wallet holding three custom tokens
+ * asked the node for three single keys of the SAME contract within a
+ * millisecond of each other. `getStateByKeys` takes a list, so everything
+ * queued in one turn leaves as one request. Nothing is cached: the queue is
+ * emptied by the request it starts, so a later call reads the router again.
+ */
+let pendingKeys = new Map<string, Array<(value: string | null | undefined) => void>>();
+let flushScheduled = false;
+
+function poolForKey(key: string): Promise<string | null | undefined> {
+	return new Promise((resolve) => {
+		const waiting = pendingKeys.get(key);
+		if (waiting) waiting.push(resolve);
+		else pendingKeys.set(key, [resolve]);
+		if (flushScheduled) return;
+		flushScheduled = true;
+		// A macrotask, so everything a `Promise.all` over pairs queues in this
+		// turn is in the same request.
+		setTimeout(flushPoolKeys, 0);
+	});
+}
+
+async function flushPoolKeys() {
+	const batch = pendingKeys;
+	pendingKeys = new Map();
+	flushScheduled = false;
+	const keys = [...batch.keys()];
+	let state: Record<string, string | null | undefined> | null | undefined;
 	try {
 		const res = await queryOnce(new GetStateByKeysStore(), {
-			variables: { contractId: DEX_ROUTER_CONTRACT_ID, keys: [key] },
+			variables: { contractId: DEX_ROUTER_CONTRACT_ID, keys },
 			policy: 'NetworkOnly'
 		});
-		const state = res.data?.getStateByKeys as
-			| Record<string, string | null | undefined>
-			| null
-			| undefined;
-		if (!state) return undefined;
-		return state[key]?.trim() || null;
+		state = res.data?.getStateByKeys as Record<string, string | null | undefined> | null;
 	} catch (err) {
-		console.warn('Failed to read the DEX router pool for', key, err);
-		return undefined;
+		console.warn('Failed to read the DEX router pools for', keys, err);
+		state = undefined;
+	}
+	for (const [key, resolvers] of batch) {
+		// `undefined` is "could not be read", and must not be confused with
+		// "the router has no pool for this pair", which is `null`.
+		const value = state ? state[key]?.trim() || null : undefined;
+		for (const resolve of resolvers) resolve(value);
 	}
 }

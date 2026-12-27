@@ -22,10 +22,53 @@ export async function hasuraQuery<T = Record<string, unknown>>(
  * specific schema-level failures (e.g. retry without a column that's missing
  * in some indexer environments).
  */
-export async function hasuraQueryRaw<T = Record<string, unknown>>(
+export function hasuraQueryRaw<T = Record<string, unknown>>(
 	query: string,
 	variables: Record<string, unknown>
 ): Promise<{ data: T | null; errors: Array<{ message: string }> | null }> {
+	// Identical questions asked at the same moment share one answer. The pool
+	// registry and the token overview are each read by several parts of a page
+	// as it loads, and every caller was its own request. Joining one that has
+	// not come back yet cannot return anything different from asking again.
+	let key: string | null = null;
+	try {
+		key = `${query}|${JSON.stringify(variables)}`;
+	} catch {
+		key = null; // a variable that will not serialise: don't join
+	}
+	if (key) {
+		const running = inFlightIndexer.get(key);
+		if (running) return running as Promise<{ data: T | null; errors: HasuraError[] | null }>;
+	}
+	if (!key) return runHasuraQuery<T>(query, variables);
+	const k = key;
+	// Cleared BEFORE the promise resolves: from a `.finally()` on a derived
+	// promise it would be a microtask too late, and the next caller — running
+	// right after this one's `await` — would be handed the previous answer.
+	const run = runHasuraQuery<T>(query, variables).then(
+		(value) => {
+			inFlightIndexer.delete(k);
+			return value;
+		},
+		(err) => {
+			inFlightIndexer.delete(k);
+			throw err;
+		}
+	);
+	inFlightIndexer.set(k, run as Promise<{ data: unknown; errors: HasuraError[] | null }>);
+	return run;
+}
+
+type HasuraError = { message: string };
+
+/** Requests still on the wire, by query and variables. Nothing is cached: an
+ *  entry lives only until its request settles. */
+const inFlightIndexer = new Map<string, Promise<{ data: unknown; errors: HasuraError[] | null }>>();
+
+async function runHasuraQuery<T>(
+	query: string,
+	variables: Record<string, unknown>
+): Promise<{ data: T | null; errors: HasuraError[] | null }> {
 	const res = await fetch(GQL_PROXY_INDEXER, {
 		method: 'POST',
 		headers: gqlUpstreamHeaders(getMagiIndexerBaseUrl()),

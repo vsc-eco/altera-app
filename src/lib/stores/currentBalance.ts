@@ -324,6 +324,15 @@ let intervalId: NodeJS.Timeout | null = null;
  */
 let pollingDid: string | null = null;
 
+/**
+ * One pass of `fetchAccountData` is a GetAccountBalance plus several contract
+ * state reads, and it runs for the whole app, on every page. At five seconds
+ * it was most of what a wallet sitting still asked the node for. Nothing here
+ * moves without a transaction, and a transaction the reader makes refreshes
+ * this directly rather than waiting for a tick.
+ */
+export const BALANCE_POLL_MS = 15000;
+
 /** Catches the tab coming back, so a skipped poll is made up at once. */
 let onVisible: (() => void) | null = null;
 
@@ -351,7 +360,7 @@ export function startAccountPolling(auth: Auth) {
 	intervalId = setInterval(() => {
 		if (document.hidden) return;
 		fetchAccountData(auth);
-	}, 5000);
+	}, BALANCE_POLL_MS);
 	onVisible = () => {
 		if (!document.hidden && pollingDid === did) fetchAccountData(auth);
 	};

@@ -16,7 +16,7 @@ vi.mock('$lib/magiTransactions/dhive', () => ({
 	DHive: { database: { getAccounts: (names: string[]) => getAccountsMock(names) } }
 }));
 
-const { accountBalance, startAccountPolling, stopAccountPolling } =
+const { accountBalance, startAccountPolling, stopAccountPolling, BALANCE_POLL_MS } =
 	await import('./currentBalance');
 
 type AuthLike = Parameters<typeof startAccountPolling>[0];
@@ -90,8 +90,8 @@ const settle = async () => {
 
 describe('startAccountPolling', () => {
 	// Releasing the Houdini cache subscription (queryOnce) must NOT stop the
-	// recurring refresh: the auto-update comes from the 5s interval writing
-	// into `accountBalance`, not from the cache pushing into the query store.
+	// recurring refresh: the auto-update comes from the interval writing into
+	// `accountBalance`, not from the cache pushing into the query store.
 	it('keeps auto-refreshing on the interval after the cache subscription is released', async () => {
 		vi.useFakeTimers();
 		try {
@@ -101,11 +101,11 @@ describe('startAccountPolling', () => {
 
 			// Balance changes on chain between ticks.
 			hbdDrift = 500;
-			await vi.advanceTimersByTimeAsync(5000);
+			await vi.advanceTimersByTimeAsync(BALANCE_POLL_MS);
 			expect(get(accountBalance).bal.hbd).toBe(1611);
 
 			hbdDrift = 900;
-			await vi.advanceTimersByTimeAsync(5000);
+			await vi.advanceTimersByTimeAsync(BALANCE_POLL_MS);
 			expect(get(accountBalance).bal.hbd).toBe(2011);
 		} finally {
 			stopAccountPolling();

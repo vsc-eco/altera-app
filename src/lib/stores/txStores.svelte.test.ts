@@ -16,7 +16,7 @@ const { fetchTxs, magiTxsStore, clearAllStores, useStoresFor } = await import('.
 
 const DID = 'hive:tester';
 
-const mkTx = (id: string, height: number) => ({
+const mkTx = (id: string, height: number, status = 'CONFIRMED') => ({
 	anchr_height: height,
 	anchr_ts: '2026-08-17T10:00:00Z',
 	first_seen: '2026-08-17T10:00:00Z',
@@ -24,7 +24,7 @@ const mkTx = (id: string, height: number) => ({
 	ledger: [{ amount: 1, asset: 'hbd', from: DID, memo: '', to: 'hive:b', type: 'transfer' }],
 	ops: [{ data: {}, index: 0, type: 'transfer' }],
 	output: [{ id: `out-${id}`, index: 0 }],
-	status: 'CONFIRMED',
+	status,
 	type: 'transfer'
 });
 
@@ -55,6 +55,41 @@ describe('fetchTxs', () => {
 		feed = [mkTx('tx-3', 102), mkTx('tx-2', 101), mkTx('tx-1', 100)];
 		await fetchTxs(DID, 'update');
 		expect(get(magiTxsStore).map((t) => t.id)).toEqual(['tx-3', 'tx-2', 'tx-1']);
+	});
+});
+
+/**
+ * The table rebuilds its rows from these stores, and the page polls every few
+ * seconds. A poll that found nothing new must leave them alone.
+ */
+describe('a poll that changes nothing writes nothing', () => {
+	it('an unchanged poll does not wake the store', async () => {
+		await fetchTxs(DID, 'set');
+		let wakes = -1; // the subscribe itself delivers once
+		const stop = magiTxsStore.subscribe(() => wakes++);
+		await fetchTxs(DID, 'update');
+		await fetchTxs(DID, 'update');
+		expect(wakes).toBe(0);
+		stop();
+	});
+
+	it('but a confirmation does, even with no new transaction above it', async () => {
+		feed = [mkTx('tx-1', 100, 'UNCONFIRMED')];
+		await fetchTxs(DID, 'set');
+		expect(get(magiTxsStore)[0].status).toBe('UNCONFIRMED');
+		// Same transaction, same position — only the status moved. The old
+		// "same newest id, so nothing to do" check left this on screen as
+		// pending until something else landed.
+		feed = [mkTx('tx-1', 100, 'CONFIRMED')];
+		await fetchTxs(DID, 'update');
+		expect(get(magiTxsStore)[0].status).toBe('CONFIRMED');
+	});
+
+	it('a new transaction still lands', async () => {
+		await fetchTxs(DID, 'set');
+		feed = [mkTx('tx-2', 101), mkTx('tx-1', 100)];
+		await fetchTxs(DID, 'update');
+		expect(get(magiTxsStore).map((t) => t.id)).toEqual(['tx-2', 'tx-1']);
 	});
 });
 

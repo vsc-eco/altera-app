@@ -118,6 +118,24 @@ describe('fetchTokenTransfers', () => {
 		expect(txs()).toHaveLength(0);
 	});
 
+	it('an identical poll leaves the list alone, a new transfer wakes it', async () => {
+		// The table rebuilds its rows from this list. Polled every few seconds,
+		// an unconditional write reads as a table reloading on its own with
+		// nothing new in it.
+		at.events = [event()];
+		await fetchTokenTransfers(DID, 'set');
+		let wakes = -1; // the subscribe itself delivers once
+		const stop = allTransactionsStore.subscribe(() => wakes++);
+		await fetchTokenTransfers(DID, 'update');
+		await fetchTokenTransfers(DID, 'update');
+		expect(wakes).toBe(0);
+
+		at.events = [event({ indexer_id: 9, indexer_tx_hash: 'later' })];
+		await fetchTokenTransfers(DID, 'update');
+		expect(wakes).toBe(1);
+		stop();
+	});
+
 	it('no did: no query at all', async () => {
 		await fetchTokenTransfers('', 'set');
 		expect(at.calls).toHaveLength(0);

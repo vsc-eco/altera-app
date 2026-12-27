@@ -17,6 +17,7 @@
  */
 import type { TxListItem } from '$lib/stores/txStores';
 import { getTimestamp } from '$lib/stores/txStores';
+import { BTC_MAPPING_CONTRACT_ID } from '$lib/constants';
 
 // ─── Filter state ────────────────────────────────────────────────────────────
 
@@ -171,8 +172,9 @@ function toHumanAmount(raw: unknown, asset: string): number | null {
 	return null;
 }
 
-/** Every (asset, amount, from, to, type) tuple found on a tx — from both
- *  ledger entries and op payloads. A tx matches a filter if ANY entry does. */
+/** Every (asset, amount, from, to, type) tuple found on a tx — from ledger
+ *  entries, op fields AND the JSON payload of a contract call. A tx matches a
+ *  filter if ANY entry does. */
 type TxEntry = {
 	asset: string;
 	amountHuman: number | null;
@@ -184,6 +186,105 @@ type TxEntry = {
 	 *  contract, and the op carries no `asset` at all. */
 	contract: string;
 };
+
+/**
+ * The call's payload as an object. A contract op carries its real arguments in
+ * `data.payload`, a JSON STRING — nothing an op-level read ever sees. Some ops
+ * arrive wrapped a second time, with the whole call under `data.json` (the
+ * shape BtcMappingTr already unwraps), so that layer is peeled first.
+ */
+function parsePayload(data: Record<string, unknown>): Record<string, unknown> | null {
+	let d = data;
+	if (typeof d.json === 'string') {
+		try {
+			const unwrapped = JSON.parse(d.json);
+			if (unwrapped && typeof unwrapped === 'object') d = unwrapped as Record<string, unknown>;
+		} catch {
+			/* not JSON: fall through to d.payload */
+		}
+	}
+	const raw = d.payload;
+	if (raw && typeof raw === 'object') return raw as Record<string, unknown>;
+	if (typeof raw !== 'string') return null;
+	try {
+		const parsed = JSON.parse(raw);
+		return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * The (asset, amount) legs a payload names, by the key conventions every Magi
+ * contract follows: one `asset`/`amount` pair (bridge transfer, unmap,
+ * allowance), the two sides of a pool deposit (`asset0`/`amount0`,
+ * `asset1`/`amount1`) and the two sides of a router swap (`asset_in`,
+ * `asset_out`). `amount_out` falls back to `min_amount_out` because the router
+ * states only the slippage floor up front.
+ */
+const PAYLOAD_LEGS: { assetKey: string; amountKeys: string[] }[] = [
+	{ assetKey: 'asset', amountKeys: ['amount'] },
+	{ assetKey: 'asset0', amountKeys: ['amount0'] },
+	{ assetKey: 'asset1', amountKeys: ['amount1'] },
+	{ assetKey: 'asset_in', amountKeys: ['amount_in'] },
+	{ assetKey: 'asset_out', amountKeys: ['amount_out', 'min_amount_out'] }
+];
+
+/** Account fields a payload may name, in the order they are preferred. */
+const PAYLOAD_TO_KEYS = ['to', 'recipient', 'spender'];
+const PAYLOAD_FROM_KEYS = ['from', 'sender', 'owner'];
+
+function firstString(p: Record<string, unknown>, keys: string[]): string {
+	for (const k of keys) {
+		const v = p[k];
+		if (typeof v === 'string' && v !== '') return v;
+	}
+	return '';
+}
+
+/**
+ * The entries a contract call contributes beyond its op-level fields.
+ *
+ * Why this exists: ETH and USDC never touch the Hive ledger — they live in the
+ * EVM bridge's own state — so an ETH swap, send or withdrawal reaches the table
+ * as a `call` whose only mention of "eth" is inside the payload string. With
+ * nothing parsing it, `asset` read '' and the ETH and USDC chips matched
+ * nothing at all, on an account with a year of ETH history (tibfox, 2026-12-27).
+ * The same hole hid every contract-call party from the address filter.
+ *
+ * `unmapETH` names no asset — the action is the asset — and the BTC mapping
+ * contract's own calls name none either, so both are supplied here.
+ */
+function payloadEntries(data: Record<string, unknown>, type: string, contract: string): TxEntry[] {
+	const payload = parsePayload(data);
+	if (!payload) return [];
+	const action = String(data.action ?? '');
+	const impliedAsset =
+		action === 'unmapETH' ? 'eth' : contract === BTC_MAPPING_CONTRACT_ID ? 'btc' : '';
+	const to = firstString(payload, PAYLOAD_TO_KEYS);
+	const from = firstString(payload, PAYLOAD_FROM_KEYS);
+	const out: TxEntry[] = [];
+	for (const leg of PAYLOAD_LEGS) {
+		const rawAsset = payload[leg.assetKey];
+		const rawAmount = leg.amountKeys.map((k) => payload[k]).find((v) => v != null);
+		if (rawAsset == null && rawAmount == null) continue;
+		const asset = rawAsset == null ? impliedAsset : normalizeAsset(rawAsset);
+		out.push({
+			asset,
+			amountHuman: toHumanAmount(rawAmount, asset),
+			from,
+			to,
+			type,
+			contract
+		});
+	}
+	// A payload that names only parties (an approval, a custom-token transfer
+	// with its amount under another name) still feeds the address filter.
+	if (out.length === 0 && (to !== '' || from !== '')) {
+		out.push({ asset: impliedAsset, amountHuman: null, from, to, type, contract });
+	}
+	return out;
+}
 
 function entriesOf(item: TxListItem): TxEntry[] {
 	if (item.kind === 'evm-deposit') {
@@ -227,14 +328,17 @@ function entriesOf(item: TxListItem): TxEntry[] {
 		if (!op) continue;
 		const data = op.data ?? {};
 		const asset = normalizeAsset(data.asset);
+		const type = String(op.type ?? '');
+		const contract = typeof data.contract_id === 'string' ? data.contract_id : '';
 		out.push({
 			asset,
 			amountHuman: toHumanAmount(data.amount, asset),
 			from: String(data.from ?? ''),
 			to: String(data.to ?? ''),
-			type: String(op.type ?? ''),
-			contract: typeof data.contract_id === 'string' ? data.contract_id : ''
+			type,
+			contract
 		});
+		out.push(...payloadEntries(data as Record<string, unknown>, type, contract));
 	}
 	return out;
 }

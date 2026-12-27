@@ -517,3 +517,146 @@ describe('customTokenOptions', () => {
 		expect(customTokenOptions([])).toEqual([]);
 	});
 });
+
+// ─── contract-call payloads (ETH / USDC / BTC live only in there) ────────────
+
+describe('assets named inside a contract call payload', () => {
+	// Real mainnet shapes, copied from tibfox's history on 2026-12-27 — the
+	// account whose ETH chip matched nothing while it held ETH and had both
+	// swaps and a received transfer.
+	const BRIDGE = 'vsc1BqoXD32CWWx9UBfh18TnN7Es85RBut2Uhr';
+	const ROUTER = 'vsc1Brvi4YZHLkocYNAFd7Gf1JpsPjzNnv4i45';
+	const BTC_MAPPING = 'vsc1BdrQ6EtbQ64rq2PkPd21x4MaLnVRcJj85d';
+
+	function call(id: string, data: Record<string, unknown>): TxListItem {
+		return vscTx({ id, noLedger: true, opType: 'call', opData: data });
+	}
+
+	const ethReceived = call('eth-in', {
+		contract_id: BRIDGE,
+		action: 'transfer',
+		payload: JSON.stringify({ amount: '3880238000000000', to: 'hive:tibfox', asset: 'eth' })
+	});
+	const ethAllowance = call('eth-allow', {
+		contract_id: BRIDGE,
+		action: 'increaseAllowance',
+		payload: JSON.stringify({
+			spender: `contract:${ROUTER}`,
+			amount: '2038309000000000',
+			asset: 'eth'
+		})
+	});
+	const ethPoolDeposit = call('eth-lp', {
+		contract_id: ROUTER,
+		action: 'execute',
+		payload: JSON.stringify({
+			type: 'deposit',
+			version: '1.0.0',
+			asset0: 'eth',
+			asset1: 'hbd',
+			amount0: '2038309000000000',
+			amount1: '3489',
+			recipient: 'hive:tibfox'
+		})
+	});
+	const usdcSwap = call('usdc-swap', {
+		contract_id: ROUTER,
+		action: 'execute',
+		payload: JSON.stringify({
+			type: 'swap',
+			asset_in: 'USDC',
+			asset_out: 'HBD',
+			amount_in: '400000',
+			min_amount_out: '559',
+			recipient: 'hive:tibfox'
+		})
+	});
+	const ethWithdrawal = call('eth-out', {
+		contract_id: BRIDGE,
+		action: 'unmapETH',
+		// unmapETH names no asset at all: the action IS the asset.
+		payload: JSON.stringify({ amount: '1000000000000000', to: '0xabc' })
+	});
+	const btcSend = call('btc-out', {
+		contract_id: BTC_MAPPING,
+		action: 'transfer',
+		payload: JSON.stringify({ amount: '30000', to: 'hive:bob' })
+	});
+	const hiveTx = vscTx({ id: 'hive', asset: 'hive' });
+
+	const items = [
+		ethReceived,
+		ethAllowance,
+		ethPoolDeposit,
+		usdcSwap,
+		ethWithdrawal,
+		btcSend,
+		hiveTx
+	];
+	const ids = (out: TxListItem[]) => out.map((i) => (i.kind === 'vsc' ? i.tx.id : ''));
+
+	it('ETH matches every call that moves ETH, and nothing else', () => {
+		expect(ids(applyClientFilters(items, f({ tokens: ['eth'] }), NOW))).toEqual([
+			'eth-in',
+			'eth-allow',
+			'eth-lp',
+			'eth-out'
+		]);
+	});
+
+	it('USDC matches the swap that paid USDC in', () => {
+		expect(ids(applyClientFilters(items, f({ tokens: ['usdc'] }), NOW))).toEqual(['usdc-swap']);
+	});
+
+	it('the other side of a swap or a pool deposit matches too', () => {
+		expect(ids(applyClientFilters(items, f({ tokens: ['hbd'] }), NOW))).toEqual([
+			'eth-lp',
+			'usdc-swap'
+		]);
+	});
+
+	it('BTC matches a mapping-contract call, which names no asset', () => {
+		expect(ids(applyClientFilters(items, f({ tokens: ['btc'] }), NOW))).toEqual(['btc-out']);
+	});
+
+	it('an unmapETH is not read as BTC, nor a BTC send as ETH', () => {
+		expect(ids(applyClientFilters([ethWithdrawal], f({ tokens: ['btc'] }), NOW))).toEqual([]);
+		expect(ids(applyClientFilters([btcSend], f({ tokens: ['eth'] }), NOW))).toEqual([]);
+	});
+
+	it('the amount filter reads wei and USDC places', () => {
+		// 0.00388 ETH: inside a 0.001–0.01 window, outside a 1+ one.
+		expect(ids(applyClientFilters([ethReceived], f({ amountMin: 0.001, amountMax: 0.01 }), NOW))) //
+			.toEqual(['eth-in']);
+		expect(ids(applyClientFilters([ethReceived], f({ amountMin: 1 }), NOW))).toEqual([]);
+		// 0.40 USDC.
+		expect(ids(applyClientFilters([usdcSwap], f({ amountMin: 0.3, amountMax: 0.5 }), NOW))).toEqual(
+			['usdc-swap']
+		);
+	});
+
+	it('the address filter sees the payload parties', () => {
+		expect(ids(applyClientFilters(items, f({ address: 'tibfox' }), NOW))).toEqual([
+			'eth-in',
+			'eth-lp',
+			'usdc-swap'
+		]);
+		expect(ids(applyClientFilters(items, f({ address: '0xabc' }), NOW))).toEqual(['eth-out']);
+	});
+
+	it('reads a call wrapped a second time under data.json', () => {
+		const wrapped = call('wrapped', {
+			json: JSON.stringify({
+				contract_id: BRIDGE,
+				action: 'transfer',
+				payload: JSON.stringify({ amount: '1000', to: 'hive:bob', asset: 'usdc' })
+			})
+		});
+		expect(ids(applyClientFilters([wrapped], f({ tokens: ['usdc'] }), NOW))).toEqual(['wrapped']);
+	});
+
+	it('survives a payload that is not JSON', () => {
+		const junk = call('junk', { contract_id: BRIDGE, action: 'transfer', payload: 'not json {' });
+		expect(ids(applyClientFilters([junk, hiveTx], f({ tokens: ['hive'] }), NOW))).toEqual(['hive']);
+	});
+});

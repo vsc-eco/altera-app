@@ -115,7 +115,7 @@
 			{@const token = row.token}
 			<div class="balance-row" class:unheld={!row.held}>
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- fixed route, token in the query -->
-				<a class="row-link" href="/transactions?contract={token.contractId}">
+				<a class="row-link" href="/transactions?token={token.contractId}">
 					<div class="row-icon">
 						<img src={customTokenIcon(token.symbol)} alt="" />
 					</div>

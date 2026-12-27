@@ -47,8 +47,14 @@
 	});
 </script>
 
+<!-- Every link below is this app's own /transactions route with the asset in
+     the query; resolve() does not exist in this version of SvelteKit. A block
+     disable because prettier splits the tags, which moves the href off the
+     line a -next-line comment would cover. -->
+<!-- eslint-disable svelte/no-navigation-without-resolve -->
 <div class="balances-list">
 	<div class="balance-row">
+		<a class="row-link" href="/transactions?token=hbd" aria-label="{hbdAssetName} transactions"></a>
 		<div class="row-icon hbd"><img src={Coin.hbd.icon} alt="" /></div>
 		<div class="row-info">
 			<div class="name-row">
@@ -65,6 +71,8 @@
 	</div>
 
 	<div class="balance-row">
+		<a class="row-link" href="/transactions?token=hbd" aria-label="s{hbdAssetName} transactions"
+		></a>
 		<div class="row-icon shbd"><img src={Coin.hbd.icon} alt="" /></div>
 		<div class="row-info">
 			<div class="name-row">
@@ -92,6 +100,11 @@
 
 	{#if $accountBalance.bal.pending_hbd_unstaking && $accountBalance.bal.pending_hbd_unstaking !== 0}
 		<div class="balance-row">
+			<a
+				class="row-link"
+				href="/transactions?token=hbd"
+				aria-label="{hbdAssetName} Unstaking transactions"
+			></a>
 			<div class="row-icon hbd"><img src={Coin.hbd.icon} alt="" /></div>
 			<div class="row-info">
 				<div class="name-row">
@@ -108,6 +121,8 @@
 	{/if}
 
 	<div class="balance-row">
+		<a class="row-link" href="/transactions?token=hive" aria-label="{hiveAssetName} transactions"
+		></a>
 		<div class="row-icon hive"><img src={Coin.hive.icon} alt="" /></div>
 		<div class="row-info">
 			<div class="name-row">
@@ -124,6 +139,11 @@
 	</div>
 
 	<div class="balance-row">
+		<a
+			class="row-link"
+			href="/transactions?token=hive"
+			aria-label="{hiveAssetName} Consensus transactions"
+		></a>
 		<div class="row-icon consensus"><img src={Coin.hive.icon} alt="" /></div>
 		<div class="row-info">
 			<div class="name-row">
@@ -141,6 +161,11 @@
 
 	{#if $accountBalance.bal.consensus_unstaking !== 0}
 		<div class="balance-row">
+			<a
+				class="row-link"
+				href="/transactions?token=hive"
+				aria-label="{hiveAssetName} Unstaking transactions"
+			></a>
 			<div class="row-icon hive"><img src={Coin.hive.icon} alt="" /></div>
 			<div class="row-info">
 				<div class="name-row">
@@ -157,6 +182,7 @@
 	{/if}
 
 	<div class="balance-row">
+		<a class="row-link" href="/transactions?token=btc" aria-label="Bitcoin transactions"></a>
 		<div class="row-icon btc"><img src={Coin.btc.icon} alt="Bitcoin" /></div>
 		<div class="row-info">
 			<div class="name-row">
@@ -171,6 +197,7 @@
 
 	{#if EVM_BRIDGE_ENABLED}
 		<div class="balance-row">
+			<a class="row-link" href="/transactions?token=eth" aria-label="Ethereum transactions"></a>
 			<div class="row-icon eth"><img src={Coin.eth.icon} alt="Ethereum" /></div>
 			<div class="row-info">
 				<div class="name-row">
@@ -188,11 +215,14 @@
 		</div>
 
 		<div class="balance-row">
+			<a class="row-link" href="/transactions?token=usdc" aria-label="USD Coin transactions"></a>
 			<div class="row-icon usdc"><img src={Coin.usdc.icon} alt="USD Coin" /></div>
 			<div class="row-info">
 				<div class="name-row">
 					<span class="coin-name">USD Coin</span>
-					<span class="row-amount">{new CoinAmount($accountBalance.bal.usdc, Coin.usdc, true).toPrettyString()}</span>
+					<span class="row-amount"
+						>{new CoinAmount($accountBalance.bal.usdc, Coin.usdc, true).toPrettyString()}</span
+					>
 				</div>
 				<span class="coin-sub">USDC (Ethereum) Asset Mapping</span>
 			</div>
@@ -224,6 +254,28 @@
 		gap: 0.75rem;
 		padding: 0.625rem 0;
 		border-bottom: 1px solid var(--dash-divider);
+		position: relative;
+	}
+
+	/* The link is laid OVER the row rather than wrapped around it: the sHBD
+	   row carries a tooltip, and a button inside an anchor is neither valid
+	   nor operable. Anything in the row that is itself interactive is lifted
+	   above it. */
+	.row-link {
+		position: absolute;
+		inset: 0;
+		border-radius: 8px;
+	}
+	.row-link:focus-visible {
+		outline: 2px solid var(--alt-tx-2);
+		outline-offset: 2px;
+	}
+	.balance-row:hover .coin-name {
+		text-decoration: underline;
+	}
+	.tooltip-inline {
+		position: relative;
+		z-index: 1;
 	}
 	.balance-row:last-child {
 		border-bottom: none;

@@ -12,6 +12,7 @@
 		waitForExtend,
 		fetchBtcDeposits,
 		fetchEvmDeposits,
+		fetchTokenTransfers,
 		fetchLedgerTxs,
 		depositRowKey,
 		useStoresFor,
@@ -173,6 +174,7 @@
 		fetchTxs(did, 'update', (val) => (loading = val), 12, serverVars);
 		fetchBtcDeposits(did, 'update');
 		fetchEvmDeposits(did, 'update');
+		fetchTokenTransfers(did, 'update');
 		fetchLedgerTxs(did, 'update');
 	}
 
@@ -190,6 +192,7 @@
 			fetchTxs(did, 'set', (val) => (loading = val), fetchLimit, serverVars);
 			fetchBtcDeposits(did, 'set', fetchLimit);
 			fetchEvmDeposits(did, 'set', fetchLimit);
+			fetchTokenTransfers(did, 'set', fetchLimit);
 			fetchLedgerTxs(did, 'set', fetchLimit);
 		}
 		const rootStyle = getComputedStyle(document.documentElement);
@@ -348,6 +351,7 @@
 					fetchTxs(did, 'extend', (val) => (loading = val), 12, serverVars);
 					fetchBtcDeposits(did, 'extend', 12);
 					fetchEvmDeposits(did, 'extend', 12);
+					fetchTokenTransfers(did, 'extend', 12);
 					fetchLedgerTxs(did, 'extend', 12);
 				}
 			}}

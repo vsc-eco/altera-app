@@ -40,7 +40,11 @@ async function loadRates(): Promise<CustomTokenRates> {
 		if (tokens.length === 0) return rates;
 
 		const depths = await Promise.all(
-			tokens.map((t) => fetchTypedPoolDepths(t.symbol, DEX_BASE_ASSET).catch(() => null))
+			// Display only (USD values), never a swap's price: the indexer
+			// snapshot may stand in when a node's state read fails.
+			tokens.map((t) =>
+				fetchTypedPoolDepths(t.symbol, DEX_BASE_ASSET, { indexerFallback: true }).catch(() => null)
+			)
 		);
 
 		tokens.forEach((token, i) => {

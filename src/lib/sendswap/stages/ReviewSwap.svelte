@@ -375,12 +375,25 @@
 		if (!ethSwapInstruction?.ok || ethSending) return;
 		ethSending = true;
 		ethSendError = null;
+		// The amount and the words of this press: both follow the form and the pools
+		// while a wallet is being connected, and a large amount must not go out with
+		// the minimum of another one.
+		const { instruction } = ethSwapInstruction;
+		const amount = new CoinAmount(txState.fromAmount || '0', fromCoin);
 		try {
 			const did = auth.value?.did;
 			if (!did) throw new Error('Sign in first.');
-			const vault = await fetchActiveVaultAddress(did);
-			if (!vault)
-				throw new Error('The bridge vault could not be read just now. Try again in a moment.');
+			// The vault is read when the wallet is about to be asked (below),
+			// not here: with a phone the pairing takes however long the user needs
+			// to find it, and a vault rotation in that time sent the swap to the
+			// previous generation. THORChain's clients read the inbound address
+			// right before signing for the same reason.
+			const readVault = async () => {
+				const vault = await fetchActiveVaultAddress(did);
+				if (!vault)
+					throw new Error('The bridge vault could not be read just now. Try again in a moment.');
+				return vault;
+			};
 			// USDC is paid through MagiDeposit, so it needs that contract's
 			// address. There is no account in this route to derive it from — the
 			// instruction occupies the argument an account would — so it is read
@@ -395,7 +408,6 @@
 				throw new Error(
 					'The bridge deposit contract could not be read just now. Try again in a moment.'
 				);
-			const amount = new CoinAmount(txState.fromAmount || '0', fromCoin);
 			if (ethNeedsBrowserWallet) {
 				// A wallet signs beside the login, inside `withSideWallet` so it
 				// never becomes the login (sideWallet.ts). Either an extension in
@@ -432,6 +444,7 @@
 							throw err;
 						}
 					}
+					const vault = await readVault();
 					return payWithUsdcWallet
 						? // USDC has no calldata channel: the instruction travels as
 							// MagiDeposit.depositToken's `recipient`, which is where the
@@ -440,7 +453,7 @@
 								amount,
 								depositContract!,
 								vault,
-								ethSwapInstruction.instruction,
+								instruction,
 								provider!,
 								{ pickAccount: !usingPhone }
 							)
@@ -449,17 +462,14 @@
 							// No account picker over WalletConnect: the pairing already
 							// settled which account signs, and asking again is a second
 							// prompt on the phone for a choice already made.
-							sendVaultSwapFromBrowserWallet(
-								amount,
-								vault,
-								ethSwapInstruction.instruction,
-								provider!,
-								{ pickAccount: !usingPhone }
-							);
+							sendVaultSwapFromBrowserWallet(amount, vault, instruction, provider!, {
+								pickAccount: !usingPhone
+							});
 				});
 			} else {
+				const vault = await readVault();
 				ethSentHash = await sendBridgeDepositFromWallet(amount, vault, auth.value?.address ?? '', {
-					instruction: ethSwapInstruction.instruction,
+					instruction,
 					...(depositContract ? { depositContract } : {})
 				});
 			}

@@ -62,7 +62,7 @@
 			return 'Transaction format error. Please check your inputs and try again';
 		if (error.message.includes('network') || error.message.includes('Network'))
 			return 'Network error. Please check your connection and try again';
-		return 'Transaction failed.';
+		return error.message || 'Transaction failed.';
 	}
 
 	async function dispatchHbdStake(

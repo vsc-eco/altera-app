@@ -34,6 +34,7 @@ import { fetchPoolRegistry } from '$lib/indexer/poolQueries';
 import { isNativeAsset } from '$lib/pools/assets';
 import { DEX_ROUTER_CONTRACT_ID } from '../../client';
 import { fetchRouterRegistrations } from '$lib/pools/routerRegistry';
+import { firstFromOtherNodes, pageThenOthers } from '$lib/pools/stateFromNodes';
 import type { Coin } from '$lib/sendswap/utils/sendOptions';
 import { loadMigratedIcons, migratedIcon } from './migratedIcons';
 
@@ -171,11 +172,21 @@ type PoolBinding = {
 
 async function fetchPoolTokenBinding(poolContractId: string): Promise<PoolBinding | null> {
 	try {
-		const res = await queryOnce(new GetStateByKeysStore(), {
-			variables: { contractId: poolContractId, keys: [...POOL_BINDING_KEYS] },
+		const keys = [...POOL_BINDING_KEYS];
+		const fromPage = queryOnce(new GetStateByKeysStore(), {
+			variables: { contractId: poolContractId, keys },
 			policy: 'NetworkOnly'
+		}).then((res) => {
+			const answered = res.data?.getStateByKeys;
+			if (answered == null || typeof answered !== 'object') throw new Error('no pool state');
+			return answered as Record<string, unknown>;
 		});
-		const state = (res.data?.getStateByKeys ?? {}) as Record<string, string | null | undefined>;
+		// The page node, then every other listed node (stateFromNodes): a pool
+		// unreadable on the page node alone dropped its token from the list, and
+		// at Swap that refused every swap into or out of it.
+		const state = (await pageThenOthers(fromPage, () =>
+			firstFromOtherNodes(poolContractId, keys, undefined, (s) => s)
+		)) as Record<string, string | null | undefined>;
 
 		// A pool bound to a different (usually superseded) router can't serve
 		// swaps issued against ours.
@@ -263,16 +274,20 @@ async function fetchPoolTokensUncoalesced(): Promise<CustomToken[]> {
 		const marked = await markRouterRegistered(bound);
 
 		const out: CustomToken[] = [];
-		const seen = new Set<string>();
 		for (const { poolContractId, binding, routerRegistered } of marked) {
 			const meta = overview.get(binding.contractId);
 			// A token the indexer doesn't know, or one its owner has paused,
 			// must not be offered: transfers on a paused contract abort.
 			if (!meta || meta.paused) continue;
-			// First pool wins if a symbol somehow has two — the alternative is
-			// showing two identical-looking entries the user can't tell apart.
-			if (seen.has(binding.symbol)) continue;
-			seen.add(binding.symbol);
+			// One entry per symbol: showing two identical-looking entries the user
+			// can't tell apart is worse. The pool the router routes wins,
+			// whatever the registry order; "first wins" let an older, unrouted
+			// pool listed first drop the routed token out of every swap.
+			const at = out.findIndex((t) => t.symbol === binding.symbol);
+			if (at >= 0) {
+				if (out[at].routerRegistered || !routerRegistered) continue;
+				out.splice(at, 1);
+			}
 
 			const decimals = Number(meta.decimals);
 			out.push({
@@ -360,6 +375,8 @@ export async function fetchTransferableTokens(
 
 	const bySymbol = new Map<string, CustomToken>();
 	for (const token of byContract.values()) {
+		// A coin is named by its symbol: a token called like one would stand for it.
+		if (isNativeAsset(token.symbol) || token.symbol === 'hbd_savings') continue;
 		const incumbent = bySymbol.get(token.symbol);
 		if (!incumbent) {
 			bySymbol.set(token.symbol, token);

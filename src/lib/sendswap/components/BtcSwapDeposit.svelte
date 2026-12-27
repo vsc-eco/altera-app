@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import QRCode from 'qrcode';
 	import { CoinAmount } from '$lib/currency/CoinAmount';
 	import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
@@ -12,6 +12,7 @@
 		btcAddressNetwork,
 		buildBtcSwapInstruction,
 		hiveAccountExists,
+		isOwnHiveAccount,
 		requestBtcSwapDepositAddress
 	} from '$lib/magiTransactions/bitcoin/swapDeposit';
 	import { ethPayoutGasLimit } from '$lib/magiTransactions/eth/payoutFee';
@@ -61,7 +62,10 @@
 		ondone: () => void;
 	} = $props();
 
-	const amount = $derived(new CoinAmount(fromAmount || '0', Coin.btc));
+	// The amount the address is made for: its minimum belongs to it.
+	const amount = untrack(() => new CoinAmount(fromAmount || '0', Coin.btc));
+	const minimum = untrack(() => minAmountOut);
+	const maxFee = untrack(() => payoutMaxFee);
 
 	let loading = $state(true);
 	let address = $state<string | null>(null);
@@ -79,7 +83,7 @@
 			toCoin.value === Coin.eth.value &&
 			/^0x[0-9a-fA-F]{40}$/.test(to) &&
 			callerDid
-				? await ethPayoutGasLimit(callerDid, to, BigInt(minAmountOut || '1'))
+				? await ethPayoutGasLimit(callerDid, to, BigInt(minimum || '1'))
 				: null;
 		const built = buildBtcSwapInstruction({
 			recipient,
@@ -87,9 +91,9 @@
 			toNetwork: toNetwork.value,
 			amountSats: amount.amount,
 			refundTo,
-			minAmountOut,
+			minAmountOut: minimum,
 			payoutGasLimit,
-			payoutMaxFee,
+			payoutMaxFee: maxFee,
 			testnet: isVscTestnet()
 		});
 		if (!built.ok) {
@@ -100,7 +104,13 @@
 		try {
 			// A payout to a name Hive has no account for fails at the gateway and
 			// holds every Hive withdrawal behind it: never issue an address for one.
-			if (toNetwork.value === Network.hiveMainnet.value) {
+			// Kept on Magi it credits hive:<name> for whoever registers it.
+			// The connected account itself is not asked about (it signed in).
+			if (
+				(toNetwork.value === Network.hiveMainnet.value ||
+					(toNetwork.value === Network.magi.value && built.recipient.startsWith('hive:'))) &&
+				!isOwnHiveAccount(built.recipient, callerDid)
+			) {
 				let exists: boolean;
 				try {
 					exists = await hiveAccountExists(built.recipient);

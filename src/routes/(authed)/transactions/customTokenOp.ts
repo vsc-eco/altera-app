@@ -1,4 +1,4 @@
-import { tokenForContract } from '$lib/tokens/assetCoin.svelte';
+import { isNativeAssetName, tokenForContract } from '$lib/tokens/assetCoin.svelte';
 import type { TransactionOpType } from '$lib/stores/txStores';
 
 /**
@@ -34,7 +34,8 @@ export function customTokenOpAsTransfer(
 
 	const contractId = typeof data.contract_id === 'string' ? data.contract_id : '';
 	const coin = tokenForContract(contractId);
-	if (!coin) return null;
+	// Anybody can register a token named HBD or HBD_X: its row must not read as real HBD.
+	if (!coin || isNativeAssetName(coin.value)) return null;
 
 	let payload: Record<string, unknown> | null;
 	try {

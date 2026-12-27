@@ -10,6 +10,10 @@ export function isEthAddress(s: string): boolean {
 	return isAddress(s) || /^0x[0-9A-F]{40}$/.test(s);
 }
 
+/** What to say about one that is not. */
+export const ETH_ADDRESS_WRONG =
+	'That is not an Ethereum address: a letter is wrong or missing. Copy it again.';
+
 /** The same Magi account: an Ethereum address compares without case (its
  *  checksum is only casing), anything else exactly. */
 export function sameMagiAccount(a: string, b: string): boolean {
@@ -40,12 +44,10 @@ export function magiRecipient(raw: string, btcTestnet = false): MagiRecipient {
 	const s = raw.trim();
 	if (!s) return { ok: false, error: 'Enter a receiver.' };
 
-	const evm = s.match(/^did:pkh:eip155:(\d+):(0x[0-9a-fA-F]{40})$/);
+	const evm = s.match(/^did:pkh:eip155:1:(0x[0-9a-fA-F]{40})$/); // the only form the node knows
 	if (evm) {
-		if (!isEthAddress(evm[2])) {
-			return { ok: false, error: 'Not a valid Ethereum address: check its checksum.' };
-		}
-		return { ok: true, did: `did:pkh:eip155:${evm[1]}:${getAddress(evm[2].toLowerCase())}` };
+		if (!isEthAddress(evm[1])) return { ok: false, error: ETH_ADDRESS_WRONG };
+		return { ok: true, did: `did:pkh:eip155:1:${getAddress(evm[1].toLowerCase())}` };
 	}
 	if (/^0x/i.test(s)) {
 		if (!isEthAddress(s)) {

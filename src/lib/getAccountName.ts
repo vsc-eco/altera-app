@@ -64,7 +64,9 @@ export const getDidFromUsername = (username: string) => {
 		}
 	}
 	// Strip chain hash prefix if present (e.g. "000...e93:bc1q...")
-	const rawAddr = username.includes(':') ? username.split(':').at(-1)! : username;
+	let rawAddr = username.includes(':') ? username.split(':').at(-1)! : username;
+	// QR codes write these in capitals; no key can sign for an account named so.
+	if (/^(bc|tb)1/i.test(rawAddr)) rawAddr = rawAddr.toLowerCase();
 	if (validate(rawAddr, BtcNetwork.mainnet)) {
 		return `did:pkh:bip122:${BTC_MAINNET_CAIP}:${rawAddr}`;
 	}

@@ -20,6 +20,7 @@ import { GetStateByKeysStore } from '$houdini';
 import { queryOnce } from '$lib/queryOnce';
 import { fetchPoolRegistry, fetchPoolLiquiditySnapshot } from './poolsData';
 import { routerPoolFor } from './routerRegistry';
+import { firstFromOtherNodes, pageThenOthers } from './stateFromNodes';
 import {
 	buildSwapRoute,
 	type SwapHop,
@@ -164,17 +165,29 @@ export async function findPoolByPair(assetA: string, assetB: string): Promise<st
 }
 
 /**
- * Reserves for a pair, with the asset ordering attached.
+ * Reserves for a pair, with the asset ordering attached, from chain state.
  *
- * Chain state first (authoritative), falling back to the indexer's liquidity
- * snapshot — the chain-state path returns null for pools whose state is not
- * exposed via `getStateByKeys` on some APIs (seen on testnet BTC:HBD), and
- * without the fallback the per-user share math silently reads zero. Each
- * source gets one 500 ms retry. Null only when both failed.
+ * A swap's quote and the min_amount_out it signs come from these
+ * reserves, so by default they are chain state or null. The indexer's
+ * liquidity snapshot used to stand in whenever the node's state read failed:
+ * mainnet 25.12 it was 0.2% to 2.6% off the chain on all seven pools (both
+ * indexers alike), more than the 1% default slippage on four, so the signed
+ * minimum was too high (the swap fails on chain) or too low (no protection).
+ *
+ * The page's own node is asked first (one 500 ms retry after a quick failure).
+ * When it fails, or is slow, every other listed node is asked too and the
+ * first with both reserves wins, the page node's late answer included
+ * (stateFromNodes.pageThenOthers): one node failing no longer stops every swap
+ * on the page, a node that never answers no longer holds the quote forever,
+ * and a slow connection still gets its quote. Display-only callers (the token rates)
+ * may still ask for the snapshot with `indexerFallback`: the chain-state path
+ * returns null for pools whose state is not exposed via `getStateByKeys` on
+ * some APIs (seen on testnet BTC:HBD).
  */
 export async function fetchTypedPoolDepths(
 	assetA: string,
-	assetB: string
+	assetB: string,
+	opts: { indexerFallback?: boolean } = {}
 ): Promise<TypedPoolDepths | null> {
 	const a = assetA.toLowerCase();
 	const b = assetB.toLowerCase();
@@ -183,46 +196,65 @@ export async function fetchTypedPoolDepths(
 	// pair is used only when the router cannot be read.
 	const routed = await routerPoolFor(a, b);
 	if (routed === null) return null; // the router has no pool for this pair
-	const registry = await fetchPoolRegistry().catch(() => []);
-	const entry = registry.find((p) => {
-		const s0 = p.symbols[0].toLowerCase();
-		const s1 = p.symbols[1].toLowerCase();
-		const pair = (s0 === a && s1 === b) || (s0 === b && s1 === a);
-		return pair && (routed === undefined || p.contractId === routed);
-	});
+	const match = (rows: Awaited<ReturnType<typeof fetchPoolRegistry>>) =>
+		rows.find((p) => {
+			const s0 = p.symbols[0].toLowerCase();
+			const s1 = p.symbols[1].toLowerCase();
+			const pair = (s0 === a && s1 === b) || (s0 === b && s1 === a);
+			return pair && (routed === undefined || p.contractId === routed);
+		});
+	// A saved list without this pool (one newer than the last visit) does not
+	// stand in for a slow indexer: its answer is waited for.
+	const registry = await fetchPoolRegistry({ has: (rows) => !!match(rows) }).catch(() => []);
+	const entry = match(registry);
 	if (!entry) return null;
 
-	const asset0 = entry.symbols[0].toLowerCase();
-	const asset1 = entry.symbols[1].toLowerCase();
+	// The pool contract keeps its two assets in this order (dex init), whatever
+	// order the indexer names them in.
+	const [asset0, asset1] = [a, b].sort();
 
 	const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-	for (let attempt = 0; attempt < 2; attempt++) {
-		try {
-			const result = await queryOnce(new GetStateByKeysStore(), {
-				variables: {
-					contractId: entry.contractId,
-					keys: [KEY_RESERVE_0, KEY_RESERVE_1],
-					encoding: 'hex'
-				},
-				policy: 'NetworkOnly'
-			});
-			const state = result.data?.getStateByKeys;
-			const r0 = hexToBigInt(state?.[KEY_RESERVE_0]);
-			const r1 = hexToBigInt(state?.[KEY_RESERVE_1]);
-			if (r0 != null && r1 != null) {
-				return { contractId: entry.contractId, asset0, asset1, reserve0: r0, reserve1: r1 };
+	const reserves = (state: Record<string, unknown> | null | undefined) => {
+		const r0 = hexToBigInt(state?.[KEY_RESERVE_0]);
+		const r1 = hexToBigInt(state?.[KEY_RESERVE_1]);
+		if (r0 == null || r1 == null) throw new Error('no reserves for this pool');
+		return { contractId: entry.contractId, asset0, asset1, reserve0: r0, reserve1: r1 };
+	};
+	// The page node, with one retry after a quick failure (a pool whose state
+	// it has no reserves for is not retried: the other nodes are asked).
+	const fromPage = async (): Promise<TypedPoolDepths> => {
+		for (let attempt = 0; ; attempt++) {
+			let state: Record<string, unknown> | null | undefined;
+			try {
+				const result = await queryOnce(new GetStateByKeysStore(), {
+					variables: {
+						contractId: entry.contractId,
+						keys: [KEY_RESERVE_0, KEY_RESERVE_1],
+						encoding: 'hex'
+					},
+					policy: 'NetworkOnly'
+				});
+				state = result.data?.getStateByKeys as Record<string, unknown> | null | undefined;
+			} catch (err) {
+				if (attempt === 0) {
+					await sleep(500);
+					continue;
+				}
+				throw err;
 			}
-			break; // state fetched OK but reserves missing → fall through to indexer
-		} catch (err) {
-			if (attempt === 0) {
-				await sleep(500);
-				continue;
-			}
-			console.warn('fetchTypedPoolDepths chain-state path failed, falling back to indexer', err);
+			return reserves(state);
 		}
+	};
+	try {
+		return await pageThenOthers(fromPage(), () =>
+			firstFromOtherNodes(entry.contractId, [KEY_RESERVE_0, KEY_RESERVE_1], 'hex', reserves)
+		);
+	} catch (err) {
+		console.warn('fetchTypedPoolDepths: no listed node gave the reserves', err);
 	}
 
+	if (!opts.indexerFallback) return null;
 	for (let attempt = 0; attempt < 2; attempt++) {
 		try {
 			const snap = await fetchPoolLiquiditySnapshot(entry.contractId);

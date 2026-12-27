@@ -210,6 +210,13 @@ describe('fetchCustomTokens', () => {
 		expect(await fetchCustomTokens()).toEqual([]);
 	});
 
+	it('an older, unrouted pool listed first for the symbol does not drop the routed one', async () => {
+		const OLD_POOL = { ...CUSTOM_POOL, contractId: 'vsc1BoldLassePoolNeverRegisteredXXXXX' };
+		fetchPoolRegistryMock.mockResolvedValue([...NATIVE_POOLS, OLD_POOL, CUSTOM_POOL]);
+		const tokens = await fetchCustomTokens();
+		expect(tokens.map((t) => [t.symbol, t.poolContractId])).toEqual([['lassecash', LASSE_POOL]]);
+	});
+
 	it('skips a pool the router routes elsewhere for the same pair', async () => {
 		mockState(LASSE_BINDING, {
 			...ROUTER_REGISTERED,

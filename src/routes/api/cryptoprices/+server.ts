@@ -18,6 +18,14 @@ import { env } from '$env/dynamic/private';
 const UPSTREAM_DEFAULT = 'https://api.v4v.app/v1/cryptoprices/';
 const UPSTREAM_DEV = 'https://devapi.v4v.app/v1/cryptoprices/';
 
+// The upstream's JSON goes back to the browser, so a redirect (to a host
+// nobody checked, an internal one too) is refused, as api/gql does; v4v.app
+// answers without one (24.12, 0.4 s). Cut off at 60 s, which only ends a hang:
+// a slow day still gets its prices (mainnet 25.12: every host took 4 to 15 s
+// during a network stall), an upstream that never answers no longer holds the
+// request for minutes.
+const UPSTREAM_TIMEOUT_MS = 60_000;
+
 // Match the V4V dev-mode toggle used in src/lib/sendswap/v4v/config.ts.
 function getUpstream(): string {
 	const mode =
@@ -44,7 +52,10 @@ export const GET: RequestHandler = async ({ url, request, fetch }) => {
 
 	try {
 		const upstream = getUpstream();
-		const res = await fetch(upstream);
+		const res = await fetch(upstream, {
+			redirect: 'error',
+			signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)
+		});
 		if (!res.ok) {
 			return json(
 				{ error: `Upstream returned ${res.status}` },

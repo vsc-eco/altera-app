@@ -49,11 +49,22 @@ function toPendingTransactionInter(ptx: PendingTx): TransactionInter {
 	};
 }
 
+/**
+ * Every caller saves here AFTER the wallet broadcast (sendUtils, QuickSwap,
+ * StepsMachine, staking). A full storage (QuotaExceededError) or a blocked one
+ * (SecurityError) must not turn a sent transaction into an error the user
+ * retries, a second swap: the pending row is then only missing until the
+ * indexer has the transaction.
+ */
 export function addLocalTransaction(tx: PendingTx) {
-	const txString = localStorage.getItem('transactions');
-	let txList: TransactionInter[] = safeParseTxs(txString);
-	txList.push(toPendingTransactionInter(tx));
-	localStorage.setItem('transactions', JSON.stringify(txList));
+	try {
+		const txList: TransactionInter[] = safeParseTxs(localStorage.getItem('transactions'));
+		txList.push(toPendingTransactionInter(tx));
+		localStorage.setItem('transactions', JSON.stringify(txList));
+	} catch (e) {
+		console.warn('The pending transaction could not be saved locally:', e);
+		return;
+	}
 	updateTxsFromLocalStorage(tx.ops[0].data.from);
 }
 
@@ -75,7 +86,12 @@ export function removeLocalTransaction(id: string) {
 	}
 	const txList: TransactionInter[] = safeParseTxs(txString);
 	const newTxList = txList.filter((element, _) => element.id !== id);
-	localStorage.setItem('transactions', JSON.stringify(newTxList));
+	try {
+		localStorage.setItem('transactions', JSON.stringify(newTxList));
+	} catch (e) {
+		// Runs on every read (expired entries) and right after a save: never throw.
+		console.warn('Local transactions could not be pruned:', e);
+	}
 }
 
 /**

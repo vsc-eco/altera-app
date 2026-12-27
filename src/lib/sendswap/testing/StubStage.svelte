@@ -4,10 +4,12 @@
 	// (a popup stage keeps the one under it visible).
 	let {
 		next,
+		abort,
 		status,
 		waiting = false
 	}: {
 		next?: () => void;
+		abort?: () => void;
 		status?: { message: string; isError: boolean };
 		waiting?: boolean;
 	} = $props();
@@ -15,6 +17,7 @@
 
 {#if next}
 	<button onclick={() => next?.()}>go</button>
+	<button onclick={() => abort?.()}>cancel</button>
 	<p data-testid="status">{status?.message ?? ''}</p>
 	<p data-testid="waiting">{waiting ? 'waiting' : 'idle'}</p>
 {/if}

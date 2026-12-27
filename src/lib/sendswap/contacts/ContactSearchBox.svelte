@@ -285,9 +285,9 @@
 		});
 	}
 	function onDefocus() {
-		// don't need to check for item.value === inputValue because it's
-		// caught by the ??
-		const val = items.find((item) => item.label === inputValue)?.value ?? inputValue;
+		// The text as typed, never a payee who has that name: anyone can choose
+		// "bob" as display name. An own contact is found by its label below ($effect).
+		const val = inputValue;
 		if (value !== val) {
 			if (selectedContact !== undefined) {
 				selectedContact = undefined;

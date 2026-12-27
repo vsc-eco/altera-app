@@ -722,6 +722,14 @@ export async function send(
 	const fromNetwork = details.from!.network;
 	const toNetwork = details.to!.network;
 	const toUsername = details.toUsername;
+	// A display name typed instead of picked would be paid as hive:<that name>.
+	if (toUsername && getDidFromUsername(toUsername).startsWith('hive:')) {
+		const name = magiRecipient(toUsername, isVscTestnet());
+		if (!name.ok) {
+			setStatus(name.error, true);
+			return new Error(name.error);
+		}
+	}
 	// Resolve send amount — toAmount may lag on deposit/withdraw due to effect timing,
 	// fall back to fromAmount which is always set by the stage components.
 	const raw = details.toAmount;
@@ -1342,7 +1350,13 @@ export async function send(
 			// set the smallest unit the contract counts in. Where a symbol is
 			// claimed by two contracts (mainnet has two LASSECASH), that list
 			// has already picked one; see `fetchTransferableTokens`.
-			const raw = new CoinAmount(amount, customTokenCoin(customToken)).amount;
+			const coin = customTokenCoin(customToken);
+			if (coin.decimalPlaces !== details.from!.coin.decimalPlaces) {
+				const msg = `${coin.label} was read with other decimals than this page shows, so nothing was sent. Reload the page and try again.`;
+				setStatus(msg, true);
+				return new Error(msg);
+			}
+			const raw = new CoinAmount(amount, coin).amount;
 			opType = 'transfer';
 			setStatus('Waiting for Hive wallet approval…');
 			sendOp = getCustomTokenTransferOp(

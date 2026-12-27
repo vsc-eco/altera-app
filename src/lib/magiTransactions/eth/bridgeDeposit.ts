@@ -17,6 +17,7 @@ import {
 	estimateGas,
 	getAccount,
 	getBalance,
+	getBytecode,
 	getGasPrice,
 	readContract,
 	sendTransaction,
@@ -223,6 +224,21 @@ export async function sendBridgeDepositFromWallet(
 	// must hold the amount and the ETH for the gas, and every transaction must
 	// simulate, before anything is signed (owner 11-20: "$11 ... $79").
 	const from = account.address;
+	// A contract wallet (a Safe) pays from inside another transaction: the bridge
+	// reads only transactions sent to the vault, so its ETH is never credited.
+	// Nor can it sign on Magi (EthDID.Verify), so what it deposits or swaps to its
+	// own account stays there for good. 0xef0100 is a normal account with a delegate (EIP-7702).
+	if (isEth || (instruction ?? creditTo).toLowerCase().includes(from.toLowerCase())) {
+		const code = await getBytecode(config, { address: from, chainId: ETH_CHAIN_ID }).catch(() => {
+			throw new Error(
+				'Your Ethereum account could not be checked just now, so nothing was sent. Try again in a moment.'
+			);
+		});
+		if (code && code !== '0x' && !code.startsWith('0xef0100'))
+			throw new Error(
+				`${from} is a contract wallet, which the bridge cannot credit, so nothing was sent. Log in with a normal Ethereum account instead.`
+			);
+	}
 	const usdc = getAddress(USDC_TOKEN_ADDRESS);
 	const ethHeld = (await getBalance(config, { address: from, chainId: ETH_CHAIN_ID })).value;
 	const held = isEth

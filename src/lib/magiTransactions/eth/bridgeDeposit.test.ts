@@ -20,7 +20,9 @@ const h = vi.hoisted(() => ({
 	allowanceAfterApprove: 10n ** 30n,
 	approved: false,
 	gasPrice: 1_000_000_000n,
-	estimateFails: false
+	estimateFails: false,
+	code: undefined as Hex | undefined,
+	codeFails: false
 }));
 
 vi.mock('$lib/auth/reown', () => ({ initModal: () => {}, wagmiConfig: {} }));
@@ -36,6 +38,10 @@ vi.mock('@wagmi/core', () => ({
 		return 60_000n;
 	}),
 	getGasPrice: async () => h.gasPrice,
+	getBytecode: async () => {
+		if (h.codeFails) throw new Error('fetch failed');
+		return h.code;
+	},
 	sendTransaction: vi.fn(async (_c: unknown, tx: { data?: Hex }) => {
 		if (tx.data?.startsWith('0x095ea7b3')) h.approved = true; // approve(address,uint256)
 		return '0x' + String((vi.mocked(core.sendTransaction).mock.calls.length % 9) + 1).repeat(64);
@@ -57,7 +63,9 @@ beforeEach(() => {
 		allowanceAfterApprove: 10n ** 30n,
 		approved: false,
 		gasPrice: 1_000_000_000n,
-		estimateFails: false
+		estimateFails: false,
+		code: undefined,
+		codeFails: false
 	});
 });
 
@@ -194,6 +202,25 @@ describe('sendBridgeDepositFromWallet (Ethereum-wallet login)', () => {
 		h.eth = 10_000_000_000_000n; // 0.00001 ETH; approve 60k + depositToken 100k at 1 gwei x 1.2 = 0.000192
 		await expect(send('5', Coin.usdc)).rejects.toThrow(/the gas needs about 0.000192 ETH/);
 		expect(core.sendTransaction).not.toHaveBeenCalled();
+	});
+
+	it('a contract wallet is refused (the bridge cannot credit it); a delegated account pays', async () => {
+		h.code = '0x6080604052';
+		await expect(send('0.01', Coin.eth)).rejects.toThrow('is a contract wallet');
+		await expect(send('5', Coin.usdc)).rejects.toThrow('is a contract wallet');
+		expect(core.sendTransaction).not.toHaveBeenCalled();
+		h.code = `0xef0100${'11'.repeat(20)}`;
+		await send('0.01', Coin.eth);
+		expect(core.sendTransaction).toHaveBeenCalledTimes(1);
+	});
+
+	it('an account whose code cannot be read pays nothing, and the next press works', async () => {
+		h.codeFails = true;
+		await expect(send('0.01', Coin.eth)).rejects.toThrow('could not be checked just now');
+		expect(core.sendTransaction).not.toHaveBeenCalled();
+		h.codeFails = false;
+		await send('0.01', Coin.eth);
+		expect(core.sendTransaction).toHaveBeenCalledTimes(1);
 	});
 
 	it('a transfer that would revert: nothing is signed', async () => {

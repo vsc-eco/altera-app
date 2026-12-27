@@ -576,6 +576,20 @@ export async function sendVaultSwapFromBrowserWallet(
 	const to = getAddress(vault);
 	const from = await chooseAccount(wallet, { pick: opts.pickAccount ?? true });
 	await requireChain(wallet);
+	// A contract wallet (a Safe) pays from inside another transaction: the bridge
+	// reads only transactions sent to the vault, so its ETH would buy nothing.
+	// 0xef0100 is a normal account with a delegate (EIP-7702).
+	const code = await wallet
+		.request({ method: 'eth_getCode', params: [from, 'latest'] })
+		.catch(() => {
+			throw new Error(
+				'Your Ethereum account could not be checked just now, so nothing was sent. Try again in a moment.'
+			);
+		});
+	if (typeof code === 'string' && code.length > 2 && !code.startsWith('0xef0100'))
+		throw new Error(
+			`${from} is a contract wallet, and the bridge cannot read ETH it sends, so nothing was sent. Pay from a normal Ethereum account instead.`
+		);
 	const want = BigInt(toChainUnits(amount));
 	const tx: WalletTx = { to, value: toHex(want), data: toHex(swap) };
 	const eth = hexInt(await wallet.request({ method: 'eth_getBalance', params: [from, 'latest'] }));

@@ -20,6 +20,8 @@
 		type TransactionOpType
 	} from '$lib/stores/txStores';
 	import { refreshCrosschainRows, scanForDeposits } from '$lib/stores/crosschainStore';
+	import { refreshEthPayouts } from '$lib/stores/ethPayoutStore';
+	import { outboundTargetsFrom } from '../outboundPayouts';
 	import { _reownAuthStore as reownAuthStore, authStore } from '$lib/auth/store';
 	import { goto } from '$app/navigation';
 	import SidePopup from '$lib/components/SidePopup.svelte';
@@ -198,6 +200,10 @@
 		// flight this costs nothing at all.
 		refreshCrosschainRows(did, evmWallet);
 		scanForDeposits(did, evmWallet);
+		// And the other direction: a swap or withdrawal that has left Magi but
+		// not yet been paid out of the bridge's Ethereum vault. Costs nothing
+		// when the account has none waiting (ethPayoutStore.ts).
+		refreshEthPayouts(outboundTargetsFrom($allTransactionsStore));
 	}
 
 	let skeletonRowCount = $state(8);
@@ -215,6 +221,7 @@
 		// browser did not send.
 		refreshCrosschainRows(did, evmWallet);
 		scanForDeposits(did, evmWallet, { force: true });
+		refreshEthPayouts(outboundTargetsFrom($allTransactionsStore), { force: true });
 		if (!initialOpen && $allTransactionsStore.length < fetchLimit) {
 			fetchTxs(did, 'set', (val) => (loading = val), fetchLimit, serverVars);
 			fetchBtcDeposits(did, 'set', fetchLimit);

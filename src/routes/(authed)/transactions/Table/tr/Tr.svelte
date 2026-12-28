@@ -1,6 +1,10 @@
 <script lang="ts">
 	import Party from '../tds/Party.svelte';
 	import Status from '../tds/Status.svelte';
+	import EthPayoutStatus from '../tds/EthPayoutStatus.svelte';
+	import EthPayoutSection from './EthPayoutSection.svelte';
+	import { ethPayoutStore } from '$lib/stores/ethPayoutStore';
+	import { payoutKey } from '$lib/magiTransactions/eth/ethPayout';
 	import Amount from '../tds/Amount.svelte';
 	import Type from '../tds/Type.svelte';
 	import { ExternalLink, X } from '@lucide/svelte';
@@ -93,6 +97,13 @@
 		}
 	});
 	// $inspect(status);
+
+	/**
+	 * A withdrawal through the EVM bridge is not over when Magi confirms it:
+	 * the bridge still has to pay out of its Ethereum vault. Undefined for
+	 * every other row, which is almost all of them.
+	 */
+	const payout = $derived($ethPayoutStore[payoutKey({ txId: tx.id, opIndex: op.index ?? 0 })]);
 
 	const statusStore = $derived(
 		tx.isPending ||
@@ -240,7 +251,11 @@
 	<td class="date">{moment(timestamp).format('MMM DD')}</td>
 	<Party account={from} />
 	<Party account={to} memo={memoNoId?.get('msg') ?? undefined} />
-	<Status {status} {tx} opIndex={op.index} />
+	{#if payout}
+		<EthPayoutStatus {payout} />
+	{:else}
+		<Status {status} {tx} opIndex={op.index} />
+	{/if}
 	<Amount {amount} {direction} />
 	<Type {direction} {t} />
 </tr>
@@ -295,6 +310,9 @@
 					<p class="fee-note">LP fee is included in the exchange rate.</p>
 				</div>
 			</div>
+		{/if}
+		{#if payout}
+			<EthPayoutSection {payout} />
 		{/if}
 		<div class="tx-id section">
 			<h3>Transaction Id</h3>

@@ -25,9 +25,18 @@ import {
 	ETH_READ_RPC_URLS,
 	EVM_BRIDGE_CONTRACT_ID,
 	EVM_BRIDGE_ENABLED,
+	EVM_VAULT_ADDRESS,
 	MAGI_DEPOSIT_ADDRESSES,
 	USDC_TOKEN_ADDRESS
 } from '$lib/constants';
+import {
+	confirmSpendCoords,
+	decodeVaultSpend,
+	spendKey,
+	type EthTxLike,
+	type OpLike,
+	type VaultSpend
+} from './ethPayout';
 import {
 	DEPOSIT_TOPIC,
 	ZERO_ADDRESS,
@@ -408,4 +417,90 @@ export async function fetchBridgeLogs(
 		if (logs.length > 0) return logs;
 	}
 	return [];
+}
+
+// ── Outbound: the vault's own spends ───────────────────────────────────────
+
+/**
+ * Vault spends already read, by `block:txIndex`. An Ethereum transaction that
+ * is mined never changes, and neither does the bridge's record of it.
+ */
+const spendCache = new Map<string, VaultSpend | null>();
+
+/** One transaction by its place in a block — how `confirmSpend` names it. */
+export async function fetchTxByBlockIndex(
+	blockNumber: number,
+	txIndex: number,
+	signal?: AbortSignal
+): Promise<EthTxLike | null> {
+	return await ethRpc<EthTxLike>(
+		'eth_getTransactionByBlockNumberAndIndex',
+		['0x' + blockNumber.toString(16), '0x' + txIndex.toString(16)],
+		{ signal }
+	);
+}
+
+/**
+ * Every payout the bridge has proved since `sinceMs`, newest first.
+ *
+ * The bridge announces a spend as `confirmSpend`, carrying only the Ethereum
+ * `(block_height, tx_index)` — not who was paid. So each one costs one
+ * Ethereum read, which is why the result is cached by those coordinates and
+ * the paging stops as soon as a page is older than the oldest row that could
+ * still be waiting. On mainnet the bridge proves a handful a day, so a page or
+ * two covers everything a transaction list shows as pending.
+ */
+export async function fetchVaultSpends(
+	sinceMs: number,
+	opts: { signal?: AbortSignal; maxPages?: number } = {}
+): Promise<VaultSpend[]> {
+	if (!CROSSCHAIN_STATUS_ENABLED || !EVM_VAULT_ADDRESS) return [];
+	const out: VaultSpend[] = [];
+	const maxPages = opts.maxPages ?? MAP_MAX_PAGES;
+	for (let page = 0; page < maxPages; page++) {
+		if (opts.signal?.aborted) break;
+		let rows: MapTxLike[] = [];
+		try {
+			const res = await queryOnce(new GetBridgeMapsStore(), {
+				variables: { contract: EVM_BRIDGE_CONTRACT_ID, limit: MAP_PAGE, offset: page * MAP_PAGE },
+				policy: 'NetworkOnly'
+			});
+			rows = (res.data?.findTransaction ?? []).filter((t) => t != null) as MapTxLike[];
+		} catch (err) {
+			console.warn('crosschain: the node did not answer the bridge query', err);
+			break;
+		}
+		if (rows.length === 0) break;
+		for (const row of rows) {
+			if (row?.status !== 'CONFIRMED') continue;
+			const confirmedAtMs = row.anchr_ts ? Date.parse(`${row.anchr_ts}Z`) : NaN;
+			if (!Number.isFinite(confirmedAtMs) || confirmedAtMs < sinceMs) continue;
+			for (const op of row.ops ?? []) {
+				const coords = confirmSpendCoords(op as OpLike);
+				if (!coords) continue;
+				const key = spendKey(coords);
+				let spend = spendCache.get(key);
+				if (spend === undefined) {
+					const ethTx = await fetchTxByBlockIndex(coords.blockNumber, coords.txIndex, opts.signal);
+					const paid = decodeVaultSpend(ethTx, EVM_VAULT_ADDRESS);
+					spend = paid
+						? {
+								...coords,
+								txHash: String(ethTx?.hash ?? ''),
+								...paid,
+								confirmedAtMs
+							}
+						: null;
+					// A null is cached too: an endpoint that answered "not a
+					// payout" must not be asked again every twenty seconds.
+					if (ethTx) spendCache.set(key, spend);
+				}
+				if (spend) out.push({ ...spend, confirmedAtMs });
+			}
+		}
+		const oldest = rows[rows.length - 1];
+		const oldestMs = oldest?.anchr_ts ? Date.parse(`${oldest.anchr_ts}Z`) : NaN;
+		if (Number.isFinite(oldestMs) && oldestMs < sinceMs) break;
+	}
+	return out;
 }

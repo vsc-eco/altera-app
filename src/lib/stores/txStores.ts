@@ -20,6 +20,7 @@ import {
 	crosschainStore,
 	type CrosschainRow
 } from '$lib/stores/crosschainStore';
+import { clearEthPayouts } from '$lib/stores/ethPayoutStore';
 
 type MagiTransaction = NonNullable<GetTransactions$result['findTransaction']>[number];
 
@@ -565,6 +566,7 @@ export function clearAllStores() {
 	tokenTransferStore.set([]);
 	evmDepositStore.set([]);
 	clearCrosschainRows();
+	clearEthPayouts();
 	storesDid = null;
 }
 

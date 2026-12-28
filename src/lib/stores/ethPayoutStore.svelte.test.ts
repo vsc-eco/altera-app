@@ -148,6 +148,38 @@ describe('refreshEthPayouts', () => {
 	});
 });
 
+describe('a payout older than the vault is read back', () => {
+	const DAY = 24 * 3_600_000;
+	const now = AT + 3 * DAY;
+	// The real reader stops at `since`.
+	const paid = (...spends: VaultSpend[]) =>
+		vi
+			.mocked(discovery.fetchVaultSpends)
+			.mockImplementation(async (since) => spends.filter((s) => s.confirmedAtMs >= since));
+
+	it('is not called waiting: this browser cannot know', async () => {
+		paid(SPEND);
+		expect(await refreshEthPayouts([WITHDRAW], { now, force: true })).toEqual({});
+		expect(discovery.fetchVaultSpends).not.toHaveBeenCalled();
+	});
+
+	it('does not take the payout of a newer one to the same address', async () => {
+		const newer: OutboundTarget = { ...WITHDRAW, txId: 'newer', timestampMs: now - 3_600_000 };
+		paid(SPEND, { ...SPEND, blockNumber: SPEND.blockNumber + 1, confirmedAtMs: now - 1_000 });
+		const out = await refreshEthPayouts([newer, WITHDRAW], { now, force: true });
+		expect(out[key(WITHDRAW)]).toBeUndefined();
+		expect(out['newer:0'].state).toBe('sent');
+	});
+
+	it('still shows what was seen to land', async () => {
+		paid(SPEND);
+		await refreshEthPayouts([WITHDRAW], { now: AT + 3_600_000, force: true });
+		ethPayoutStore.set({});
+		const out = await refreshEthPayouts([WITHDRAW], { now, force: true });
+		expect(out[key(WITHDRAW)].state).toBe('sent');
+	});
+});
+
 describe('clearEthPayouts', () => {
 	it('empties the store when the page moves to another account', async () => {
 		await refreshEthPayouts([WITHDRAW], { now: AT + 60_000, force: true });

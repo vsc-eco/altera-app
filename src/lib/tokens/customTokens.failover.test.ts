@@ -49,7 +49,10 @@ vi.mock('../../client', () => ({
 	}),
 	currentGqlUrl: OKI
 }));
-vi.mock('$lib/nodeSelection/agreedRead', () => ({ agreementNodes: () => [OKI, TCX, MILO] }));
+vi.mock('$lib/nodeSelection/agreedRead', () => ({
+	agreementNodes: () => [OKI, TCX, MILO],
+	hiveHeadBlock: async () => null
+}));
 vi.mock('$lib/indexer/poolQueries', () => ({
 	fetchPoolRegistry: async () => [{ contractId: POOL, symbols: ['3sp', 'hbd'], feeBps: 8 }]
 }));

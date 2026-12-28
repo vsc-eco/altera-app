@@ -129,6 +129,36 @@ export async function fetchHeadBlock(signal?: AbortSignal): Promise<number | nul
 	return toNumber(await ethRpc<string>('eth_blockNumber', [], { signal }));
 }
 
+/** Block times, epoch ms, by block number. A mined block's time never changes. */
+const blockTimeCache = new Map<number, number>();
+
+/**
+ * When a block was mined, epoch ms.
+ *
+ * A scan finds deposits that are hours or days old, and the row has to sort
+ * beside Hive transactions of the same age, so "now" is never the answer:
+ * dating a sighting by the moment it was FOUND put every deposit at the top of
+ * the transaction list, above transactions that came after it.
+ */
+export async function fetchBlockTimeMs(
+	blockNumber: number | null | undefined,
+	signal?: AbortSignal
+): Promise<number | null> {
+	if (blockNumber == null) return null;
+	const held = blockTimeCache.get(blockNumber);
+	if (held != null) return held;
+	const block = await ethRpc<{ timestamp?: string }>(
+		'eth_getBlockByNumber',
+		['0x' + blockNumber.toString(16), false],
+		{ signal }
+	);
+	const seconds = toNumber(block?.timestamp);
+	if (seconds == null) return null;
+	const ms = seconds * 1000;
+	blockTimeCache.set(blockNumber, ms);
+	return ms;
+}
+
 /** A transaction's receipt, or null while it is still pending. */
 export async function fetchReceipt(
 	txHash: string,

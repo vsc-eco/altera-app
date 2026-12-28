@@ -46,6 +46,7 @@ import {
 	CROSSCHAIN_STATUS_ENABLED,
 	completeSighting,
 	fetchBridgeLogs,
+	fetchBlockTimeMs,
 	fetchEthSide,
 	fetchFinalizedBlock,
 	fetchHeadBlock,
@@ -112,7 +113,8 @@ export const SCAN_EVERY_MS = 5 * 60 * 1000;
 /** How often one row's status is refreshed, at most. */
 export const ROW_REFRESH_MS = 20 * 1000;
 
-const FINAL_CACHE_KEY = 'altera-crosschain-final';
+/** v2: v1 rows were dated by when the scan ran, not by their block. */
+const FINAL_CACHE_KEY = 'altera-crosschain-final-v2';
 
 type CachedRow = Omit<CrosschainRow, 'amount' | 'minOut'> & {
 	amount: string;
@@ -325,7 +327,14 @@ export async function scanForDeposits(
 		}
 		lastScanAt = now;
 		const rows = await Promise.all(
-			found.map(async (s) => rowFromSighting(await completeSighting(s, opts.signal)))
+			found.map(async (s) => {
+				const full = await completeSighting(s, opts.signal);
+				const mined = await fetchBlockTimeMs(full.blockNumber, opts.signal);
+				// No endpoint answered: 12 s a block off the head beats `Date.now()`,
+				// which would park a week-old deposit at the top of the list.
+				const timestamp = mined ?? now - Math.max(0, head - full.blockNumber) * 12_000;
+				return rowFromSighting({ ...full, timestamp });
+			})
 		);
 		const merged = mergeRows(get(crosschainStore), rows).filter((r) =>
 			rowBelongsTo(r, did, wallet)
@@ -357,6 +366,7 @@ export async function refreshRow(
 	let blockNumber = row.blockNumber;
 	let txIndex = row.txIndex;
 	let logPos = row.logPos;
+	let timestampMs = row.timestampMs;
 	let ethSide: EthSide = {
 		txHash: row.txHash,
 		blockNumber,
@@ -372,6 +382,11 @@ export async function refreshRow(
 			const mine = sightingsFromReceipt(receipt)[0];
 			if (mine) logPos = mine.logPos;
 		}
+		// It has just been mined: the block says when, which is what the list
+		// sorts on. Until then the row keeps the moment this browser sent it.
+		if (row.blockNumber == null && blockNumber != null) {
+			timestampMs = (await fetchBlockTimeMs(blockNumber, ctx.signal)) ?? timestampMs;
+		}
 	}
 
 	let map = null;
@@ -379,7 +394,7 @@ export async function refreshRow(
 	if (blockNumber != null && txIndex != null && ethSide.status !== 'failed') {
 		map = await findMapForDeposit(
 			{ blockNumber, txIndex, logPos },
-			{ ethTimeMs: row.timestampMs, signal: ctx.signal }
+			{ ethTimeMs: timestampMs, signal: ctx.signal }
 		);
 		if (map) {
 			const logs = await fetchBridgeLogs(map, ctx.signal);
@@ -392,7 +407,7 @@ export async function refreshRow(
 		finalizedBlock: ctx.finalizedBlock,
 		map,
 		bridgeLogs,
-		sentAt: row.timestampMs,
+		sentAt: timestampMs,
 		now
 	});
 	return {
@@ -401,6 +416,7 @@ export async function refreshRow(
 		blockNumber,
 		txIndex,
 		logPos,
+		timestampMs,
 		state: derived.state,
 		slow: derived.slow,
 		reason: derived.reason,

@@ -27,7 +27,9 @@ vi.mock('$lib/magiTransactions/eth/crosschainDiscovery', async (importOriginal) 
 			},
 			receipt: null
 		})),
+		fetchBlockTimeMs: vi.fn(async () => Date.parse('2026-12-28T14:02:59Z')),
 		scanDepositLogs: vi.fn(async () => []),
+		sightingFromLog: vi.fn(() => null),
 		completeSighting: vi.fn(async (s: unknown) => s),
 		findMapForDeposit: vi.fn(async () => null),
 		fetchBridgeLogs: vi.fn(async () => [])
@@ -45,7 +47,8 @@ const {
 	rowFromPending,
 	rowFromSighting,
 	rowKey,
-	readFinalCache
+	readFinalCache,
+	scanForDeposits
 } = await import('./crosschainStore');
 const { pendingEvmDeposits } = await import('$lib/magiTransactions/eth/pendingDeposits');
 const { parseRecipient } = await import('$lib/magiTransactions/eth/crosschainStatus');
@@ -97,6 +100,9 @@ beforeEach(() => {
 	localStorage.clear();
 	vi.mocked(discovery.findMapForDeposit).mockResolvedValue(null);
 	vi.mocked(discovery.fetchBridgeLogs).mockResolvedValue([]);
+	vi.mocked(discovery.fetchBlockTimeMs).mockResolvedValue(Date.parse('2026-12-28T14:02:59Z'));
+	vi.mocked(discovery.scanDepositLogs).mockResolvedValue([]);
+	vi.mocked(discovery.sightingFromLog).mockReturnValue(null);
 });
 
 describe('rows and keys', () => {
@@ -271,6 +277,65 @@ describe('refreshRow', () => {
 		);
 		expect(out.state).toBe('refunding');
 		expect(out.reason).toContain('slippage');
+	});
+});
+
+describe('when a row is dated', () => {
+	const LOG = {
+		address: '0x1fe57160edd735ac8c8255db70ebf6af3a5b88af',
+		blockNumber: '0x197db4a',
+		transactionIndex: '0x69',
+		transactionHash: SIGHTING.txHash,
+		topics: [
+			'0xef519b7eb82aaf6ac376a6df2d793843ebfd593de5f1a0601d3cc6ab49ebb395',
+			'0x00000000000000000000000065a8c56ecd09b3e6edfce3e15b8f1e23e373f182',
+			'0x000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
+		],
+		data: ''
+	};
+
+	beforeEach(() => {
+		vi.mocked(discovery.sightingFromLog).mockReturnValue({
+			...SIGHTING,
+			timestamp: undefined
+		} as ReturnType<typeof discovery.sightingFromLog>);
+		vi.mocked(discovery.scanDepositLogs).mockResolvedValue([
+			LOG as Awaited<ReturnType<typeof discovery.scanDepositLogs>>[number]
+		]);
+	});
+
+	it('dates a scanned deposit by its Ethereum block, not by the scan', async () => {
+		const now = Date.parse('2026-12-28T19:00:00Z');
+		const rows = await scanForDeposits('hive:hivefourfold', null, { force: true, now });
+		expect(rows).toHaveLength(1);
+		expect(rows[0].timestampMs).toBe(Date.parse('2026-12-28T14:02:59Z'));
+		expect(rows[0].timestampMs).toBeLessThan(now);
+	});
+
+	it('estimates from the head when no endpoint gives the block time', async () => {
+		vi.mocked(discovery.fetchBlockTimeMs).mockResolvedValue(null);
+		const now = Date.parse('2026-12-28T19:00:00Z');
+		const rows = await scanForDeposits('hive:hivefourfold', null, { force: true, now });
+		// 400 blocks behind the head at 12 s: 80 minutes ago, not "now".
+		expect(rows[0].timestampMs).toBe(now - 400 * 12_000);
+	});
+
+	it('re-dates a locally sent deposit once Ethereum has mined it', async () => {
+		vi.mocked(discovery.fetchBlockTimeMs).mockResolvedValue(Date.parse('2026-12-28T14:02:59Z'));
+		const sentAt = Date.parse('2026-12-28T14:02:00Z');
+		const local = rowFromPending({
+			txHash: SIGHTING.txHash,
+			wallet: SIGHTING.sender,
+			asset: 'usdc',
+			amount: 4000000,
+			net: 4000000,
+			to: 'hive:hivefourfold',
+			kind: 'swap',
+			sentAt
+		} as Parameters<typeof rowFromPending>[0]);
+		expect(local.timestampMs).toBe(sentAt);
+		const out = await refreshRow(local, { finalizedBlock: 26729600, now: Date.now() });
+		expect(out.timestampMs).toBe(Date.parse('2026-12-28T14:02:59Z'));
 	});
 });
 

@@ -50,6 +50,7 @@
 		type PayoutNetworkFee
 	} from '$lib/sendswap/utils/swapFeeRows';
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
+	import { depositSwapInput } from '$lib/magiTransactions/eth/depositProofFee';
 	import HiveSourceConnectNotice from '$lib/sendswap/components/HiveSourceConnectNotice.svelte';
 	import WalletSourceConnectNotice from '$lib/sendswap/components/WalletSourceConnectNotice.svelte';
 	import {
@@ -399,6 +400,21 @@
 		);
 	});
 
+	/**
+	 * A swap PAID FROM Ethereum pays the bridge's proving fee out of the payment
+	 * before anything is routed (DEPOSIT-PROOFFEE-1), so the pool is quoted on
+	 * what is left. Zero fee for every other source, including the same coins
+	 * already held on Magi, where no deposit happens.
+	 */
+	const depositSwapIn = $derived(
+		depositSwapInput(
+			new CoinAmount(txState.fromAmount || '0', txState.from?.coin ?? Coin.eth).amount,
+			txState.from?.coin.value,
+			txState.from?.network.value,
+			$evmProofFee
+		)
+	);
+
 	// Recalculate swap whenever input amount, coins, or slippage changes.
 	$effect(() => {
 		const fromCoin = txState.from;
@@ -432,8 +448,24 @@
 			txState.swapCalcPending = false;
 			return;
 		}
+		if (depositSwapIn.net <= 0) {
+			// The whole payment would go on the proving fee. The amount field's
+			// own bridge minimum refuses this long before it is sendable
+			// (MaxProofFee is half that minimum), but a half-typed amount gets
+			// here and the pool math must not be handed a zero.
+			swapResult = null;
+			txState.swapCalcPending = false;
+			return;
+		}
 
-		const x = BigInt(fromAmountInt);
+		// DEPOSIT-PROOFFEE-1: a swap paid FROM Ethereum is a deposit first, and the
+		// bridge takes its proving fee out of the deposit before it routes
+		// anything. The pool therefore gets `amount - pf`, and quoting the full
+		// amount sets a `min_amount_out` the swap cannot reach: it misses its own
+		// minimum and is sent back to Ethereum less fees. Deducted here, once, so
+		// expectedOutput, minAmountOut and every figure drawn from them are the
+		// swap that will actually run.
+		const x = BigInt(depositSwapIn.net);
 		const route = swapRoute;
 		if (!route) {
 			// No route yet. While pools are still arriving that's "not yet"
@@ -1120,6 +1152,21 @@
 			default:
 				return undefined;
 		}
+	});
+
+	/**
+	 * The two input-side rows a swap paid from Ethereum shows: what the bridge
+	 * takes for the proof, and what is left for the pool. Null when nothing is
+	 * taken, which is every other source.
+	 */
+	const depositRows = $derived.by(() => {
+		const coin = txState.from?.coin;
+		if (!coin || depositSwapIn.fee <= 0) return null;
+		const unit = coinDisplayLabel(coin);
+		return {
+			fee: `${shortUnits(depositSwapIn.fee, coin.decimalPlaces)} ${unit}`,
+			swapped: `${shortUnits(depositSwapIn.net, coin.decimalPlaces)} ${unit}`
+		};
 	});
 
 	/**
@@ -3092,6 +3139,7 @@
 					{poolLoadingRetry}
 					onRetry={() => loadPoolsWithRetry()}
 					payout={payoutRows}
+					deposit={depositRows}
 				/>
 			{/if}
 		</section>

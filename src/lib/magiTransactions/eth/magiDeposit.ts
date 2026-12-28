@@ -267,6 +267,14 @@ export type WalletSendOptions = {
 	 * settled which account signs.
 	 */
 	pickAccount?: boolean;
+	/**
+	 * Told the account that signed, as soon as the wallet names it and before
+	 * anything is broadcast. The deposit screens use it to key their pending
+	 * guard by the signing wallet (pendingDeposits.ts), which is the only place
+	 * that address is known: a browser wallet signs BESIDE the login, so the
+	 * login's own address is a different account or none at all.
+	 */
+	onAccount?: (address: string) => void;
 };
 
 export async function chooseAccount(
@@ -451,6 +459,7 @@ export async function sendMagiDepositFromBrowserWallet(
 			`The swap instructions are ${recipientBytes} bytes and this deposit contract takes ${cap}, so nothing was sent. Try again in a moment.`
 		);
 	const from = await chooseAccount(wallet, { pick: opts.pickAccount ?? true });
+	opts.onAccount?.(from);
 	await requireChain(wallet);
 	// depositAddress() names the active vault's MagiDeposit whether or not it is
 	// deployed (CREATE2; after a key rotation nobody has deployed the new one
@@ -586,6 +595,7 @@ export async function sendVaultSwapFromBrowserWallet(
 	if (!swap) throw new Error('The swap has no instructions, so nothing was sent.');
 	const to = getAddress(vault);
 	const from = await chooseAccount(wallet, { pick: opts.pickAccount ?? true });
+	opts.onAccount?.(from);
 	await requireChain(wallet);
 	// A contract wallet (a Safe) pays from inside another transaction: the bridge
 	// reads only transactions sent to the vault, so its ETH would buy nothing.

@@ -64,6 +64,14 @@
 	import BasicCopy from '$lib/components/BasicCopy.svelte';
 	import { canPayFrom, needsEvmWallet } from '$lib/sendswap/utils/sourceNetworks';
 	import { evmMinDeposit, evmProofFee } from '$lib/stores/currentBalance';
+	import { depositSwapInput } from '$lib/magiTransactions/eth/depositProofFee';
+	import {
+		pendingEvmDeposits,
+		pendingForWallet,
+		recordPendingDeposit
+	} from '$lib/magiTransactions/eth/pendingDeposits';
+	import EvmDepositWait from '$lib/sendswap/components/EvmDepositWait.svelte';
+	import EvmPendingDeposits from '$lib/sendswap/components/EvmPendingDeposits.svelte';
 	import {
 		ALTERA_FEE_BPS,
 		alteraFeePct,
@@ -336,6 +344,50 @@
 	let ethSentHash = $state<string | null>(null);
 
 	/**
+	 * DEPOSIT-PROOFFEE-1: a swap paid from Ethereum is a deposit first, and the
+	 * bridge takes `pf-<asset>` out of it before routing. The card already quotes
+	 * the pool on what is left (SwapOptions), so these rows only say where the
+	 * difference went: without them the amount leaving the wallet and the amount
+	 * the output was computed from silently disagree.
+	 */
+	const depositFeeSplit = $derived(
+		depositSwapInput(
+			new CoinAmount(txState.fromAmount || '0', fromCoin).amount,
+			fromCoin.value,
+			txState.from?.network.value,
+			$evmProofFee
+		)
+	);
+
+	/**
+	 * The ~30 minute wait, acknowledged before the swap can be signed, and the
+	 * resend guard (pendingDeposits.ts). Both only apply to a swap paid from
+	 * Ethereum: every other route settles on Magi in a block.
+	 */
+	let ethAcknowledged = $state(false);
+	/** The account that will sign on Ethereum: the login's own, or whichever one
+	 *  the browser or phone wallet named when it was last asked. */
+	let ethBrowserSigner = $state<string | null>(null);
+	const ethSigner = $derived(
+		ethNeedsBrowserWallet ? ethBrowserSigner : (auth.value?.address ?? null)
+	);
+	// Ticked, so an entry leaves the 45 minute window on its own.
+	let guardNow = $state(Date.now());
+	$effect(() => {
+		if (!payWithEthWallet) return;
+		const t = setInterval(() => (guardNow = Date.now()), 30_000);
+		return () => clearInterval(t);
+	});
+	const ethPending = $derived(
+		payWithEthWallet ? pendingForWallet($pendingEvmDeposits, ethSigner, guardNow) : []
+	);
+	let askingResend = $state(false);
+	let resendAllowed = $state(false);
+	/** Confirm is held until the wait is acknowledged. The guard's own question
+	 *  is asked by `sendEthSwap`, which is also where "anyway" is answered. */
+	const ethSwapNeedsAck = $derived(payWithEthWallet && !ethAcknowledged);
+
+	/**
 	 * Where the phone connection has got to. Three waits that look identical
 	 * from outside and need completely different things from the user —
 	 * nothing, a scan, or their phone's approval — so each one says so.
@@ -372,14 +424,28 @@
 	}
 
 	async function sendEthSwap() {
-		if (!ethSwapInstruction?.ok || ethSending) return;
+		if (!ethSwapInstruction?.ok || ethSending || !ethAcknowledged) return;
+		// One of these is already in flight from this wallet: ask before signing a
+		// second. Not a block — "Send another anyway" comes straight back here.
+		if (!resendAllowed && ethPending.length > 0) {
+			askingResend = true;
+			return;
+		}
 		ethSending = true;
 		ethSendError = null;
+		// Whichever account signs. On the browser and phone routes the login is
+		// not the signer, so the wallet tells us (`onAccount`) and the guard is
+		// keyed by that.
+		let signedBy = ethSigner ?? '';
 		// The amount and the words of this press: both follow the form and the pools
 		// while a wallet is being connected, and a large amount must not go out with
 		// the minimum of another one.
 		const { instruction } = ethSwapInstruction;
 		const amount = new CoinAmount(txState.fromAmount || '0', fromCoin);
+		const rememberSigner = (address: string) => {
+			signedBy = address;
+			ethBrowserSigner = address;
+		};
 		try {
 			const did = auth.value?.did;
 			if (!did) throw new Error('Sign in first.');
@@ -455,7 +521,7 @@
 								vault,
 								instruction,
 								provider!,
-								{ pickAccount: !usingPhone }
+								{ pickAccount: !usingPhone, onAccount: rememberSigner }
 							)
 						: // ETH rides in the transfer's own calldata, so this is a plain
 							// transfer to the vault and NOT a MagiDeposit call.
@@ -463,7 +529,8 @@
 							// settled which account signs, and asking again is a second
 							// prompt on the phone for a choice already made.
 							sendVaultSwapFromBrowserWallet(amount, vault, instruction, provider!, {
-								pickAccount: !usingPhone
+								pickAccount: !usingPhone,
+								onAccount: rememberSigner
 							});
 				});
 			} else {
@@ -476,7 +543,21 @@
 			// Signed and broadcast: hand the hash up so the flow advances to
 			// Complete. Inside the try, after the send resolved — a failure must
 			// not advance, and `ethSentHash` is only set on success.
-			if (ethSentHash) onSent?.(ethSentHash);
+			if (ethSentHash) {
+				// Remembered before the flow moves on: this screen is gone by the
+				// time the next swap is typed, and the guard has to outlive it.
+				recordPendingDeposit({
+					wallet: signedBy,
+					txHash: ethSentHash,
+					asset: fromCoin.value,
+					amount: depositFeeSplit.amount,
+					net: depositFeeSplit.net,
+					sentAt: Date.now(),
+					kind: 'swap',
+					to: txState.toUsername || undefined
+				});
+				onSent?.(ethSentHash);
+			}
 		} catch (err) {
 			ethSendError = err instanceof Error ? err.message : String(err);
 		} finally {
@@ -1588,6 +1669,19 @@
 				</span>
 			</div>
 		{/if}
+		{#if depositFeeSplit.fee > 0}
+			<!-- DEPOSIT-PROOFFEE-1: taken out of the payment before the swap runs,
+			     so it is stated before the output rows it explains. In the INPUT
+			     asset, unlike every fee row below it. -->
+			<div class="row">
+				<span class="row-label">Bridge proving fee</span>
+				<span class="row-value">{new CoinAmount(depositFeeSplit.fee, fromCoin, true)}</span>
+			</div>
+			<div class="row">
+				<span class="row-label">Swapped</span>
+				<span class="row-value">{new CoinAmount(depositFeeSplit.net, fromCoin, true)}</span>
+			</div>
+		{/if}
 		{#if reviewFeeRows}
 			{#each reviewFeeRows as row (row.key)}
 				<div class={['row', { total: row.key === 'total' }]}>
@@ -1695,6 +1789,21 @@
 					If the price moves past your minimum before the swap runs, the {fromCoin.label} is sent back
 					to your wallet on Ethereum, less network fees.
 				</p>
+				<!-- The wait, and what this wallet is already waiting on. Above the
+				     wallet-picking rows, so it is read before anything is pressed. -->
+				<EvmPendingDeposits
+					pending={ethPending}
+					asking={askingResend}
+					oncancel={() => (askingResend = false)}
+					onsendanyway={() => {
+						askingResend = false;
+						resendAllowed = true;
+						void sendEthSwap();
+					}}
+				/>
+				{#if !ethSentHash}
+					<EvmDepositWait kind="swap" bind:acknowledged={ethAcknowledged} disabled={ethSending} />
+				{/if}
 			{/if}
 
 			<!-- A login that cannot sign on Ethereum (a Hive one) pays with a wallet
@@ -1878,6 +1987,7 @@
 						!!btcSwapBlocked ||
 						!btcRefundCheck.ok ||
 						ethSending ||
+						ethSwapNeedsAck ||
 						!!ethSwapBlocked ||
 						!!ethSentHash}
 				>
@@ -1904,6 +2014,7 @@
 						!!btcSwapBlocked ||
 						!btcRefundCheck.ok ||
 						ethSending ||
+						ethSwapNeedsAck ||
 						!!ethSwapBlocked ||
 						!!ethSentHash}
 				>

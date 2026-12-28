@@ -3,7 +3,12 @@
 	// The BtcMainnetDeposit pattern: logged in with the matching wallet, the page
 	// sends for you; otherwise it shows where and how to send.
 	import { getAuth } from '$lib/auth/store';
-	import { evmMinDeposit } from '$lib/stores/currentBalance';
+	import {
+		accountBalance,
+		evmMinDeposit,
+		evmProofFee,
+		getBalanceSmallestUnits
+	} from '$lib/stores/currentBalance';
 	import {
 		belowMinimumMessage,
 		bridgeMinimum,
@@ -29,6 +34,15 @@
 	import { onMount } from 'svelte';
 	import { withSideWallet } from '$lib/auth/sideWallet';
 	import EthNetworkNotice from '$lib/sendswap/components/EthNetworkNotice.svelte';
+	import EvmDepositWait from '$lib/sendswap/components/EvmDepositWait.svelte';
+	import EvmPendingDeposits from '$lib/sendswap/components/EvmPendingDeposits.svelte';
+	import { depositProofFee, depositSplit } from '$lib/magiTransactions/eth/depositProofFee';
+	import {
+		clearCreditedDeposits,
+		pendingEvmDeposits,
+		pendingForWallet,
+		recordPendingDeposit
+	} from '$lib/magiTransactions/eth/pendingDeposits';
 
 	const txState = useDepositState();
 	const auth = $derived(getAuth()());
@@ -94,11 +108,22 @@
 		bridgeMinimum(asset.value, Network.ethMainnet.value, 'deposit', $evmMinDeposit)
 	);
 	const minDepositText = $derived(minimumText(minimum, asset) ?? '');
+	/**
+	 * DEPOSIT-PROOFFEE-1: the bridge pays for the proof of this deposit out of
+	 * the deposit, so what is credited is the amount less `pf-<asset>`. Read from
+	 * the contract (`evmProofFee`) and not assumed: the owner changes it.
+	 */
+	const proofFee = $derived(depositProofFee(asset.value, $evmProofFee));
+
 	const depositHint = $derived(
 		(minDeposit != null ? `${belowMinimumMessage(minimum, asset, 'deposit')} ` : '') +
-			// Deposits are free: the bridge credits the whole amount (account-mapping
-			// DEPOSIT-FREE-1); its proving fee is charged on withdrawals only.
-			'Credited in full about 30 minutes after it is sent (Ethereum finality, then the bridge proves the block).'
+			// DEPOSIT-PROOFFEE-1: the bridge takes its proving fee out of the credit,
+			// so this no longer promises the whole amount; the figure is on the
+			// amount itself, below. The wait is the notice above (EvmDepositWait),
+			// so this says only what that does not: what arrives.
+			(proofFee > 0
+				? 'Credited less the proving fee, once Ethereum has finalized it and the bridge has proved the block.'
+				: 'Credited in full once Ethereum has finalized it and the bridge has proved the block.')
 	);
 
 	let coinAmount = $state(new CoinAmount(0, Coin.eth));
@@ -111,24 +136,96 @@
 	let sentHash = $state<string | null>(null);
 	const belowMin = $derived(minDeposit == null || coinAmount.amount < minDeposit);
 
+	/** What the bridge keeps and what is credited, for the figures below. */
+	const split = $derived(depositSplit(coinAmount.amount, proofFee));
+
+	/**
+	 * The ~30 minute wait, acknowledged before the deposit can be sent. Reset
+	 * after each send so the next one is its own decision.
+	 */
+	let acknowledged = $state(false);
+
+	/**
+	 * The resend guard (pendingDeposits.ts). `signer` is the Ethereum account
+	 * that will sign: the login's own address when the login IS an Ethereum
+	 * wallet, otherwise whichever account the browser wallet names when it is
+	 * asked (`onAccount`), which is only known from the send itself. Until a
+	 * browser wallet has signed once there is nothing to key a warning to, and
+	 * the screen simply does not warn.
+	 */
+	let browserSigner = $state<string | null>(null);
+	const signer = $derived(isEthWallet ? (auth.value?.address ?? null) : browserSigner);
+	// Ticked, so an entry leaves the 45 minute window on its own rather than
+	// when something else happens to redraw the page.
+	let now = $state(Date.now());
+	$effect(() => {
+		const t = setInterval(() => (now = Date.now()), 30_000);
+		return () => clearInterval(t);
+	});
+	const pending = $derived(pendingForWallet($pendingEvmDeposits, signer, now));
+	/** Set when send was pressed with one still in flight; cleared by either answer. */
+	let askingResend = $state(false);
+	/** Cleared once the user has said "send another anyway" for this send. */
+	let resendAllowed = $state(false);
+
+	/**
+	 * A plain deposit is seen to arrive by the balance it was sent to rising by
+	 * what the bridge owed it, which is what retires its status row. A swap
+	 * cannot be seen this way (EvmPendingDeposits explains why), so it ages out.
+	 */
+	$effect(() => {
+		const did = auth.value?.did;
+		if (!did) return;
+		const balance = getBalanceSmallestUnits($accountBalance, asset, Network.magi);
+		clearCreditedDeposits(asset.value, did, balance);
+	});
+
+	/**
+	 * Whether this send may go ahead, or whether the guard has a question first.
+	 * Returns false having asked it.
+	 */
+	function guardAllows(): boolean {
+		if (resendAllowed || pending.length === 0) return true;
+		askingResend = true;
+		return false;
+	}
+
+	/** Remember what was just broadcast, so the next send can warn about it. */
+	function remember(hash: string, wallet: string, creditTo: string, balanceAtSend: number) {
+		recordPendingDeposit({
+			wallet,
+			txHash: hash,
+			asset: asset.value,
+			amount: coinAmount.amount,
+			net: depositSplit(coinAmount.amount, proofFee).net,
+			sentAt: Date.now(),
+			kind: 'deposit',
+			to: creditTo,
+			balanceAtSend
+		});
+	}
+
 	async function sendFromWallet() {
-		if (!vaultAddress || belowMin) return;
+		if (!vaultAddress || belowMin || !acknowledged) return;
+		if (!guardAllows()) return;
 		sending = true;
 		sendError = null;
 		sentHash = null;
+		const creditTo = auth.value?.did ?? '';
+		const wallet = auth.value?.address ?? '';
+		const balanceAtSend = getBalanceSmallestUnits($accountBalance, asset, Network.magi);
 		try {
 			// EXPLICIT-1: name the login's own account; a deposit that names none
 			// is sent back on Ethereum by the bridge, never credited.
-			sentHash = await sendBridgeDepositFromWallet(
-				coinAmount,
-				vaultAddress,
-				auth.value?.address ?? '',
-				{
-					creditTo: auth.value?.did ?? '',
-					depositContract: depositContract ?? undefined
-				}
-			);
+			sentHash = await sendBridgeDepositFromWallet(coinAmount, vaultAddress, wallet, {
+				creditTo,
+				depositContract: depositContract ?? undefined
+			});
+			if (sentHash) remember(sentHash, wallet, creditTo, balanceAtSend);
 			coinAmount = new CoinAmount(0, asset);
+			// Each send is acknowledged on its own: the next one asks again.
+			acknowledged = false;
+			resendAllowed = false;
 		} catch (err) {
 			sendError = err instanceof Error ? err.message : String(err);
 		} finally {
@@ -141,10 +238,15 @@
 	// which would log in as the wallet's address).
 	async function sendFromBrowserWallet(wallet: BrowserWallet) {
 		const did = auth.value?.did;
-		if (!depositContract || !did || belowMin) return;
+		if (!depositContract || !did || belowMin || !acknowledged) return;
+		if (!guardAllows()) return;
 		sending = true;
 		sendError = null;
 		sentHash = null;
+		// Whichever account the wallet names when it is asked: the guard is keyed
+		// by the wallet that signs, which here is not the login.
+		let signedBy = browserSigner ?? '';
+		const balanceAtSend = getBalanceSmallestUnits($accountBalance, asset, Network.magi);
 		try {
 			// Ask the bridge again: the vault (and its deposit contract) may have
 			// rotated since the page loaded.
@@ -157,9 +259,17 @@
 			depositContract = contract;
 			// withSideWallet: the signing wallet never becomes the login (sideWallet.ts).
 			sentHash = await withSideWallet(wallet.id, () =>
-				sendMagiDepositFromBrowserWallet(coinAmount, contract, vault, did, wallet.provider)
+				sendMagiDepositFromBrowserWallet(coinAmount, contract, vault, did, wallet.provider, {
+					onAccount: (address) => {
+						signedBy = address;
+						browserSigner = address;
+					}
+				})
 			);
+			if (sentHash) remember(sentHash, signedBy, did, balanceAtSend);
 			coinAmount = new CoinAmount(0, asset);
+			acknowledged = false;
+			resendAllowed = false;
 		} catch (err) {
 			sendError = err instanceof Error ? err.message : String(err);
 		} finally {
@@ -167,6 +277,33 @@
 		}
 	}
 </script>
+
+<!-- The fee, the wait and the guard, identical on both routes (the login's own
+     wallet and a wallet standing beside it), so they are written once. -->
+{#snippet beforeSending()}
+	{#if proofFee > 0 && coinAmount.amount > 0}
+		<dl class="fee-rows" data-testid="evm-deposit-fee">
+			<div>
+				<dt>Bridge proving fee</dt>
+				<dd>{new CoinAmount(split.fee, asset, true).toString()}</dd>
+			</div>
+			<div class="strong">
+				<dt>You receive</dt>
+				<dd>{new CoinAmount(split.net, asset, true).toString()}</dd>
+			</div>
+		</dl>
+	{/if}
+	<EvmPendingDeposits
+		{pending}
+		asking={askingResend}
+		oncancel={() => (askingResend = false)}
+		onsendanyway={() => {
+			askingResend = false;
+			resendAllowed = true;
+		}}
+	/>
+	<EvmDepositWait kind="deposit" bind:acknowledged disabled={sending} />
+{/snippet}
 
 <div class="sections">
 	{#if vaultAddress && !isBtcWallet}
@@ -191,7 +328,12 @@
 					bind:id={inputId}
 				/>
 			</div>
-			<PillButton styleType="invert" disabled={sending || belowMin} onclick={sendFromWallet}>
+			{@render beforeSending()}
+			<PillButton
+				styleType="invert"
+				disabled={sending || belowMin || !acknowledged}
+				onclick={sendFromWallet}
+			>
 				{sending ? 'Waiting for your wallet…' : `Deposit ${asset.label}`}
 			</PillButton>
 			{#if minDeposit == null}
@@ -234,6 +376,10 @@
 					bind:id={inputId}
 				/>
 			</div>
+			<!-- Above the wallet buttons, and outside the "is there a wallet?"
+			     branch: the fee and the wait describe the deposit, not the
+			     browser, and are worth reading while a wallet is being installed. -->
+			{@render beforeSending()}
 			{#if wallets === null}
 				<p class="hint">Looking for the wallets in this browser…</p>
 			{:else if wallets.length === 0}
@@ -245,7 +391,7 @@
 				{#each wallets as wallet (wallet.id)}
 					<PillButton
 						styleType="invert"
-						disabled={sending || belowMin}
+						disabled={sending || belowMin || !acknowledged}
 						onclick={() => sendFromBrowserWallet(wallet)}
 					>
 						{#if wallet.icon}<img class="wallet-icon" src={wallet.icon} alt="" />{/if}
@@ -320,6 +466,31 @@
 		font-size: 0.85rem;
 		opacity: 0.7;
 		margin: 0;
+	}
+	.fee-rows {
+		margin: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.35rem;
+		font-size: 0.875rem;
+		div {
+			display: flex;
+			justify-content: space-between;
+			gap: 1rem;
+		}
+		dt {
+			opacity: 0.7;
+		}
+		dd {
+			margin: 0;
+			text-align: right;
+		}
+		.strong {
+			font-weight: 600;
+			dt {
+				opacity: 1;
+			}
+		}
 	}
 	.error {
 		color: var(--dash-accent-red);

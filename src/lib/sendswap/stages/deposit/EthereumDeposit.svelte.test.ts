@@ -9,16 +9,28 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { readable } from 'svelte/store';
+import { get, readable } from 'svelte/store';
 import { Coin } from '$lib/sendswap/utils/sendOptions';
 
 const h = vi.hoisted(() => ({
 	auth: { status: 'authenticated', value: {} as Record<string, unknown> },
-	coin: 'eth'
+	coin: 'eth',
+	/** pf-eth / pf-usdc, as the bridge reports them. Zero unless a test says
+	 *  otherwise, so the existing cases are unchanged by DEPOSIT-PROOFFEE-1. */
+	proofFee: { eth: 0, usdc: 0 },
+	/** Whether the DEPLOYED bridge charges a deposit its proving fee. Testnet
+	 *  first, so the app reads it from a constant and so does this. */
+	depositFeeActive: false
 }));
 const DC = '0x9cbe4Cf36d89A11FB584E514b6BB9d6177416096';
 
 vi.mock('$lib/auth/store', () => ({ getAuth: () => () => h.auth }));
+vi.mock('$lib/constants', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$lib/constants')>()),
+	get EVM_DEPOSIT_PROOF_FEE_ACTIVE() {
+		return h.depositFeeActive;
+	}
+}));
 // The amount field's USD readout is not under test: no price feed here (its
 // fetch of /api/cryptoprices would reject unhandled and fail the run).
 vi.mock('$lib/currency/convert', async (importOriginal) => ({
@@ -27,7 +39,18 @@ vi.mock('$lib/currency/convert', async (importOriginal) => ({
 }));
 vi.mock('$lib/stores/currentBalance', () => ({
 	evmMinDeposit: readable({ eth: 1_000_000_000_000_000, usdc: 300_000 }),
-	evmProofFee: readable({ eth: 0, usdc: 0 })
+	// Read when the page subscribes, not when this factory runs: a test sets
+	// h.proofFee in its own body, after the module has loaded.
+	evmProofFee: {
+		subscribe: (run: (v: { eth: number; usdc: number }) => void) => {
+			run(h.proofFee);
+			return () => {};
+		}
+	},
+	// The page reads the Magi-side balance to retire a credited deposit's
+	// pending row (pendingDeposits.ts). Nothing arrives during a test.
+	accountBalance: readable({ bal: {}, connectedBal: undefined, loading: false }),
+	getBalanceSmallestUnits: () => 0
 }));
 vi.mock('$lib/sendswap/utils/txState.svelte', async () => {
 	const { Coin } = await import('$lib/sendswap/utils/sendOptions');
@@ -58,11 +81,33 @@ const { sendMagiDepositFromBrowserWallet } = await import('$lib/magiTransactions
 const { sendBridgeDepositFromWallet, fetchDepositContractAddress, fetchActiveVaultAddress } =
 	await import('$lib/magiTransactions/eth/bridgeDeposit');
 const { withSideWallet } = await import('$lib/auth/sideWallet');
+const { pendingEvmDeposits } = await import('$lib/magiTransactions/eth/pendingDeposits');
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	localStorage.clear();
+	pendingEvmDeposits.set([]);
 	h.coin = 'eth';
+	h.proofFee = { eth: 0, usdc: 0 };
+	h.depositFeeActive = false;
 });
+
+/** Type an amount into the zag number input, which commits on blur. */
+async function typeAmount(value: string) {
+	// The field only exists once the vault address has been read.
+	await waitFor(() => expect(document.querySelector('input[inputmode=decimal]')).toBeTruthy());
+	const input = document.querySelector('input[inputmode=decimal]') as HTMLInputElement;
+	input.focus();
+	await fireEvent.input(input, { target: { value } });
+	await fireEvent.change(input, { target: { value } });
+	await fireEvent.blur(input);
+}
+
+/** Tick "I understand this takes about 30 minutes": the send button is held
+ *  until it is (the resend storm of 12-26/27). */
+async function acknowledgeTheWait() {
+	await fireEvent.click(await screen.findByLabelText(/I understand this takes about 30 minutes/));
+}
 
 function loginAs(value: Record<string, unknown>) {
 	h.auth = { status: 'authenticated', value };
@@ -87,12 +132,8 @@ describe('EthereumDeposit per login', () => {
 		loginAs({ did: 'hive:alice', username: 'alice', provider: 'aioha' });
 		render(EthereumDeposit);
 		const btn = await screen.findByRole('button', { name: /Deposit ETH with MetaMask/ });
-		const input = document.querySelector('input[inputmode=decimal]') as HTMLInputElement;
-		// zag's number input commits its value on blur, like the user tabbing away.
-		input.focus();
-		await fireEvent.input(input, { target: { value: '0.005' } });
-		await fireEvent.change(input, { target: { value: '0.005' } });
-		await fireEvent.blur(input);
+		await typeAmount('0.005');
+		await acknowledgeTheWait();
 		await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
 		await fireEvent.click(btn);
 		await waitFor(() => expect(sendMagiDepositFromBrowserWallet).toHaveBeenCalledTimes(1));
@@ -139,11 +180,8 @@ describe('EthereumDeposit per login', () => {
 		loginAs({ did, address: addr, provider: 'reown' });
 		render(EthereumDeposit);
 		const btn = await screen.findByRole('button', { name: /Deposit ETH/ });
-		const input = document.querySelector('input[inputmode=decimal]') as HTMLInputElement;
-		input.focus();
-		await fireEvent.input(input, { target: { value: '0.005' } });
-		await fireEvent.change(input, { target: { value: '0.005' } });
-		await fireEvent.blur(input);
+		await typeAmount('0.005');
+		await acknowledgeTheWait();
 		await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
 		await fireEvent.click(btn);
 		await waitFor(() => expect(sendBridgeDepositFromWallet).toHaveBeenCalledTimes(1));
@@ -152,6 +190,109 @@ describe('EthereumDeposit per login', () => {
 		expect(vault).toBe('0x88161a75f8519d0d333c83012df78ada5fff796a');
 		expect(expected).toBe(addr);
 		expect(route).toEqual({ creditTo: did, depositContract: DC });
+	});
+
+	it('holds the deposit until the ~30 minute wait is acknowledged', async () => {
+		const addr = '0x6266b79f55A3F0873e6d92FE76D33233ffCcbAeC';
+		loginAs({ did: `did:pkh:eip155:1:${addr}`, address: addr, provider: 'reown' });
+		render(EthereumDeposit);
+		const btn = await screen.findByRole('button', { name: /Deposit ETH/ });
+		await typeAmount('0.005');
+		// Above the minimum and still refused: the box has not been ticked.
+		expect((btn as HTMLButtonElement).disabled).toBe(true);
+		expect(screen.getByTestId('evm-deposit-wait').textContent).toMatch(
+			/Do not send it again.*deposit twice/s
+		);
+		await acknowledgeTheWait();
+		await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
+	});
+
+	it('shows what the proving fee takes and what is credited (DEPOSIT-PROOFFEE-1)', async () => {
+		h.coin = 'usdc';
+		h.proofFee = { eth: 50_000_000_000_000, usdc: 150_000 };
+		h.depositFeeActive = true;
+		const addr = '0x6266b79f55A3F0873e6d92FE76D33233ffCcbAeC';
+		loginAs({ did: `did:pkh:eip155:1:${addr}`, address: addr, provider: 'reown' });
+		render(EthereumDeposit);
+		await typeAmount('15');
+		const fee = await screen.findByTestId('evm-deposit-fee');
+		expect(fee.textContent).toMatch(/Bridge proving fee\s*0\.15 USDC/);
+		expect(fee.textContent).toMatch(/You receive\s*14\.85 USDC/);
+		// And the page no longer promises the whole amount.
+		expect(screen.queryByText(/Credited in full/)).toBeNull();
+	});
+
+	it('says nothing about a fee while the bridge still credits in full', async () => {
+		const addr = '0x6266b79f55A3F0873e6d92FE76D33233ffCcbAeC';
+		loginAs({ did: `did:pkh:eip155:1:${addr}`, address: addr, provider: 'reown' });
+		render(EthereumDeposit);
+		await typeAmount('0.005');
+		expect(screen.queryByTestId('evm-deposit-fee')).toBeNull();
+		expect(screen.getByText(/Credited in full/)).toBeTruthy();
+	});
+
+	it('asks before a second deposit from the same wallet, and sends it if told to', async () => {
+		const addr = '0x6266b79f55A3F0873e6d92FE76D33233ffCcbAeC';
+		loginAs({ did: `did:pkh:eip155:1:${addr}`, address: addr, provider: 'reown' });
+		render(EthereumDeposit);
+		const btn = await screen.findByRole('button', { name: /Deposit ETH/ });
+
+		// First deposit: no question, and it is remembered.
+		await typeAmount('0.005');
+		await acknowledgeTheWait();
+		await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
+		await fireEvent.click(btn);
+		await waitFor(() => expect(sendBridgeDepositFromWallet).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(get(pendingEvmDeposits)).toHaveLength(1));
+		expect(get(pendingEvmDeposits)[0]).toMatchObject({
+			wallet: addr.toLowerCase(),
+			kind: 'deposit',
+			amount: 5_000_000_000_000_000
+		});
+		// And it is on screen as a wait, not as a failure.
+		expect((await screen.findByTestId('pending-evm-deposits')).textContent).toMatch(
+			/Arriving on Magi in about 30 minutes/
+		);
+
+		// Second: the press asks instead of signing.
+		await typeAmount('0.005');
+		await acknowledgeTheWait();
+		await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
+		await fireEvent.click(btn);
+		expect(await screen.findByText(/You already have one of these in progress/)).toBeTruthy();
+		expect(sendBridgeDepositFromWallet).toHaveBeenCalledTimes(1);
+
+		// Cancel leaves it unsent...
+		await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+		await waitFor(() =>
+			expect(screen.queryByText(/You already have one of these in progress/)).toBeNull()
+		);
+		expect(sendBridgeDepositFromWallet).toHaveBeenCalledTimes(1);
+
+		// ...and asking again, then saying yes, does send it.
+		await fireEvent.click(btn);
+		await fireEvent.click(await screen.findByRole('button', { name: /Send another anyway/ }));
+		await fireEvent.click(btn);
+		await waitFor(() => expect(sendBridgeDepositFromWallet).toHaveBeenCalledTimes(2));
+	});
+
+	it("does not warn about another wallet's deposit", async () => {
+		const addr = '0x6266b79f55A3F0873e6d92FE76D33233ffCcbAeC';
+		pendingEvmDeposits.set([
+			{
+				wallet: '0x0000000000000000000000000000000000000001',
+				txHash: '0xfeed',
+				asset: 'eth',
+				amount: 5_000_000_000_000_000,
+				net: 5_000_000_000_000_000,
+				sentAt: Date.now(),
+				kind: 'deposit'
+			}
+		]);
+		loginAs({ did: `did:pkh:eip155:1:${addr}`, address: addr, provider: 'reown' });
+		render(EthereumDeposit);
+		await screen.findByRole('button', { name: /Deposit ETH/ });
+		expect(screen.queryByTestId('pending-evm-deposits')).toBeNull();
 	});
 
 	it('Bitcoin-wallet login: no browser-wallet deposit at all', async () => {

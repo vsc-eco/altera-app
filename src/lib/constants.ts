@@ -117,6 +117,37 @@ export function getMemPoolTxUrl(btcTxId: string): string {
 }
 
 /**
+ * DEPOSIT-PROOFFEE-1 (owner 12-27, "proof payment on all actions that need
+ * proofs"): a deposit from Ethereum pays the bridge's proving fee — `pf-<asset>`,
+ * the same key a withdrawal pays on top of its debit — OUT OF its credit, before
+ * anything is routed. So a deposit credits `amount - pf`, a swap paid from
+ * Ethereum swaps `amount - pf`, and a deposit the bridge holds to send home is
+ * held net (account-mapping `takeDepositProofFee`, branch
+ * `feat/evm-deposit-proof-fee`, release 0.21). A `to_reserve` top-up pays
+ * nothing. It reverses DEPOSIT-FREE-1 (11-20), which had made deposits free; the
+ * 1% gas-reserve deposit tax that went with it stays removed.
+ *
+ * ⚠️ NETWORK-GATED, not a constant of the app: 0.21 lands on TESTNET first, so
+ * mainnet keeps crediting deposits in full until it is updated there. Getting
+ * the side wrong is only cosmetic in one direction and expensive in the other —
+ * off when the bridge charges, `min_amount_out` is quoted on the gross amount
+ * and a shallow pool fails the swap on slippage (the 12-26/27 resend storm); on
+ * when it does not, the screens understate the credit by the fee and quote a
+ * slightly lower floor than they could. Flip the mainnet side to `true` with the
+ * mainnet contract update, and read the fee itself from the contract always
+ * (`evmProofFee`): the owner changes it.
+ */
+export const EVM_DEPOSIT_PROOF_FEE_ACTIVE = isVscTestnet();
+
+/**
+ * How long a deposit from Ethereum takes to show up on Magi: Ethereum finality
+ * (~13-15 min), then the operator batches header proofs for up to 10 min and
+ * proves them, then the credit. Measured on testnet 11-19: sent 17:38, credited
+ * 18:06. The screens promise "about 30 minutes" from this.
+ */
+export const EVM_DEPOSIT_ETA_MINUTES = 30;
+
+/**
  * Deposit swaps paid with Bitcoin carry refund_to (the sender's own hive:
  * account or Bitcoin address) and min_amount_out.
  *

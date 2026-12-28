@@ -48,7 +48,8 @@
 		poolLoadFailed = false,
 		poolLoadingRetry = false,
 		onRetry,
-		payout = null
+		payout = null,
+		deposit = null
 	}: {
 		/** The tolerance in force, shown as a row. Set from the card header. */
 		slippageBps: number;
@@ -83,6 +84,11 @@
 			minArrives: string;
 			minArrivesUsd?: string | null;
 		} | null;
+		/** A swap PAID FROM Ethereum: the bridge takes its proving fee out of the
+		 *  payment before the pool sees it (DEPOSIT-PROOFFEE-1), so the figures
+		 *  below are quoted on `swapped`, not on the amount. Both already
+		 *  formatted, in the INPUT asset — the only rows here that are. */
+		deposit?: { fee: string; swapped: string } | null;
 	} = $props();
 
 	/** Folded by default, as in the design; Advanced opens it. */
@@ -182,6 +188,21 @@
 				/>
 			</div>
 			<div class="fee-details">
+				{#if deposit}
+					<!-- First, because it happens first: the bridge is paid for proving
+					     the deposit, and only what is left is swapped. Stated before
+					     the output it explains, or the output looks wrong. -->
+					<StatRow
+						label="Bridge proving fee"
+						hint="What the bridge charges to prove your Ethereum payment, taken out of it before the swap runs. It pays for the ZK proof the bridge buys to credit your deposit; the owner sets it per asset."
+						value={deposit.fee}
+					/>
+					<StatRow
+						label="Swapped"
+						hint="What actually goes into the pool: your payment less the bridge's proving fee. Everything below is quoted on this."
+						value={deposit.swapped}
+					/>
+				{/if}
 				<StatRow
 					label="Expected output"
 					hint="What you receive at the current pool price, after fees. It is an estimate - the pool can move before your swap executes."

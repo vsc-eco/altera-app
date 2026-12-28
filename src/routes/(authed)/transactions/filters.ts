@@ -287,6 +287,32 @@ function payloadEntries(data: Record<string, unknown>, type: string, contract: s
 }
 
 function entriesOf(item: TxListItem): TxEntry[] {
+	if (item.kind === 'crosschain') {
+		// Both sides of a cross-chain row are searchable: what was paid in on
+		// Ethereum, and what is owed out. `from` stays the Ethereum sender so
+		// the address filter finds a deposit by the wallet that sent it.
+		const entries: TxEntry[] = [
+			{
+				asset: normalizeAsset(item.row.asset),
+				amountHuman: toHumanAmount(item.row.amount.toString(), item.row.asset),
+				from: item.row.sender ?? '',
+				to: item.row.receiver ?? '',
+				type: item.row.kind === 'swap' ? 'swap' : 'deposit',
+				contract: ''
+			}
+		];
+		if (item.row.payout?.asset) {
+			entries.push({
+				asset: normalizeAsset(item.row.payout.asset),
+				amountHuman: toHumanAmount(item.row.payout.amount ?? 0, item.row.payout.asset),
+				from: '',
+				to: item.row.payout.to ?? item.row.receiver ?? '',
+				type: 'withdraw',
+				contract: ''
+			});
+		}
+		return entries;
+	}
 	if (item.kind === 'evm-deposit') {
 		return [
 			{
@@ -344,6 +370,7 @@ function entriesOf(item: TxListItem): TxEntry[] {
 }
 
 export function itemTimestampMs(item: TxListItem): number {
+	if (item.kind === 'crosschain') return item.row.timestampMs;
 	if (item.kind === 'btc-deposit' || item.kind === 'evm-deposit') {
 		const ts = item.event.indexer_ts;
 		return new Date(ts.endsWith('Z') ? ts : ts + 'Z').getTime();

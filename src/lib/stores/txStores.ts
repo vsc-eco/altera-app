@@ -15,6 +15,11 @@ import { type TokenTransferEvent, fetchTokenTransfersFor } from '$lib/indexer/to
 import { type EvmDepositEvent, fetchEvmDepositsByRecipient } from '$lib/indexer/evmMappingQueries';
 import { queryOnce } from '$lib/queryOnce';
 import { ledgerRecordTxIds } from '$lib/ledgerRecords';
+import {
+	clearCrosschainRows,
+	crosschainStore,
+	type CrosschainRow
+} from '$lib/stores/crosschainStore';
 
 type MagiTransaction = NonNullable<GetTransactions$result['findTransaction']>[number];
 
@@ -71,7 +76,18 @@ const txSignature = (tx: TransactionInter) => `${tx.id}:${tx.status}`;
 export type TxListItem =
 	| { kind: 'vsc'; tx: TransactionInter }
 	| { kind: 'btc-deposit'; event: BtcDepositEvent }
-	| { kind: 'evm-deposit'; event: EvmDepositEvent };
+	| { kind: 'evm-deposit'; event: EvmDepositEvent }
+	/** A deposit or swap paid from Ethereum, with where it is right now. It is
+	 *  its own kind because for most of its life there is no Magi transaction
+	 *  to be a row of: that is the half-hour this feature exists to cover. */
+	| { kind: 'crosschain'; row: CrosschainRow };
+
+/** The list key for any item, whatever kind it is. */
+export function txItemKey(item: TxListItem): string {
+	if (item.kind === 'vsc') return item.tx.id;
+	if (item.kind === 'crosschain') return `cc:${item.row.key}`;
+	return depositRowKey(item.event);
+}
 
 /** A list key for an indexer deposit row: one Magi map call credits one L1
  *  deposit, named by its Ethereum block and tx index on the EVM side. */
@@ -83,6 +99,15 @@ export function depositRowKey(event: {
 	return event.l1_block != null
 		? `${event.indexer_tx_hash}:${event.l1_block}:${event.l1_tx_index ?? 0}`
 		: event.indexer_tx_hash;
+}
+
+/** When an item happened, whatever kind it is — the one sort key the merged
+ *  list has. */
+export function itemTimestampMs(item: TxListItem): number {
+	if (item.kind === 'vsc') return new Date(getTimestamp(item.tx)).getTime();
+	if (item.kind === 'crosschain') return item.row.timestampMs;
+	const ts = item.event.indexer_ts;
+	return new Date(ts.endsWith('Z') ? ts : ts + 'Z').getTime();
 }
 
 export const magiTxsStore = writable<TransactionInter[]>([]);
@@ -275,7 +300,8 @@ export const allTransactionsStore = derived(
 		localTxsStore,
 		btcDepositStore,
 		evmDepositStore,
-		tokenTransferStore
+		tokenTransferStore,
+		crosschainStore
 	],
 	([
 		$magiTxsStore,
@@ -283,7 +309,8 @@ export const allTransactionsStore = derived(
 		$localTxsStore,
 		$btcDepositStore,
 		$evmDepositStore,
-		$tokenTransferStore
+		$tokenTransferStore,
+		$crosschainStore
 	]) => {
 		// Signer rows first, so a transaction this account BOTH signed and was
 		// credited by keeps the copy the paginated query returned (deduplicate
@@ -309,21 +336,18 @@ export const allTransactionsStore = derived(
 			kind: 'evm-deposit',
 			event
 		}));
+		// A finished cross-chain deposit whose Magi transaction is ALREADY in
+		// the list is the same event twice. The node's own row knows more (every
+		// leg, every ledger entry), so it wins and the status row steps aside —
+		// it has done its job, which was to cover the time before that row
+		// existed.
+		const knownTxIds = new Set(vscItems.map((item) => (item.kind === 'vsc' ? item.tx.id : '')));
+		const crosschainItems: TxListItem[] = $crosschainStore
+			.filter((row) => !(row.mapTxId && knownTxIds.has(row.mapTxId)))
+			.map((row) => ({ kind: 'crosschain', row }));
 
-		return [...vscItems, ...btcItems, ...evmItems].sort((a, b) => {
-			const tsA =
-				a.kind === 'vsc'
-					? new Date(getTimestamp(a.tx)).getTime()
-					: new Date(
-							a.event.indexer_ts.endsWith('Z') ? a.event.indexer_ts : a.event.indexer_ts + 'Z'
-						).getTime();
-			const tsB =
-				b.kind === 'vsc'
-					? new Date(getTimestamp(b.tx)).getTime()
-					: new Date(
-							b.event.indexer_ts.endsWith('Z') ? b.event.indexer_ts : b.event.indexer_ts + 'Z'
-						).getTime();
-			return tsB - tsA;
+		return [...vscItems, ...btcItems, ...evmItems, ...crosschainItems].sort((a, b) => {
+			return itemTimestampMs(b) - itemTimestampMs(a);
 		});
 	}
 );
@@ -540,6 +564,7 @@ export function clearAllStores() {
 	btcDepositStore.set([]);
 	tokenTransferStore.set([]);
 	evmDepositStore.set([]);
+	clearCrosschainRows();
 	storesDid = null;
 }
 

@@ -28,6 +28,51 @@ export const USDC_TOKEN_ADDRESS = isVscTestnet()
 	? '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238'
 	: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
 
+/**
+ * The MagiDeposit contracts on Ethereum, lower-cased.
+ *
+ * Every deposit routed through one emits the bridge's `Deposit` event, which
+ * is how the wallet finds a cross-chain deposit before Magi has heard of it
+ * (`crosschainDiscovery.ts`). V1 and V2 are both live and both watched: a
+ * wallet that deposited through V1 months ago still has those rows.
+ *
+ * Empty on testnet, where the pair is derived from the vault at runtime
+ * (`magiDepositAddressFor`) rather than pinned: the status rows simply do not
+ * appear there until an address is configured.
+ */
+export const MAGI_DEPOSIT_ADDRESSES: string[] = isVscTestnet()
+	? []
+	: ['0x1fe57160edd735ac8c8255db70ebf6af3a5b88af', '0xc55f271db1f0ac7d5ff2fbc08c104cf05343ed08'];
+
+/** The bridge's Ethereum vault, lower-cased: ETH and USDC sent straight to it
+ *  are credited too, but emit no `Deposit` log (so they are only ever found
+ *  from the local pending store). */
+export const EVM_VAULT_ADDRESS = isVscTestnet() ? '' : '0x88161a75f8519d0d333c83012df78ada5fff796a';
+
+/**
+ * Ethereum read endpoints for the status poller, in order of preference.
+ *
+ * Deliberately NOT the wallet's RPC: the status rows are read for an account
+ * that may have no wallet connected at all (a Hive user receiving a swap), and
+ * a connected wallet's endpoint is for signing, not for log scans. A 429 or a
+ * refused range moves to the next one.
+ */
+export const ETH_READ_RPC_URLS: string[] = isVscTestnet()
+	? ['https://ethereum-sepolia-rpc.publicnode.com', 'https://11155111.rpc.thirdweb.com']
+	: ['https://eth.merkle.io', 'https://ethereum-rpc.publicnode.com'];
+
+/** `eth_getLogs` range a free endpoint will answer. Bigger ranges are refused
+ *  outright by most of them, so a scan is always chunked. */
+export const ETH_LOG_CHUNK_BLOCKS = 2000;
+
+/** How far back a wallet's own deposits are scanned (~7 days at 12 s). */
+export const ETH_SENDER_SCAN_BLOCKS = 50_000;
+
+/** How far back deposits TO an account are scanned. `recipient` is not an
+ *  indexed topic, so this scan reads every deposit in the window and decodes
+ *  it; the contracts see tens a day, so 48 h is cheap. */
+export const ETH_RECEIVER_SCAN_BLOCKS = 14_400;
+
 /** Smallest ETH deposit the bridge credits, in wei; less is not credited and
  *  stays in the vault (evm-mapping-contract MinETHDeposit, DUST-1). */
 export const EVM_MIN_ETH_DEPOSIT_WEI = 1_000_000_000_000_000;

@@ -4,7 +4,7 @@
 	import { openConnect } from '$lib/auth/connectModal';
 	import { getAuth } from '$lib/auth/store';
 	import { sendCalls } from '$lib/magiTransactions/contractCalls';
-	import { explain, HELP } from '$lib/magiTransactions/problem';
+	import { explain, HELP, MAGI_FULL } from '$lib/magiTransactions/problem';
 	import ProblemNotice from '$lib/magiTransactions/ProblemNotice.svelte';
 	import { canMend } from '$lib/magiTransactions/mend';
 	import { formatUnits } from '$lib/pools/listing';
@@ -27,6 +27,7 @@
 		sendBatches,
 		tryLive
 	} from './calls';
+	import { turn } from './turns';
 	import { fetchSnapshot, fetchStatus, filesOpen, type Line, type NameStatus } from './files';
 	import { Flow } from './flow.svelte';
 	import { preview, tokenNamed, tokensOf, type HeToken, type Preview } from './hiveEngine';
@@ -69,7 +70,11 @@
 		scope: () => `${me}:${symbol}`
 	});
 	const m = $derived(flow.now);
-	const busy = $derived(!!flow.busy || mending);
+	/** From the click until the batches are through or it stops. */
+	let sending = $state(false);
+	/** Set while this list waits for its turn to send. */
+	let queue = $state.raw<{ slots: number; lists: number } | null>(null);
+	const busy = $derived(!!flow.busy || mending || sending);
 
 	const rate = (r: HeReward) =>
 		`${formatUnits(r.units, r.decimals)} ${r.pays} every ${r.hours === 1 ? 'hour' : `${r.hours} hours`}`;
@@ -174,14 +179,55 @@
 	let left = false;
 	onDestroy(() => (left = true));
 
+	/** The slot of the last batches. */
+	let sentIn = 0;
+	/** Waits for the list's turn (turns.ts). False when the person stopped it or left. */
+	async function ourTurn(token: string, account: string) {
+		const over = () => stopping || left || account !== me;
+		// A stop counts at once.
+		const rest = async (seconds: number) => {
+			for (; seconds > 0 && !over(); seconds--) await new Promise((r) => setTimeout(r, 1000));
+		};
+		try {
+			for (;;) {
+				const t = await turn(token, sentIn);
+				if (over()) return false;
+				if (!t.slots) {
+					sentIn = t.slot;
+					return true;
+				}
+				queue = t;
+				await rest(t.slots > 2 ? 20 : 3);
+			}
+		} catch {
+			return !over(); // the node does not answer, and sending says so
+		} finally {
+			queue = null;
+		}
+	}
+
 	/** One click sends all batches, one transaction after the other. */
 	async function copyAll(wallet: Aioha, account: string) {
-		stopping = false;
+		if (sending) return;
+		[stopping, sending] = [false, true];
+		try {
+			await copyOn(wallet, account);
+		} finally {
+			sending = false;
+		}
+	}
+
+	async function copyOn(wallet: Aioha, account: string) {
+		let full = 0;
 		for (let shown = flow.now; shown && copies(shown.step); shown = flow.now) {
 			const at = shown;
 			const list = at.step === 'stake_batches' ? lists?.stake : lists?.token;
 			if (!list) return;
+			if (!(await ourTurn(at.token!, account))) return;
 			await flow.act('next', at, () => sendBatches(wallet, account, at, list));
+			// Says nothing about the batch: it goes again, at its next turn.
+			if (flow.problem?.title !== MAGI_FULL) full = 0;
+			else if (++full < 5) flow.problem = null;
 			// Without any of these somebody else was faster, which is fine.
 			if (flow.problem || flow.trouble || flow.sent || stopping || left || account !== me) return;
 		}
@@ -393,6 +439,13 @@
 					{late || text(m, me, token.issuer)}
 					{progress}
 				</p>
+				{#if queue}
+					<p class="text">
+						{queue.lists > 1
+							? `${queue.lists} lists are being copied right now and take turns, so that swaps go through as always. Yours is next in about ${queue.slots > 2 ? `${Math.round(queue.slots / 2)} minutes` : 'a minute'}.`
+							: 'The next batches go out in some seconds.'}
+					</p>
+				{/if}
 				{#if deploying && m.failed === 'refused' && !m.sent}
 					<p class="text">
 						Magi did not take the last contract. Its {DEPLOY_FEE}
@@ -468,7 +521,7 @@
 					<Button
 						variant={canMend(flow.problem?.fix) ? 'secondary' : 'primary'}
 						full
-						loading={flow.busy === 'next'}
+						loading={flow.busy === 'next' || sending}
 						disabled={busy ||
 							!!flow.trouble ||
 							(needsLists && !lists) ||
@@ -478,7 +531,7 @@
 						onclick={next}
 						>{m.step === 'snapshot' ? 'Ask for a new snapshot' : button(m.step)}</Button
 					>
-					{#if copies(m.step) && flow.busy === 'next'}
+					{#if copies(m.step) && sending}
 						<div class="cancel">
 							<Button variant="ghost" disabled={stopping} onclick={() => (stopping = true)}
 								>{stopping ? 'Stopping after this one' : 'Stop after this one'}</Button

@@ -155,7 +155,7 @@ const MAGI: Rule[] = [
 			})
 	],
 	[
-		/not the next batch|no migration is running|already initialized|the name is claimed|already finalized|a staking contract is already attached|the token is live|asset already registered|pool already registered|the entry is already complete|no migration under way/i,
+		/not the next batch|no migration is running|already initialized|the name is claimed|already finalized|a staking contract is already attached|the token is live|asset already registered|pool already registered|the entry is already complete|no migration under way|delegation is already enabled/i,
 		() => new Problem('This step is done already.', 'The page shows the next one.', again)
 	],
 	[

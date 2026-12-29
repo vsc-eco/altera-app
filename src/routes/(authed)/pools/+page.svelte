@@ -2,7 +2,6 @@
 	import PoolsContent from '$lib/pools/PoolsContent.svelte';
 	import Tabs from '$lib/zag/Tabs.svelte';
 	import { page } from '$app/state';
-	import TokenStart from '$lib/migrate/TokenStart.svelte';
 
 	/** The redesign splits Pools out of the swap page, so the old
 	 *  `/swap?tab=custom-pools` link lands here with `?kind=custom`. */
@@ -35,8 +34,7 @@
 <!-- Pools with a Magi custom token on one side. Same table, same actions —
      split out only so they don't crowd the core HIVE/HBD/BTC pools. -->
 {#snippet customContent()}
-	<TokenStart />
-	<PoolsContent kind="custom" />
+	<PoolsContent kind="custom" add={page.url.searchParams.get('add')} />
 {/snippet}
 
 <style lang="scss">

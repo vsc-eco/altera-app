@@ -260,6 +260,9 @@ describe('a fee from the Hive wallet', () => {
 			message: expect.stringContaining('their RC go with them, and 1,300 are left'),
 			fix: { kind: 'toHive', hbd: 5.5, needHbd: 10 }
 		});
+		// What comes after needs less than what is left.
+		const plain = await enoughHbd('alice', 10, 'the contract', 1000).catch((e) => e.message);
+		expect(plain).toMatch(/One click brings 5.500 HBD over, which takes some minutes\.$/);
 		at.rc = 30_000;
 		await expect(enoughHbd('alice', 10, 'the contract')).rejects.not.toThrow(/Careful/);
 		at.magiHbd = 5.499;

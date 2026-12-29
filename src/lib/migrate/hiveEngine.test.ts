@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
-vi.mock('$lib/migrate/state', () => ({ readState: vi.fn() }));
+vi.mock('$lib/migrate/state', () => ({ readState: async () => ({ 'r|fun': 'ann' }) }));
 vi.mock('$lib/staking/staking', async () => ({
 	stakerName: vi.fn(),
 	toUnits: (t: string) => BigInt(t) * 1000n
@@ -56,7 +56,7 @@ it('adds up what moves, what goes back and what stays', async () => {
 		const found = all.filter((r) => r._id > $gt && r._id <= $lte);
 		return { status: 200, json: async () => ({ result: limit === 1 ? found.slice(-1) : found }) };
 	});
-	expect(await preview('FUN')).toEqual({
+	expect(await preview('FUN', 'list', 'ann')).toEqual({
 		holders: 2,
 		stakers: 2,
 		inPools: 6,
@@ -65,12 +65,30 @@ it('adds up what moves, what goes back and what stays', async () => {
 		inContracts: 100,
 		contracts: ['distribution', 'comments'],
 		rewards: ['NFTs or pool shares'],
-		earn: [{ pays: 'FUN', staked: 'FUN', units: 7000n, hours: 6, decimals: 3 }],
-		batches: 2,
-		rc: 4581
+		starts: [{ pays: 'FUN', staked: 'FUN', units: 7000n, hours: 6, decimals: 3 }],
+		others: [],
+		asks: 'fun:fun:7000:6'
 	});
 	expect(asked['mining.pools']).toContainEqual({ minedToken: 'FUN', active: true });
 	// Every question for balances says where to stop, and together they leave no gap.
 	const ranges = asked['tokens.balances'].slice(1).map((q) => (q as { _id: object })._id);
 	expect(ranges).toEqual([0, 1, 2, 3, 4].map((i) => ({ $gt: i * 161, $lte: (i + 1) * 161 })));
+});
+
+it('takes no answer without holders for a token that exists', async () => {
+	const answer = (held: unknown[]) =>
+		vi.stubGlobal('fetch', async (_: string, o: { body: string }) => {
+			const { contract, table } = JSON.parse(o.body).params;
+			const result =
+				`${contract}.${table}` === 'tokens.tokens'
+					? [{ symbol: 'FUN', precision: 3, supply: '10' }]
+					: table === 'contractsBalances'
+						? held
+						: [];
+			return { status: 200, json: async () => ({ result }) };
+		});
+	answer([]);
+	await expect(preview('FUN', 'list', 'ann')).rejects.toThrow('did not answer');
+	answer([{ account: 'distribution', balance: '10', _id: 1 }]); // all of it in a contract
+	expect((await preview('FUN', 'list', 'ann')).holders).toBe(0);
 });

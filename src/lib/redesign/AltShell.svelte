@@ -17,6 +17,7 @@
 	import { isPublicRoute } from './publicRoutes';
 	import { deskOf } from '$lib/approvals/approvals';
 	import { filesOpen } from '$lib/migrate/files';
+	import { isVscTestnet } from '../../client';
 	import { FREE_RC_ALLOWANCE, compactCount, formatAmountGrouped, maxRc } from '$lib/calc';
 	import { onMount, type Snippet } from 'svelte';
 
@@ -203,12 +204,6 @@
 	const marketItems = $derived([
 		{ href: '/custom-tokens', title: 'Magi Tokens / NFTs', hint: 'What you hold' },
 		{ href: '/market', title: 'Magi Market', hint: 'Buy and sell' },
-		...(filesOpen()
-			? [
-					{ href: '/custom-tokens?new', title: 'Make a new token', hint: 'With its own pool' },
-					{ href: '/migrate', title: 'Move from Hive Engine', hint: 'Bring your token over' }
-				]
-			: []),
 		...(decides
 			? [{ href: '/approvals', title: 'Approvals', hint: 'Tokens that wait for you' }]
 			: [])
@@ -461,6 +456,12 @@
 						href="/witness-assistant"
 					>
 						Witnesses
+					</a>
+				{/if}
+				<!-- For everybody, connected or not. The live site shows it once moving is open. -->
+				{#if filesOpen() || isVscTestnet() || /(^|[.-])dev\./.test(page.url.hostname)}
+					<a class={['nav-item', { active: isActive('/migrate') }]} href="/migrate">
+						Migrate from Hive Engine to Magi
 					</a>
 				{/if}
 
@@ -748,6 +749,17 @@
 		text-decoration: none;
 		cursor: pointer;
 		white-space: nowrap;
+	}
+	/* So that the last, long one still fits the row on a laptop. */
+	@media (min-width: 561px) and (max-width: 1535px) {
+		.nav-item {
+			padding: 8px 11px;
+		}
+	}
+	@media (min-width: 561px) and (max-width: 1400px) {
+		.nav-item {
+			padding: 8px 7px;
+		}
 	}
 	.nav-item:hover {
 		background: var(--alt-chip);

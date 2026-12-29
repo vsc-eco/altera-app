@@ -32,21 +32,19 @@ vi.mock('../../client', () => ({
 	getHiveAssetName: () => 'HIVE',
 	isVscTestnet: () => false
 }));
-const files = vi.hoisted(() => ({ pools: {} as Record<string, string> }));
 vi.mock('$lib/migrate/files', () => ({
 	fetchBuilds: async () => ({
 		epoch: 7,
 		builds: Object.fromEntries(
 			['token', 'new', 'stake', 'pool'].map((k) => [k, { code: `code-${k}`, proof: `proof-${k}` }])
 		)
-	}),
-	fetchPools: async () => files.pools
+	})
 }));
 
 const { nameProblem, NEW, ownTokens, readNewToken, setUp } = await import('./state');
 const { callFor, deployBuild } = await import('$lib/migrate/calls');
 const { rememberDeploy } = await import('$lib/migrate/state');
-const { contractIdOf } = await import('$lib/migrate/lists');
+const { contractIdOf } = await import('$lib/migrate/contractId');
 
 const me = 'hive:alice';
 const own = { id: 'vscT', symbol: 'MYCOIN' };
@@ -57,7 +55,6 @@ const saved = new Map<string, string>();
 
 beforeEach(() => {
 	block = 1000;
-	files.pools = {};
 	saved.clear();
 	vi.stubGlobal('localStorage', {
 		getItem: (k: string) => saved.get(k) ?? null,
@@ -125,6 +122,21 @@ describe('a brand-new token', () => {
 		expect(await step(t)).toBe('done');
 	});
 
+	it('gets its staking contract before the set-up when the form says yes', async () => {
+		contracts = [{ id: 'vscN', code: 'code-new', owner: me }];
+		const wished = async () => await readNewToken(null, me, true);
+		expect(await wished()).toMatchObject({ step: 'deploy_stake', token: 'vscN' });
+		// Paid, also from the staking window: nobody is asked for the fee twice.
+		rememberDeploy('vscN', 'stake', 'ef'.repeat(20), 990);
+		expect(await wished()).toMatchObject({ step: 'deploy_stake', token: 'vscN', sent: true });
+		const stake = contractIdOf('ef'.repeat(20));
+		contracts.push({ id: stake, code: 'code-stake', owner: me });
+		expect(await wished()).toMatchObject({ step: 'init_token', token: 'vscN', stake });
+		// Without the yes it is never asked for.
+		contracts.pop();
+		expect(await step(null)).toBe('init_token');
+	});
+
 	it('is not offered what the router refuses', async () => {
 		for (const [name, why] of [
 			['btc', 'large coin'],
@@ -150,25 +162,36 @@ describe('a brand-new token', () => {
 		expect(await ownTokens(me)).toEqual([]);
 		state.router['asset-mycoin'] = '{}';
 		state.router['lst-tok-mycoin'] = '1|vscT|';
-		files.pools = { leo: 'vscP' };
+		// A pool of a migrated token, and one of this token on another router.
+		state.vscP = { mv: '1', a1m: 'vscL', rtr: 'router' };
 		expect(await step()).toBe('deploy_pool');
-		// A pool of this token on another router does not count either.
 		state.vscP = { mv: '1', a1m: 'vscT', rtr: 'elsewhere' };
 		expect(await step()).toBe('deploy_pool');
 	});
 });
 
 describe('what is signed', () => {
-	const good = { symbol: 'MYCOIN', name: 'My coin', decimals: '3', max: '1000000', now: '2.5' };
+	const good = {
+		...{ symbol: 'MYCOIN', name: 'My coin', decimals: '3', max: '1000000', now: '2.5' },
+		...{ staking: 'no' as 'no' | 'yes', days: '', parts: '' }
+	};
 	it('sets the token up in base units', () => {
 		const s = setUp(good);
 		if ('problem' in s) throw new Error(s.problem);
 		expect(s.calls('vscT').map((c) => [c.contract, c.action, JSON.parse(c.payload)])).toEqual([
 			['vscT', 'init', { name: 'My coin', symbol: 'MYCOIN', decimals: 3, maxSupply: '1000000000' }],
-			['vscT', 'mint', { amount: '2500' }]
+			['vscT', 'mint', { amount: '2500' }],
+			['router', 'list_token', { name: 'mycoin', contract: 'vscT' }]
 		]);
 		const none = setUp({ ...good, now: '' });
-		expect('calls' in none && none.calls('vscT').length).toBe(1);
+		expect('calls' in none && none.calls('vscT').length).toBe(2);
+	});
+	it('switches staking on in the same signature, before magi.dao is asked', () => {
+		const s = setUp({ ...good, staking: 'yes', days: '28', parts: '4' });
+		if ('problem' in s) throw new Error(s.problem);
+		const calls = s.calls('vscT', 'vscS');
+		expect(calls.map((c) => c.action)).toEqual(['init', 'mint', 'open_stake', 'list_token']);
+		expect(calls[2]).toEqual({ contract: 'vscS', action: 'open_stake', payload: 'vscT|28|4' });
 	});
 	it.each([
 		[{ symbol: 'my' }, 'symbol'],
@@ -177,7 +200,12 @@ describe('what is signed', () => {
 		[{ decimals: '19' }, 'Decimals'],
 		[{ max: '1.0001' }, 'decimals'],
 		[{ max: '0', now: '0' }, 'ever be'],
-		[{ now: '1000001' }, 'more now']
+		[{ now: '1000001' }, 'more now'],
+		[{ staking: 'yes' as const, days: '0', parts: '4' }, '1 to 365 days'],
+		[{ staking: 'yes' as const, days: '366', parts: '4' }, '1 to 365 days'],
+		[{ staking: 'yes' as const, days: '1', parts: '18250' }, 'not more parts than days'],
+		[{ staking: 'yes' as const, days: '28', parts: '29' }, 'not more parts than days'],
+		[{ staking: 'yes' as const, days: '28', parts: '1.5' }, '1 to 365 days']
 	])('refuses %o', (change, why) => {
 		const s = setUp({ ...good, ...change });
 		expect('problem' in s && s.problem).toContain(why);
@@ -185,19 +213,19 @@ describe('what is signed', () => {
 
 	it('lists the token and its pool on the router', () => {
 		const t = { name: 'mycoin', list: '', token: 'vscT', pool: 'vscP' };
-		expect(callFor({ ...t, step: 'list_token' })).toEqual({
+		expect(callFor('list_token', t)).toEqual({
 			contract: 'router',
 			action: 'list_token',
 			payload: '{"name":"mycoin","contract":"vscT"}'
 		});
-		expect(JSON.parse(callFor({ ...t, step: 'init_pool' })!.payload)).toEqual({
+		expect(JSON.parse(callFor('init_pool', t).payload)).toEqual({
 			asset0: 'hbd',
 			asset1: 'mycoin',
 			asset1_mapping_contract: 'vscT',
 			fee_bps: 8,
 			router_contract: 'router'
 		});
-		expect(callFor({ ...t, step: 'list_pool' })!.payload).toBe('{"token":"mycoin","pool":"vscP"}');
+		expect(callFor('list_pool', t).payload).toBe('{"token":"mycoin","pool":"vscP"}');
 	});
 
 	it('deploys the build without pause, not the migration build', async () => {

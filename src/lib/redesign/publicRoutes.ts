@@ -18,7 +18,7 @@
  * `/migrate` because its link is what issuers are sent. Without an account it says what it
  * does and whom to connect. The guard put them on the swap screen, which said neither.
  *
- * `/custom-tokens` for the same reason: "Make a new token" is in the menu for everybody.
+ * `/custom-tokens` for the same reason: it is in the menu for everybody.
  *
  * `/approvals` because what magi.dao is asked to approve is nobody's secret. Only its
  * members get buttons there.

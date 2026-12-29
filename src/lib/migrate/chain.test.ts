@@ -64,7 +64,7 @@ vi.mock('$lib/tokens/customTokens', async () => ({
 	]
 }));
 vi.mock('./files', async () => {
-	const { builds, pool, leo } = (await import('./fixture/chain.json')).default;
+	const { builds } = (await import('./fixture/chain.json')).default;
 	return {
 		filesOpen: () => true,
 		fetchBuilds: async () => ({
@@ -72,11 +72,7 @@ vi.mock('./files', async () => {
 			builds: Object.fromEntries(
 				Object.entries(builds).map(([k, code]) => [k, { code, proof: '' }])
 			)
-		}),
-		fetchPools: async () =>
-			(leo as unknown as Stage[]).includes(now) && now.contracts.some((c) => c.id === pool)
-				? { leo: pool }
-				: {}
+		})
 	};
 });
 
@@ -84,7 +80,7 @@ vi.mock('$lib/magiTransactions/dhive', () => ({ DHive: { call: async () => [] } 
 
 const { hasStaking, readMigration } = await import('./state');
 const { ownTokens, readNewToken } = await import('$lib/newToken/state');
-const { fetchListingState, fetchTokenFacts, parseListing } = await import('$lib/pools/listing');
+const { fetchListingStates, fetchTokenFacts, parseListing } = await import('$lib/pools/listing');
 const { fetchLiquid, parseStake, totalStaked } = await import('$lib/staking/staking');
 const { fetchRewards } = await import('$lib/staking/rewards');
 
@@ -99,19 +95,16 @@ describe('the migration page', () => {
 		const m = await readMigration('LEO', 'leo.tokens');
 		// Suspending stops trading. The migration itself is over.
 		expect(m.step).toBe(s.step === 'suspended' ? 'done' : s.step);
-		if (s.step === 'deploy_token')
-			expect(m.entry).toMatchObject({
-				block: 1000,
-				tokenName: 'LEO Token',
-				decimals: 3,
-				maxSupply: 5_000_000n,
-				total: 1_000_000n,
-				staked: 450_000n,
-				holders: 3,
-				stake: { cooldown: 6 * 86_400, installments: 3, lines: 6 }
-			});
-		if (s.step === 'token_batches' || s.step === 'stake_batches') expect(m.batch).toBe(0);
-		if (s.step === 'done') expect(m).toMatchObject({ token: chain.token, pool: chain.pool });
+		if (s.step !== 'request') expect(m.block).toBe(1000);
+		if (s.step === 'done') expect(m.token).toBe(chain.token);
+	});
+	it('counts the batches of both lists', async () => {
+		const seen = [];
+		for (now of (chain.leo as unknown as Stage[]).filter((s) => s.step === 'copying')) {
+			const { batch, batches } = await readMigration('LEO', 'leo.tokens');
+			seen.push(`${batch} of ${batches}`);
+		}
+		expect(seen).toEqual(['0 of 2', '0 of 2', '0 of 2', '1 of 2', '2 of 2']);
 	});
 });
 
@@ -138,7 +131,9 @@ describe('what the site shows', () => {
 		expect(listing()).toEqual({ live: true, token: chain.token, pool: chain.pool });
 		at('suspended');
 		expect(listing()?.live).toBe(false);
-		expect(await fetchListingState('LEO', listing()!)).toEqual({ blocked: 'suspended' });
+		expect(await fetchListingStates([{ symbol: 'LEO', listing: listing()! }])).toEqual([
+			{ blocked: 'suspended' }
+		]);
 	});
 	it('reads the token', async () => {
 		at('done');
@@ -167,7 +162,7 @@ describe('what the site shows', () => {
 			unstaking: [{ id: '0001', left: 90_000n, parts: 3, next: 1797987600, period: 172_800 }],
 			returning: [{ id: '0001', amount: 20_000n, at: 1798070400 }]
 		});
-		expect(totalStaked(carol)).toBe(200_000n);
+		expect(totalStaked(carol)).toBe(110_000n); // and 90,000 on the way out
 		expect(parseStake(rows, 'alice')).toMatchObject({ own: 200_000n, received: 40_000n });
 	});
 	it('knows that a token has staking before the indexer does', async () => {

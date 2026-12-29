@@ -34,7 +34,7 @@ import {
 	fetchRewards,
 	heRewards,
 	perRound,
-	rewardCalls,
+	askedRewards,
 	setRewardCalls,
 	endRewardCalls
 } from './rewards';
@@ -45,6 +45,7 @@ const staking = {
 	cooldown: 1,
 	installments: 1,
 	delegation: true,
+	undelegation: 86400,
 	otherCode: false
 };
 const pool = (minedToken: string, staked: string, more = {}) => ({
@@ -201,29 +202,27 @@ describe('from Hive Engine', () => {
 		]);
 	});
 
-	it('starts with the token that goes live second, and only with its own', async () => {
-		const m = { list: 'list', symbol: 'LEN', token: 'len', stake: 'lenstake' };
-		const r = (pays: string, staked: string) => ({
+	it('asks for what one issuer can sign, as the list contract reads it', async () => {
+		const r = (pays: string, staked: string, units = 9n) => ({
 			pays,
 			staked,
-			units: 9n,
+			units,
 			hours: 1,
 			decimals: 0
 		});
 		chain.state = {
-			list: { 'f|lenm': 'lenmtok', 's|lenm': 'lenmstake', 'f|bonus': 'bonustok', 's|ab': 'x' },
-			lenmtok: { owner: 'hive:liotes' },
-			bonustok: { owner: 'hive:other' }
+			list: {
+				'r|len': 'liotes',
+				'r|lenm': 'liotes',
+				'r|bonus': 'other',
+				'r|ab': 'liotes|A.B',
+				'r|cd': 'liotes' // CD, and not C.D
+			}
 		};
-		const all = [r('LEN', 'LEN'), r('LEN', 'LENM'), r('BONUS', 'LEN'), r('LEN', 'A.B')];
-		const got = await rewardCalls(m, 'liotes', all);
-		expect(got.calls).toEqual([
-			{ contract: 'len', action: 'set_reward', payload: 'lenstake|9|1' },
-			{ contract: 'lenstake', action: 'add_reward', payload: '' },
-			{ contract: 'len', action: 'set_reward', payload: 'lenmstake|9|1' },
-			{ contract: 'lenmstake', action: 'add_reward', payload: 'len' }
-		]);
-		expect(got.starts).toEqual(all.slice(0, 2));
-		expect(got.later).toEqual(all.slice(2)); // another issuer's, and one not here yet
+		const ours = [r('LEN', 'LEN'), r('LEN', 'LENM'), r('A.B', 'LEN')];
+		const others = [r('BONUS', 'LEN'), r('LEN', 'C.D'), r('LEN', 'NEW')];
+		const got = await askedRewards('list', 'liotes', [...ours, r('LEN', 'LEN', 0n), ...others]);
+		expect(got).toEqual({ text: 'len:len:9:1,len:lenm:9:1,ab:len:9:1', starts: ours, others });
+		expect((await askedRewards('list', 'liotes', [])).text).toBe('');
 	});
 });

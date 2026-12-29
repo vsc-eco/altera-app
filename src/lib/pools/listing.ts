@@ -8,7 +8,7 @@
  * the code runs; withdrawals are never checked. The DAO can also suspend one
  * token. Both are shown here before somebody signs a call that aborts.
  *
- * Who decides is the router: `fetchListingState` asks it with a dry run instead
+ * Who decides is the router: `fetchListingStates` asks it with a dry run instead
  * of repeating its rules, so an approval the site has not heard of cannot make
  * the two disagree. It checks the listing before it moves any money (dex
  * `contracts/dex-router-v2/main.go` executeDirectSwap), so its refusal is the
@@ -43,8 +43,7 @@ export type ListingState = {
 /** Any account will do: nothing is signed and nothing is moved. */
 const ASKER = 'hive:magi.dao';
 
-export async function fetchListingState(symbol: string, l: Listing): Promise<ListingState> {
-	if (!l.live) return { blocked: 'suspended' };
+async function askRouter(symbol: string): Promise<ListingState['blocked']> {
 	try {
 		const res = (await queryOnce(new SimulateContractCallsStore(), {
 			variables: {
@@ -75,15 +74,70 @@ export async function fetchListingState(symbol: string, l: Listing): Promise<Lis
 			data?: { simulateContractCalls?: Array<{ err_msg?: string | null }> | null } | null;
 		};
 		const answer = res.data?.simulateContractCalls;
-		if (answer?.length !== 1) return { blocked: 'unreadable' };
+		if (answer?.length !== 1) return 'unreadable';
 		const text = answer[0].err_msg ?? '';
-		if (text.includes('is suspended')) return { blocked: 'suspended' };
-		if (!text.includes('has code that is not approved')) return {};
+		if (text.includes('is suspended')) return 'suspended';
+		return text.includes('has code that is not approved') ? 'other_code' : undefined;
 	} catch (err) {
 		console.error('Could not ask the DEX router about', symbol, err);
-		return { blocked: 'unreadable' };
+		return 'unreadable';
 	}
-	return { blocked: 'other_code', from: await queuedFrom([l.token, l.pool]) };
+}
+
+/** Contracts in one question: a node takes 100 fields at most, and each is two. */
+const CONTRACTS_AT_ONCE = 40;
+
+/** Every build each of these contracts ever ran or has queued, as one text. */
+async function buildsOf(ids: string[]): Promise<Map<string, string>> {
+	const out = new Map<string, string>();
+	const groups = Array.from({ length: Math.ceil(ids.length / CONTRACTS_AT_ONCE) }, (_, i) =>
+		ids.slice(i * CONTRACTS_AT_ONCE, (i + 1) * CONTRACTS_AT_ONCE)
+	);
+	await Promise.all(
+		groups.map(async (some) => {
+			try {
+				const rows = await vscQuery<Record<string, Array<{ code: string }> | null>>(
+					`query Builds(${some.map((_, i) => `$i${i}: String`).join(', ')}) {
+						${some.map((_, i) => `c${i}: findContract(filterOptions: { byId: $i${i}, historical: true }) { code }`).join('\n')}
+					}`,
+					Object.fromEntries(some.map((id, i) => [`i${i}`, id]))
+				);
+				for (const [i, id] of some.entries()) {
+					const codes = new Set((rows[`c${i}`] ?? []).map((r) => r.code));
+					if (codes.size) out.set(id, [...codes].sort().join());
+				}
+			} catch (err) {
+				console.warn('Could not read the builds of', some.length, 'contracts', err);
+			}
+		})
+	);
+	return out;
+}
+
+/**
+ * What stops each of these tokens. The router's answer hangs on nothing but the builds of
+ * the token and its pool, so it is asked once for all that have the same: a node allows 30
+ * dry runs a minute, which a list of 30 tokens used up, those of the user's own swap too.
+ */
+export async function fetchListingStates(
+	listed: Array<{ symbol: string; listing: Listing }>
+): Promise<ListingState[]> {
+	const live = listed.filter((t) => t.listing.live);
+	const builds = await buildsOf([
+		...new Set(live.flatMap((t) => [t.listing.token, t.listing.pool].filter(Boolean)))
+	]);
+	const answers = new Map<string, Promise<ListingState['blocked']>>();
+	return Promise.all(
+		listed.map(async ({ symbol, listing: l }) => {
+			if (!l.live) return { blocked: 'suspended' };
+			const [token, pool] = [builds.get(l.token), l.pool ? builds.get(l.pool) : 'none'];
+			const same = token && pool ? `${token}|${pool}` : symbol;
+			if (!answers.has(same)) answers.set(same, askRouter(symbol));
+			const blocked = await answers.get(same);
+			if (blocked !== 'other_code') return { blocked };
+			return { blocked, from: await queuedFrom([l.token, l.pool]) };
+		})
+	);
 }
 
 /** When the first queued update of these contracts starts to run. */

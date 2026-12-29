@@ -209,6 +209,72 @@ describe('self-listed tokens', () => {
 		expect((await ask())?.missing).toBe('unreadable');
 	});
 
+	/** `n` listed tokens. All run the same two builds, but for what `other` has. */
+	function many(n: number, other: Record<string, string[]> = {}, builds = true) {
+		const list = Array.from({ length: n }, (_, i) => `t${i}`);
+		const rows: Record<string, string> = { 'asset-hbd': '{}' };
+		for (const t of list)
+			Object.assign(rows, {
+				[`asset-${t}`]: '{}',
+				[`pool-hbd-${t}`]: `pool-${t}`,
+				[`lst-tok-${t}`]: `1|tok-${t}|pool-${t}`
+			});
+		const asked: string[] = [];
+		let most = 0;
+		queryOnceMock.mockImplementation(async (store: object, { variables: v }) => {
+			if (store.constructor.name === 'Simulate') {
+				const t = JSON.parse(v.input.calls[0].payload).asset_out;
+				asked.push(t);
+				const err_msg = other[`tok-${t}`] ? 'token contract has code that is not approved' : null;
+				return { data: { simulateContractCalls: [{ err_msg }] } };
+			}
+			most = Math.max(most, v.keys.length);
+			return {
+				data: { getStateByKeys: Object.fromEntries(v.keys.map((k: string) => [k, rows[k]])) }
+			};
+		});
+		vscQueryMock.mockImplementation(async (query: string, v: Record<string, string>) => {
+			if (query.includes('QueuedCode')) return { findPendingContractUpdates: [] };
+			if (!builds) throw new Error('node down');
+			const ids = Object.entries(v);
+			most = Math.max(most, ids.length * 2);
+			return Object.fromEntries(
+				ids.map(([i, id]) => [
+					i.replace('i', 'c'),
+					(other[id] ?? [id.startsWith('tok') ? 'token1' : 'pool1']).map((code) => ({ code }))
+				])
+			);
+		});
+		const pools = list.map((t) => ({
+			contractId: `pool-${t}`,
+			symbols: ['hbd', t] as [string, string]
+		}));
+		return { asked, most: () => most, run: () => fetchRouterRegistrations(pools) };
+	}
+
+	it('asks once for all that run the same code, and never more than a node takes', async () => {
+		const m = many(120);
+		const regs = await m.run();
+		expect([...regs.values()].every((r) => r.registered)).toBe(true);
+		expect(regs.size).toBe(120);
+		expect(m.asked).toHaveLength(1);
+		expect(m.most()).toBeLessThanOrEqual(100);
+	});
+
+	it('asks by itself for one that ever had other code, and stops only that one', async () => {
+		const m = many(60, { 'tok-t7': ['token1', 'strange'] });
+		const regs = await m.run();
+		expect(m.asked.sort()).toEqual(['t0', 't7']);
+		const stopped = [...regs].filter(([, r]) => !r.registered);
+		expect(stopped.map(([id, r]) => [id, r.missing])).toEqual([['pool-t7', 'other_code']]);
+	});
+
+	it('asks for each when the builds cannot be read', async () => {
+		const m = many(3, {}, false);
+		await m.run();
+		expect(m.asked.sort()).toEqual(['t0', 't1', 't2']);
+	});
+
 	it('asks nothing for a token the router owner registered', async () => {
 		mockRouter({ 'asset-hbd': '{}', 'asset-leo': '{}', 'pool-hbd-leo': LEO_POOL });
 		expect(await ask()).toEqual({ registered: true });

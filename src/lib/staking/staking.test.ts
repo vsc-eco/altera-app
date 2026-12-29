@@ -46,6 +46,7 @@ import {
 	fetchStake,
 	fetchStakedIn,
 	fetchStaking,
+	enableDelegationCalls,
 	openCall,
 	parseStake,
 	stakeCalls,
@@ -97,6 +98,7 @@ describe('which contract is a token’s staking', () => {
 				cooldown: 2419200,
 				installments: 4,
 				delegation: false,
+				undelegation: 0,
 				otherCode: false
 			}
 		});
@@ -168,9 +170,9 @@ describe('an account’s stake', () => {
 		expect(s.unstaking).toEqual([
 			{ id: '10229', left: 9n, parts: 3, next: 1766500000, period: 86400 }
 		]);
-		expect(totalStaked(s)).toBe(9007199254741002n);
+		expect(totalStaked(s)).toBe(9007199254740993n);
 	});
-	it('counts what is lent out and on its way, not what others lent', () => {
+	it('counts what is lent out, not what was unstaked or what others lent', () => {
 		const s = parseStake(
 			{
 				's|a': '100',
@@ -187,7 +189,7 @@ describe('an account’s stake', () => {
 		expect(s.delegated).toEqual([{ to: 'b', amount: 7n }]);
 		expect(s.unstaking.map((u) => u.id)).toEqual(['0001', '0002']);
 		expect(s.returning).toEqual([{ id: '0001', amount: 4n, at: 300 }]);
-		expect(totalStaked(s)).toBe(161n);
+		expect(totalStaked(s)).toBe(111n);
 	});
 	it('works for an Ethereum wallet', () => {
 		const who = 'did:pkh:eip155:1:0xAb';
@@ -202,6 +204,7 @@ describe('calls', () => {
 		cooldown: 1,
 		installments: 1,
 		delegation: false,
+		undelegation: 0,
 		otherCode: false
 	};
 	it('approves exactly what it stakes', () => {
@@ -213,6 +216,16 @@ describe('calls', () => {
 			},
 			{ contract: 'stk', action: 'stake', payload: 'alice|5' }
 		]);
+	});
+	it('switches delegation on with whole days, as long as an unstake takes', () => {
+		const days = (cooldown: number) => enableDelegationCalls({ ...s, cooldown })[0];
+		expect(days(2419200)).toEqual({
+			contract: 'stk',
+			action: 'enable_delegation',
+			payload: '28'
+		});
+		expect(days(86401).payload).toBe('2');
+		expect(days(1).payload).toBe('1');
 	});
 	it('names rows the way the contract does', () => {
 		expect(claimCalls(s, 'hive:alice', 'u', '0001')[0].payload).toBe('u|alice|0001');
@@ -233,6 +246,7 @@ it('gives the button to holders of a token with staking, and to the owner of one
 			cooldown: 1,
 			installments: 1,
 			delegation: false,
+			undelegation: 0,
 			otherCode: false
 		}
 	};

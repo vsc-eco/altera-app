@@ -24,6 +24,8 @@ export type Staking = {
 	installments: number;
 	/** Whether stake can be lent to others. */
 	delegation: boolean;
+	/** Seconds until stake taken back from others is free again. */
+	undelegation: number;
 	/** Its owner ran or queued code nobody approved: nothing new goes in. */
 	otherCode: boolean;
 };
@@ -146,13 +148,15 @@ async function pick(where: object): Promise<Record<string, Staking>> {
 	const out: Record<string, Staking> = {};
 	found.forEach((c, i) => {
 		if (codes[i] === 'never') return;
+		// {cooldown}|{installments}|{delegation}|{undelegation cooldown}
+		const rule = rules[i].rules?.split('|') ?? [];
 		out[c.token_contract_id] ??= {
 			contract: c.contract_id,
 			token: c.token_contract_id,
 			cooldown: Number(c.cooldown),
 			installments: Number(c.installments),
-			// {cooldown}|{installments}|{delegation}|{undelegation cooldown}
-			delegation: rules[i].rules?.split('|')[2] === '1',
+			delegation: rule[2] === '1',
+			undelegation: Number(rule[3] ?? 0),
 			otherCode: codes[i] === 'other'
 		};
 	});
@@ -249,13 +253,9 @@ export async function fetchLiquid(token: string, did: string) {
 	return { liquid: bal ? BigInt('0x' + bal) : 0n, owner };
 }
 
-/** All of an account's tokens that are in the staking contract. */
+/** What an account has staked, also what is lent out. What it unstaked is not in it. */
 export const totalStaked = (s: Stake) =>
-	[
-		s.own,
-		...[...s.delegated, ...s.returning].map((r) => r.amount),
-		...s.unstaking.map((u) => u.left)
-	].reduce((a, b) => a + b, 0n);
+	[...s.delegated, ...s.returning].reduce((n, r) => n + r.amount, s.own);
 
 const call = (s: Staking, action: string, payload: string): Call => ({
 	contract: s.contract,
@@ -279,6 +279,10 @@ export const cancelCalls = (s: Staking, id: string) => [call(s, 'cancel_unstake'
 export const undelegateCalls = (s: Staking, to: string, amount: bigint) => [
 	call(s, 'undelegate', `${to}|${amount}`)
 ];
+/** The issuer's, once and for good. What is taken back waits as long as an unstake. */
+export const enableDelegationCalls = (s: Staking) => [
+	call(s, 'enable_delegation', String(Math.max(1, Math.ceil(s.cooldown / 86_400))))
+];
 export const claimCalls = (s: Staking, did: string, kind: 'u' | 'w', id: string) => [
 	call(s, 'claim', `${kind}|${stakerName(did)}|${id}`)
 ];
@@ -287,6 +291,15 @@ export const openCall = (contract: string, token: string, days: number, parts: n
 	action: 'open_stake',
 	payload: `${token}|${days}|${parts}`
 });
+
+const whole = (t: string) => /^\d{1,3}$/.test(t) && +t >= 1 && +t <= 365;
+/**
+ * How a new token may pay out an unstake. The contract takes 18,250 of both, as Hive Engine
+ * does. But an unstake is paid once a day at most, so more parts than days never arrive.
+ */
+export const goodRules = (days: string, parts: string) =>
+	whole(days) && whole(parts) && +parts <= +days;
+export const RULES = 'Take 1 to 365 days, and not more parts than days.';
 
 /** "1.5" in base units, or null when it is no amount of this token. */
 export function toUnits(text: string, decimals: number): bigint | null {

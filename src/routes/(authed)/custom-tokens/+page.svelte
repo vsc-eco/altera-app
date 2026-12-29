@@ -13,14 +13,12 @@
 	import { carefulWallet, whatCameOf } from '$lib/magiTransactions/carefulWallet';
 	import HelpDialog from '$lib/magiTransactions/HelpDialog.svelte';
 	import { filesOpen } from '$lib/migrate/files';
-	import TokenStart from '$lib/migrate/TokenStart.svelte';
 	import NewTokenPage from '$lib/newToken/NewTokenPage.svelte';
 	import { fetchTokenRegistry, knownTokenIcon } from '$lib/tokens/customTokens';
 	import { heldTokens, refreshHeldTokens } from '$lib/tokens/heldTokens';
 	import { rereads } from '$lib/tokens/rereads';
 	import StakeDialog, { type StakeToken } from '$lib/staking/StakeDialog.svelte';
 	import { stakingOf } from '$lib/staking/lookup.svelte';
-	import { stakeLabel } from '$lib/staking/staking';
 	import Button from '$lib/ui/Button.svelte';
 	import Notice from '$lib/ui/Notice.svelte';
 	import '@vsc.eco/token-widget/styles.css';
@@ -93,17 +91,20 @@
 		| ((type: unknown, props: Record<string, unknown>, ...children: unknown[]) => unknown)
 		| undefined;
 	let MagiAssets: unknown;
+	let staked: typeof import('$lib/staking/StakedTab') | undefined;
 
 	onMount(async () => {
-		const [react, reactDom, widget] = await Promise.all([
+		const [react, reactDom, widget, tab] = await Promise.all([
 			import('react'),
 			import('react-dom/client'),
 			import('@vsc.eco/token-widget'),
+			import('$lib/staking/StakedTab'),
 			fetchTokenRegistry() // knows the logos; never throws
 		]);
 		if (!host) return;
 		createElement = react.createElement as unknown as typeof createElement;
 		MagiAssets = widget.MagiAssets;
+		staked = tab;
 		root = reactDom.createRoot(host) as unknown as ReactRoot;
 		ready = true;
 	});
@@ -116,11 +117,11 @@
 	type TokenInfo = { contractId: string; symbol: string };
 	function tokenActions(info: TokenInfo) {
 		const held = $heldTokens.tokens.find((t) => t.contractId === info.contractId);
-		const title = held && stakeLabel(staking.found, held, did);
-		if (!held || !title || !createElement) return [];
-		// In words: nobody reads staking out of a lock, and a phone shows no title.
-		const icon = createElement('span', { className: 'words' }, title);
-		return [{ title, icon, onClick: () => (open = held) }];
+		if (!held || !staked) return [];
+		// On every token once staking is open: the window says who can switch it on.
+		if (!staking.found?.[held.contractId] && !(staking.found && filesOpen())) return [];
+		const title = `Stake or unstake ${held.label}`;
+		return [{ title, icon: staked.stakeIcon(), onClick: () => (open = held) }];
 	}
 
 	$effect(() => {
@@ -144,6 +145,16 @@
 				// patches/vsc-eco-token-widget.patch. Without a logo: the widget's own initials.
 				tokenIcon: (info: TokenInfo) => knownTokenIcon(info.symbol, info.contractId),
 				tokenActions,
+				// patches/vsc-eco-token-widget.patch: a third list beside NFTs and Tokens.
+				extraTab: {
+					title: 'Staked',
+					view: (of: { account: string | null; readOnly: boolean; refreshSeq: number }) =>
+						createElement!(staked!.StakedTab, {
+							...of,
+							iconOf: (t: TokenInfo) => knownTokenIcon(t.symbol, t.contractId),
+							onOpen: (t: StakeToken) => (open = t)
+						})
+				},
 				refreshSeq,
 				firstTab: 'tokens',
 				explorerBase: vscExplorerBase(),
@@ -163,13 +174,11 @@
 	<title>Magi Tokens / NFTs</title>
 </svelte:head>
 
-<h1>Magi Tokens / NFTs</h1>
-
 {#if making}
 	<p class="back"><a href="/custom-tokens">Back to your tokens</a></p>
 	<NewTokenPage />
 {:else}
-	<TokenStart />
+	<h1>Magi Tokens / NFTs</h1>
 {/if}
 
 {#if !username && !making}
@@ -213,6 +222,7 @@
 
 <style>
 	:global(h1) {
+		margin-bottom: 12px;
 		color: var(--dash-text-primary);
 		font-family: 'Nunito Sans', sans-serif;
 	}
@@ -224,36 +234,14 @@
 	}
 	.widget-host {
 		width: 100%;
+		/* A row with four icons must not push the card over the edge of a phone. */
+		min-width: 0;
 	}
 	.dialog {
 		display: contents;
 	}
 	.hidden {
 		display: none;
-	}
-	/* The widget's row buttons are squares for one icon. */
-	.widget-host :global(.magi-token-icon-btn:has(.words)) {
-		width: auto;
-		padding: 0 10px;
-		font: inherit;
-		font-size: 12px;
-		font-weight: 700;
-		white-space: nowrap;
-	}
-	/* What the widget does itself on the narrowest phones: with a word among them the
-	   buttons no longer fit beside the amount on the others either. */
-	@media (max-width: 560px) {
-		.widget-host:has(:global(.words)) :global(.magi-token-token-row) {
-			flex-wrap: wrap;
-		}
-		.widget-host:has(:global(.words)) :global(.magi-token-token-info) {
-			flex: 1 1 0;
-		}
-		.widget-host:has(:global(.words)) :global(.magi-token-token-actions) {
-			flex: 1 1 100%;
-			justify-content: flex-end;
-			margin-left: 0;
-		}
 	}
 	/* Override the widget's internal 720px cap so it fills the main area. */
 	.widget-host :global(.magi-token) {

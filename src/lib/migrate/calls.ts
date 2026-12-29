@@ -22,6 +22,7 @@ import {
 	type Migration
 } from './state';
 import { fetchBuilds, type Kind } from './files';
+import { logoOp } from '$lib/tokens/logo';
 
 export const DEPLOY_FEE = '10.000';
 /** Until Hive's account history shows what was just signed. */
@@ -59,13 +60,13 @@ export function callFor(
 	}
 }
 
-/** Tries one call and signs it, with a payment behind it when there is one. */
-async function sendWith(aioha: Aioha, me: string, c: Call, pay: Operation[]): Promise<string> {
+/** Tries one call and signs it, with what goes along with it. */
+async function sendWith(aioha: Aioha, me: string, c: Call, more: Operation[]): Promise<string> {
 	const { need, refused, have, block } = await tryOut(`hive:${me}`, [c], true);
 	await nodeIsCurrent(block);
 	assertAccepted(refused);
 	await enoughRc(`hive:${me}`, need, have);
-	const ops = [callOp(me, c, limits(need, have)[0], true), ...pay];
+	const ops = [callOp(me, c, limits(need, have)[0], true), ...more];
 	await enoughHiveRoom(me, ops);
 	return signHive(aioha, ops, true);
 }
@@ -73,28 +74,31 @@ export const send = (aioha: Aioha, me: string, c: Call) => sendWith(aioha, me, c
 
 /**
  * The one signature of a move: the issuer's request, with what stakers go on earning in it,
- * and the payment for `contracts` contracts. All that follows is done for them.
+ * the payment for `contracts` contracts, and the logo if they picked one. All that follows
+ * is done for them.
  */
 export async function askToMove(
 	aioha: Aioha,
 	me: string,
 	m: Migration,
 	rewards: string,
-	contracts: number
+	contracts: number,
+	logo = ''
 ): Promise<string> {
 	const ask = {
 		contract: m.list,
 		action: 'request_migration',
 		payload: rewards ? `${m.name}|${rewards}` : m.name
 	};
-	if (!contracts) return send(aioha, me, ask);
+	const picture = logo ? [logoOp(me, m.name, logo)] : [];
+	if (!contracts) return sendWith(aioha, me, ask, picture);
 	const fee = contracts * +DEPLOY_FEE;
 	await enoughHbd(me, fee, contracts > 1 ? 'the two contracts' : 'the contract');
 	const amount = `${fee.toFixed(3)} ${getHbdAssetName()}`;
 	const pay: Operation = ['transfer', { from: me, to: m.mover, amount, memo: memoFor(m.name) }];
 	const { block } = await chainNow();
 	return orOnHive(
-		() => sendWith(aioha, me, ask, [pay]),
+		() => sendWith(aioha, me, ask, [pay, ...picture]),
 		() => paymentsOnHive(me, m),
 		block
 	);

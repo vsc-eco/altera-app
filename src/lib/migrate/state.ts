@@ -244,7 +244,7 @@ export async function asked(name: string, token: string) {
 	return { pending: !!s[yes], declined: s[no] };
 }
 
-const nameOf = (symbol: string) => symbol.replaceAll('.', '').toLowerCase();
+export const nameOf = (symbol: string) => symbol.replaceAll('.', '').toLowerCase();
 /** Tokens in one question: a node answers for 100 keys at most (state_read.go). */
 const AT_ONCE = 33;
 

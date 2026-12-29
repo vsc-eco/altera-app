@@ -12,6 +12,8 @@
 	import Notice from '$lib/ui/Notice.svelte';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
 	import Spinner from '$lib/ui/Spinner.svelte';
+	import LogoField from '$lib/tokens/LogoField.svelte';
+	import { heLogo } from '$lib/tokens/migratedIcons';
 	import { getHbdAssetName } from '../../client';
 	import { askToMove, callFor, DEPLOY_FEE, send } from './calls';
 	import { fetchStatus, filesOpen, type NameStatus } from './files';
@@ -20,7 +22,7 @@
 	import LongWait from './LongWait.svelte';
 	import { oneTab } from './oneTab';
 	import PreviewCard from './PreviewCard.svelte';
-	import { markOf, movable, readMigration, unused, type Migration } from './state';
+	import { markOf, movable, nameOf, readMigration, unused, type Migration } from './state';
 	import { delay, DOING, text, unanswered } from './words';
 
 	const auth = $derived(getAuth()());
@@ -41,6 +43,9 @@
 	let finding = $state(false);
 	let refused = $state.raw<{ title: string; why?: string; help?: boolean } | null>(null);
 	let seen = $state.raw<Preview | null>(null);
+	/** A new logo, picked here, and the one it has on Hive Engine. */
+	let logo = $state('');
+	let hasLogo = $state<string>();
 	/** Of the services, until the list is there. */
 	let status = $state.raw<NameStatus | null>(null);
 	/** Contracts that are paid and not used. Null while a payment is still to be counted. */
@@ -97,6 +102,10 @@
 	async function pick(t: HeToken, set = pushState) {
 		token = t;
 		[seen, status, free, refused, typed] = [null, null, 0, null, ''];
+		[logo, hasLogo] = ['', undefined];
+		void heLogo(nameOf(t.symbol)).then((url) => {
+			if (token === t) hasLogo = url;
+		});
 		flow.reset();
 		address(t.symbol, set);
 		await flow.look();
@@ -113,7 +122,7 @@
 				const [before, now] = [free, await unused(account, shown)];
 				free = now;
 				if (!what || now === null || now !== before) return;
-				return askToMove(wallet, account, shown, what.asks, pays);
+				return askToMove(wallet, account, shown, what.asks, pays, logo);
 			})
 		);
 	}
@@ -324,6 +333,7 @@
 			>
 				{#if asks && !signed}
 					{#if seen}
+						<LogoField bind:logo {symbol} now={hasLogo} disabled={!!flow.busy || mending} />
 						<PreviewCard
 							{m}
 							{me}

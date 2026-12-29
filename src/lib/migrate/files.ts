@@ -46,6 +46,11 @@ export const fetchIconNames = async (): Promise<string[]> =>
 	(await get('icons/names.json', 'default')).json();
 export const iconUrl = (name: string) => `${bases()[0]}/icons/${name}.png`;
 
+/** Logos owners set themselves (he-migration, logos): contract -> which picture. */
+export const fetchOwnLogos = async (): Promise<Record<string, string>> =>
+	(await get('icons/own.json', 'no-cache')).json();
+export const ownLogoUrl = (contract: string, which: string) => `${iconUrl(contract)}?${which}`;
+
 /** Of one name, see service.go. */
 export type NameStatus = {
 	/** The click's block. */

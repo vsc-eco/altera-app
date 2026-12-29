@@ -19,6 +19,9 @@
 	import Segmented from '$lib/ui/Segmented.svelte';
 	import Spinner from '$lib/ui/Spinner.svelte';
 	import StatRow from '$lib/ui/StatRow.svelte';
+	import { logoOp } from '$lib/tokens/logo';
+	import LogoField from '$lib/tokens/LogoField.svelte';
+	import { showLogo } from '$lib/tokens/migratedIcons';
 	import { getHbdAssetName, vscNetworkId } from '../../client';
 	import {
 		markOf,
@@ -44,7 +47,7 @@
 	let started = $state.raw<Own[]>([]);
 	const EMPTY: Form = {
 		...{ symbol: '', name: '', decimals: '3', max: '', now: '' },
-		...{ staking: 'no', days: '28', parts: '4' }
+		...{ staking: 'no', days: '28', parts: '4', logo: '' }
 	};
 	let form = $state<Form>({ ...EMPTY });
 	/** What was typed stays in this browser until the token is set up: the fee is paid before that. */
@@ -221,6 +224,7 @@
 			const made = list.find((x) => x.id === id);
 			if (account !== me || !made) return;
 			tokens = list;
+			if (form.logo) showLogo(id, made.symbol, form.logo);
 			form = { ...EMPTY };
 			await pick(made);
 		} catch (err) {
@@ -257,7 +261,8 @@
 			case 'init_token':
 				return sendCalls(
 					auth.value,
-					'calls' in ready ? ready.calls(shown.token!, shown.stake) : []
+					'calls' in ready ? ready.calls(shown.token!, shown.stake) : [],
+					form.logo ? [logoOp(account, shown.token!, form.logo)] : []
 				);
 			case 'list_token':
 			case 'declined':
@@ -384,6 +389,7 @@
 							: (TITLE[t.step] ?? own?.symbol)}
 			>
 				{#if making && !working}
+					<LogoField bind:logo={form.logo} symbol={form.symbol} />
 					<div class="fields">
 						<label class="field">
 							<span>Symbol</span>

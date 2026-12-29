@@ -158,6 +158,8 @@ export type Form = {
 	/** Until an unstake is paid out, and in how many parts. Only with staking. */
 	days: string;
 	parts: string;
+	/** A data URL (tokens/logo.ts), '' for none. */
+	logo?: string;
 };
 
 /**

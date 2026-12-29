@@ -36,7 +36,7 @@ import { DEX_ROUTER_CONTRACT_ID } from '../../client';
 import { fetchRouterRegistrations } from '$lib/pools/routerRegistry';
 import { firstFromOtherNodes, pageThenOthers } from '$lib/pools/stateFromNodes';
 import type { Coin } from '$lib/sendswap/utils/sendOptions';
-import { loadMigratedIcons, migratedIcon } from './migratedIcons';
+import { loadMigratedIcons, loadOwnLogos, migratedIcon, ownLogo } from './migratedIcons';
 
 /** A custom token that can actually be swapped, with everything the swap
  *  flow needs: the symbol the router routes on, the contract `approve`
@@ -95,11 +95,15 @@ const CUSTOM_TOKEN_ICONS: Readonly<Record<string, string>> = {
 };
 
 /** Artwork for a token symbol, or undefined when we have none — for callers
- *  that keep their own fallback (the pool views' lettered badge). A token that
- *  came over from Hive Engine brings its own (`migratedIcons`), and only its
+ *  that keep their own fallback (the pool views' lettered badge). What the owner
+ *  set counts first. A token that came over from Hive Engine brings its own (`migratedIcons`), and only its
  *  contract gets it: pass `contractId` wherever it is known. */
 export function knownTokenIcon(symbol: string, contractId?: string): string | undefined {
-	return CUSTOM_TOKEN_ICONS[symbol?.toLowerCase()] ?? migratedIcon(symbol, contractId);
+	return (
+		ownLogo(symbol, contractId) ??
+		CUSTOM_TOKEN_ICONS[symbol?.toLowerCase()] ??
+		migratedIcon(symbol, contractId)
+	);
 }
 
 /** Artwork for a token symbol, or an empty circle. */
@@ -152,7 +156,7 @@ async function fetchTokenOverview(): Promise<Map<string, TokenOverviewRow>> {
 	const rows = (data?.magi_token_overview ?? []) as TokenOverviewRow[];
 	// A list never waits long for its logos.
 	await Promise.race([
-		loadMigratedIcons(rows.map((row) => row.symbol)),
+		Promise.all([loadMigratedIcons(rows.map((row) => row.symbol)), loadOwnLogos(rows)]),
 		new Promise((done) => setTimeout(done, 3_000))
 	]);
 	return new Map(rows.map((row) => [row.contract_id, row]));

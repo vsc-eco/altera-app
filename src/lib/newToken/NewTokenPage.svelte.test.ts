@@ -110,6 +110,33 @@ it.each([
 	expect(buttons()).toEqual([]);
 });
 
+it('sends the logo along with the last signature, and none without one', async () => {
+	const LOGO = 'data:image/png;base64,QUJD';
+	localStorage.setItem(
+		`new-token-form:${(await import('../../client')).vscNetworkId}:alice`,
+		JSON.stringify({ logo: LOGO })
+	);
+	render(NewTokenPage);
+	await fill();
+	expect(document.querySelector('.round img')?.getAttribute('src')).toBe(LOGO);
+	await fireEvent.click(screen.getByRole('button', { name: /^Create MYCOIN/ }));
+	await waitFor(() => expect(screen.getByText('MYCOIN is made')).toBeTruthy());
+	expect(h.log).toEqual(['deploy new', 'init+list_token']);
+	const more = (h.sent.mock.calls[0] as unknown[])[2] as [string, { json: string }][];
+	expect(more).toHaveLength(1);
+	expect(JSON.parse(more[0][1].json)).toMatchObject({ token: 'vscT', image: 'QUJD' });
+	cleanup();
+
+	Object.assign(h, { own: [], step: 'deploy_token', log: [] });
+	h.sent.mockClear();
+	render(NewTokenPage);
+	await fill();
+	expect(document.querySelector('.round img')).toBeNull(); // the next token starts without
+	await fireEvent.click(screen.getByRole('button', { name: /^Create MYCOIN/ }));
+	await waitFor(() => expect(h.sent).toHaveBeenCalled());
+	expect((h.sent.mock.calls[0] as unknown[])[2]).toEqual([]);
+});
+
 it('begins no second token by itself, and opens the pool with one click', async () => {
 	h.own = [{ id: 'vscT', symbol: 'MYCOIN' }];
 	h.step = 'deploy_pool';

@@ -453,6 +453,19 @@ describe('what is signed', () => {
 		expect(JSON.parse(ops()[0][1].json).payload).toBe('leo');
 	});
 
+	it('takes a new logo along, behind the payment', async () => {
+		const logo = 'data:image/png;base64,QUJD';
+		await askToMove(wallet, 'leofinance', m(), '', 1, logo);
+		expect(ops().map(([kind, o]) => o.id ?? kind)).toEqual([
+			'vsc.call',
+			'transfer',
+			'magi.token_logo'
+		]);
+		expect(JSON.parse(ops()[2][1].json)).toMatchObject({ token: 'leo', image: 'QUJD' });
+		await askToMove(wallet, 'leofinance', m(), '', 0, logo);
+		expect(ops().map(([, o]) => o.id)).toEqual(['vsc.call', 'magi.token_logo']);
+	});
+
 	it('asks for no payment that the wallet cannot make, or for a request Magi refuses', async () => {
 		hive.hbd = '19.999 HBD';
 		await expect(askToMove(wallet, 'leofinance', m(), '', 2)).rejects.toMatchObject({

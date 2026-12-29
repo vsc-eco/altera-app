@@ -100,9 +100,14 @@ export function assertAccepted(refused: string[]): void {
 
 /**
  * Signs these calls as one transaction, with whatever wallet is connected: they
- * all happen, or none does. Answers the transaction's id.
+ * all happen, or none does. Answers the transaction's id. `more` goes along on Hive, and
+ * only from a Hive wallet.
  */
-export async function sendCalls(auth: Auth['value'], calls: Call[]): Promise<string> {
+export async function sendCalls(
+	auth: Auth['value'],
+	calls: Call[],
+	more: Operation[] = []
+): Promise<string> {
 	if (!auth) throw new Error('Connect a wallet first.');
 	const { need, refused, have, block } = await tryOut(auth.did, calls, true);
 	await nodeIsCurrent(block);
@@ -110,7 +115,7 @@ export async function sendCalls(auth: Auth['value'], calls: Call[]): Promise<str
 	await enoughRc(auth.did, need, have);
 	const may = limits(need, have);
 	if (auth.aioha && auth.username && auth.did === `hive:${auth.username}`) {
-		const ops = calls.map((c, i) => callOp(auth.username!, c, may[i], true));
+		const ops = [...calls.map((c, i) => callOp(auth.username!, c, may[i], true)), ...more];
 		await enoughHiveRoom(auth.username, ops);
 		return signHive(auth.aioha, ops, true);
 	}

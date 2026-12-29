@@ -172,17 +172,14 @@ export function getMemPoolTxUrl(btcTxId: string): string {
  * nothing. It reverses DEPOSIT-FREE-1 (11-20), which had made deposits free; the
  * 1% gas-reserve deposit tax that went with it stays removed.
  *
- * ⚠️ NETWORK-GATED, not a constant of the app: 0.21 lands on TESTNET first, so
- * mainnet keeps crediting deposits in full until it is updated there. Getting
- * the side wrong is only cosmetic in one direction and expensive in the other —
- * off when the bridge charges, `min_amount_out` is quoted on the gross amount
- * and a shallow pool fails the swap on slippage (the 12-26/27 resend storm); on
- * when it does not, the screens understate the credit by the fee and quote a
- * slightly lower floor than they could. Flip the mainnet side to `true` with the
- * mainnet contract update, and read the fee itself from the contract always
- * (`evmProofFee`): the owner changes it.
+ * On for both networks. This has to be live BEFORE magi.dao's update of the
+ * mainnet bridge takes effect: off when the bridge charges, `min_amount_out` is
+ * quoted on the gross amount and a shallow pool fails the swap on slippage (the
+ * 12-26/27 resend storm); on when it does not yet, the screens understate the
+ * credit by the fee and quote a slightly lower floor than they could. The fee
+ * itself is always read from the contract (`evmProofFee`): the owner changes it.
  */
-export const EVM_DEPOSIT_PROOF_FEE_ACTIVE = isVscTestnet();
+export const EVM_DEPOSIT_PROOF_FEE_ACTIVE = true;
 
 /**
  * How long a deposit from Ethereum takes to show up on Magi: Ethereum finality

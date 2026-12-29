@@ -43,7 +43,7 @@
 	let finding = $state(false);
 	let refused = $state.raw<{ title: string; why?: string; help?: boolean } | null>(null);
 	let seen = $state.raw<Preview | null>(null);
-	/** A new logo, picked here, and the one it has on Hive Engine. */
+	/** The logo it brings along from Hive Engine, '' for none. Only then one can be picked. */
 	let logo = $state('');
 	let hasLogo = $state<string>();
 	/** Of the services, until the list is there. */
@@ -104,7 +104,7 @@
 		[seen, status, free, refused, typed] = [null, null, 0, null, ''];
 		[logo, hasLogo] = ['', undefined];
 		void heLogo(nameOf(t.symbol)).then((url) => {
-			if (token === t) hasLogo = url;
+			if (token === t) hasLogo = url ?? '';
 		});
 		flow.reset();
 		address(t.symbol, set);
@@ -333,7 +333,11 @@
 			>
 				{#if asks && !signed}
 					{#if seen}
-						<LogoField bind:logo {symbol} now={hasLogo} disabled={!!flow.busy || mending} />
+						{#if hasLogo}
+							<p class="comes"><img src={hasLogo} alt="" /> Its logo comes along.</p>
+						{:else if hasLogo === ''}
+							<LogoField bind:logo {symbol} disabled={!!flow.busy || mending} />
+						{/if}
 						<PreviewCard
 							{m}
 							{me}
@@ -429,6 +433,18 @@
 	}
 	.token:hover {
 		border-color: var(--dash-accent-purple);
+	}
+	.comes {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		margin: 0 0 14px;
+	}
+	.comes img {
+		width: 56px;
+		height: 56px;
+		border-radius: 50%;
+		object-fit: cover;
 	}
 	.begun {
 		flex: none;

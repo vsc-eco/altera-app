@@ -34,7 +34,9 @@ import { fetchPoolRegistry } from '$lib/indexer/poolQueries';
 import { isNativeAsset } from '$lib/pools/assets';
 import { DEX_ROUTER_CONTRACT_ID } from '../../client';
 import { fetchRouterRegistrations } from '$lib/pools/routerRegistry';
+import { firstFromOtherNodes, pageThenOthers } from '$lib/pools/stateFromNodes';
 import type { Coin } from '$lib/sendswap/utils/sendOptions';
+import { loadMigratedIcons, loadOwnLogos, migratedIcon, ownLogo } from './migratedIcons';
 
 /** A custom token that can actually be swapped, with everything the swap
  *  flow needs: the symbol the router routes on, the contract `approve`
@@ -59,10 +61,10 @@ export type CustomToken = {
 	routerRegistered: boolean;
 };
 
-/** Fallback artwork. A custom token carries no icon on chain, so anything we
- *  don't have a logo for gets the Magi mark: it reads as "a token on this
- *  chain" rather than the `unk.svg` error glyph. */
-export const CUSTOM_TOKEN_ICON = '/magi.svg';
+/** What a token without a logo gets: an empty circle. Never the Magi mark, with
+ *  which somebody's token looks like one of ours. */
+export const CUSTOM_TOKEN_ICON =
+	"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Ccircle cx='18' cy='18' r='17.5' fill='%23888' fill-opacity='.15'/%3E%3C/svg%3E";
 
 /**
  * Known token artwork, keyed by lowercase symbol.
@@ -93,14 +95,20 @@ const CUSTOM_TOKEN_ICONS: Readonly<Record<string, string>> = {
 };
 
 /** Artwork for a token symbol, or undefined when we have none — for callers
- *  that keep their own fallback (the pool views' lettered badge). */
-export function knownTokenIcon(symbol: string): string | undefined {
-	return CUSTOM_TOKEN_ICONS[symbol?.toLowerCase()];
+ *  that keep their own fallback (the pool views' lettered badge). What the owner
+ *  set counts first. A token that came over from Hive Engine brings its own (`migratedIcons`), and only its
+ *  contract gets it: pass `contractId` wherever it is known. */
+export function knownTokenIcon(symbol: string, contractId?: string): string | undefined {
+	return (
+		ownLogo(symbol, contractId) ??
+		CUSTOM_TOKEN_ICONS[symbol?.toLowerCase()] ??
+		migratedIcon(symbol, contractId)
+	);
 }
 
-/** Artwork for a token symbol, falling back to the Magi mark. */
-export function customTokenIcon(symbol: string): string {
-	return knownTokenIcon(symbol) ?? CUSTOM_TOKEN_ICON;
+/** Artwork for a token symbol, or an empty circle. */
+export function customTokenIcon(symbol: string, contractId?: string): string {
+	return knownTokenIcon(symbol, contractId) ?? CUSTOM_TOKEN_ICON;
 }
 
 /** Adapt a discovered token to the `Coin` shape the send/swap flows use.
@@ -110,7 +118,7 @@ export function customTokenCoin(token: CustomToken): Coin {
 	return {
 		value: token.symbol,
 		label: token.label,
-		icon: customTokenIcon(token.symbol),
+		icon: customTokenIcon(token.symbol, token.contractId),
 		unit: token.label,
 		decimalPlaces: token.decimals
 	};
@@ -127,6 +135,7 @@ type TokenOverviewRow = {
 	name: string | null;
 	decimals: number | string | null;
 	paused: boolean | null;
+	owner: string | null;
 };
 
 /** Every token the indexer knows about, keyed by contract id. */
@@ -139,11 +148,17 @@ async function fetchTokenOverview(): Promise<Map<string, TokenOverviewRow>> {
 				name
 				decimals
 				paused
+				owner
 			}
 		}
 	`;
 	const data = await hasuraQuery(query, {});
 	const rows = (data?.magi_token_overview ?? []) as TokenOverviewRow[];
+	// A list never waits long for its logos.
+	await Promise.race([
+		Promise.all([loadMigratedIcons(rows.map((row) => row.symbol)), loadOwnLogos(rows)]),
+		new Promise((done) => setTimeout(done, 3_000))
+	]);
 	return new Map(rows.map((row) => [row.contract_id, row]));
 }
 
@@ -161,11 +176,21 @@ type PoolBinding = {
 
 async function fetchPoolTokenBinding(poolContractId: string): Promise<PoolBinding | null> {
 	try {
-		const res = await queryOnce(new GetStateByKeysStore(), {
-			variables: { contractId: poolContractId, keys: [...POOL_BINDING_KEYS] },
+		const keys = [...POOL_BINDING_KEYS];
+		const fromPage = queryOnce(new GetStateByKeysStore(), {
+			variables: { contractId: poolContractId, keys },
 			policy: 'NetworkOnly'
+		}).then((res) => {
+			const answered = res.data?.getStateByKeys;
+			if (answered == null || typeof answered !== 'object') throw new Error('no pool state');
+			return answered as Record<string, unknown>;
 		});
-		const state = (res.data?.getStateByKeys ?? {}) as Record<string, string | null | undefined>;
+		// The page node, then every other listed node (stateFromNodes): a pool
+		// unreadable on the page node alone dropped its token from the list, and
+		// at Swap that refused every swap into or out of it.
+		const state = (await pageThenOthers(fromPage, () =>
+			firstFromOtherNodes(poolContractId, keys, undefined, (s) => s)
+		)) as Record<string, string | null | undefined>;
 
 		// A pool bound to a different (usually superseded) router can't serve
 		// swaps issued against ours.
@@ -253,16 +278,20 @@ async function fetchPoolTokensUncoalesced(): Promise<CustomToken[]> {
 		const marked = await markRouterRegistered(bound);
 
 		const out: CustomToken[] = [];
-		const seen = new Set<string>();
 		for (const { poolContractId, binding, routerRegistered } of marked) {
 			const meta = overview.get(binding.contractId);
 			// A token the indexer doesn't know, or one its owner has paused,
 			// must not be offered: transfers on a paused contract abort.
 			if (!meta || meta.paused) continue;
-			// First pool wins if a symbol somehow has two — the alternative is
-			// showing two identical-looking entries the user can't tell apart.
-			if (seen.has(binding.symbol)) continue;
-			seen.add(binding.symbol);
+			// One entry per symbol: showing two identical-looking entries the user
+			// can't tell apart is worse. The pool the router routes wins,
+			// whatever the registry order; "first wins" let an older, unrouted
+			// pool listed first drop the routed token out of every swap.
+			const at = out.findIndex((t) => t.symbol === binding.symbol);
+			if (at >= 0) {
+				if (out[at].routerRegistered || !routerRegistered) continue;
+				out.splice(at, 1);
+			}
 
 			const decimals = Number(meta.decimals);
 			out.push({
@@ -350,6 +379,8 @@ export async function fetchTransferableTokens(
 
 	const bySymbol = new Map<string, CustomToken>();
 	for (const token of byContract.values()) {
+		// A coin is named by its symbol: a token called like one would stand for it.
+		if (isNativeAsset(token.symbol) || token.symbol === 'hbd_savings') continue;
 		const incumbent = bySymbol.get(token.symbol);
 		if (!incumbent) {
 			bySymbol.set(token.symbol, token);
@@ -379,6 +410,8 @@ export type TokenRegistryEntry = {
 	/** The owner has paused the contract: every transfer on it aborts. Shown
 	 *  (a paused token is still held) but refused as a transfer source. */
 	paused: boolean;
+	/** The account that can mint and switch staking on, as a DID. */
+	owner: string;
 };
 
 /**
@@ -416,8 +449,8 @@ let registryCache: TokenRegistryEntry[] | null = null;
  *
  * Never throws; an empty result is not cached, so the next caller retries.
  */
-export async function fetchTokenRegistry(): Promise<TokenRegistryEntry[]> {
-	if (registryCache) return registryCache;
+export async function fetchTokenRegistry(fresh = false): Promise<TokenRegistryEntry[]> {
+	if (registryCache && !fresh) return registryCache;
 	if (!registryInFlight) {
 		registryInFlight = (async () => {
 			try {
@@ -432,7 +465,8 @@ export async function fetchTokenRegistry(): Promise<TokenRegistryEntry[]> {
 						label: symbol.toUpperCase(),
 						name: row.name ?? symbol.toUpperCase(),
 						decimals: Number(row.decimals ?? 0) || 0,
-						paused: row.paused === true
+						paused: row.paused === true,
+						owner: row.owner ?? ''
 					});
 				}
 				if (rows.length) registryCache = rows;

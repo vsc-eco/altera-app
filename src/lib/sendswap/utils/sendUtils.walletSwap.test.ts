@@ -17,6 +17,11 @@ vi.mock('$lib/magiTransactions/eth/client', async (importOriginal) => ({
 	createClient: () => ({}),
 	signAndBrodcastTransaction: (...args: unknown[]) => sign(...args)
 }));
+// The name is asked on Hive before it is paid: never the live nodes in a test.
+vi.mock('$lib/magiTransactions/dhive', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$lib/magiTransactions/dhive')>()),
+	hiveAccountAnswers: async () => ({ asked: 3, answers: [true, true, true] })
+}));
 vi.mock('$lib/auth/reown', async (importOriginal) => ({
 	...(await importOriginal<typeof import('$lib/auth/reown')>()),
 	wagmiConfig: {}

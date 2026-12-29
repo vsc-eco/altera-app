@@ -58,7 +58,13 @@ import {
 } from '$lib/tokens/customTokens';
 import { assertBtcRecipientAllowed } from './btcAddressGuard';
 import { getCustomTokenTransferOp } from '$lib/magiTransactions/hive/vscOperations/customTokenTransfer';
-import { magiRecipient, magiSettlementMismatch, sameMagiAccount } from './magiRecipient';
+import {
+	ETH_ADDRESS_WRONG,
+	isEthAddress,
+	magiRecipient,
+	magiSettlementMismatch,
+	sameMagiAccount
+} from './magiRecipient';
 import { getHbdAssetName, getHiveAssetName, isVscTestnet } from '../../../client';
 import {
 	accountBalance,
@@ -152,6 +158,7 @@ export async function validateAddress(
 			error: 'No hive account found with this username'
 		};
 	} else if (address.length === 42 && address.startsWith('0x')) {
+		if (!isEthAddress(address)) return { success: false, error: ETH_ADDRESS_WRONG };
 		return {
 			success: true
 		};
@@ -653,6 +660,23 @@ export function resolveSendAssets(
 	};
 }
 
+/**
+ * What the swap page says when send() cannot build the swap it was asked for.
+ *
+ * A swap request builds a swap or nothing. The token list send() reads at this
+ * moment withholds a custom token whose router read failed (customTokens.ts
+ * markRouterRegistered), and the pair then no longer read as a swap: send()
+ * went on to build a plain deposit or transfer of the OUTPUT amount instead,
+ * while Review showed the swap (1 HBD to 3SP asked the wallet for a deposit of
+ * "7525 HIVE"; 3SP to STARPRO for a transfer of the STARPRO amount to oneself).
+ * The same fall-through signed a plain transfer twice before: H1 (HIVE on the
+ * Bitcoin network) and HIVE to HBD on the Hive rail (getNetwork.ts throughHive).
+ * The list is read again on the next try, so trying again is the remedy.
+ */
+export function swapNotBuiltMessage(from: Coin, to: Coin): string {
+	return `Could not confirm the ${from.label} to ${to.label} swap just now, so nothing was sent. Try again.`;
+}
+
 export async function send(
 	details: TxState,
 	auth: Auth,
@@ -661,6 +685,11 @@ export async function send(
 	signal?: AbortSignal | undefined
 ): Promise<Error | { id: string }> {
 	// console.log('start of send() function, details:', details);
+	// Of this press: the pools move the minimum, and the field stays open, during the waits below.
+	const pressMin = details instanceof SwapTxState ? details.minAmountOut : undefined;
+	const pressMaxFee = details instanceof SwapTxState ? details.payoutFeeLimit?.maxFee : undefined;
+	const pressFrom = details.fromAmount;
+	const pressTo = details.toAmount;
 	// Custom tokens are discovered, not listed in the static catalog, so fetch
 	// them at most once per send and only when something actually needs them.
 	let customTokensCache: CustomToken[] | null = null;
@@ -704,15 +733,52 @@ export async function send(
 	}
 	const fromNetwork = details.from!.network;
 	const toNetwork = details.to!.network;
-	const toUsername = details.toUsername;
+	let toUsername = details.toUsername;
+	// The token list was read again just now: amounts were typed for the page's decimals.
+	if (fromCoin.coin.decimalPlaces !== details.from!.coin.decimalPlaces) {
+		const msg = `${fromCoin.coin.label} was read with other decimals than this page shows, so nothing was sent. Reload the page and try again.`;
+		setStatus(msg, true);
+		return new Error(msg);
+	}
+	if (/^0x/i.test(toUsername ?? '') && !isEthAddress(toUsername)) {
+		setStatus(ETH_ADDRESS_WRONG, true);
+		return new Error(ETH_ADDRESS_WRONG);
+	}
+	// A display name typed instead of picked would be paid as hive:<that name>.
+	if (toUsername && /^(hive:|did:pkh:eip155:|$)/.test(getDidFromUsername(toUsername))) {
+		const name = magiRecipient(toUsername, isVscTestnet());
+		if (!name.ok) {
+			setStatus(name.error, true);
+			return new Error(name.error);
+		}
+		// Paid is the account that was checked, not the text ("@bob", "bob ").
+		if (!/^0x/i.test(toUsername)) toUsername = name.did.replace(/^hive:/, '');
+		// Nobody owns a name Hive has no account for; the swap page asks this itself.
+		if (name.did.startsWith('hive:') && !(details instanceof SwapTxState)) {
+			const { hiveAccountExists, isOwnHiveAccount } = await import(
+				'$lib/magiTransactions/bitcoin/swapDeposit'
+			);
+			// No answer in 3 s: as before. A payment does not wait for a slow Hive node.
+			const inTime = new Promise<boolean>((r) => setTimeout(r, 3000, true));
+			if (
+				!isOwnHiveAccount(name.did, auth.value?.did) &&
+				!(await Promise.race([hiveAccountExists(name.did), inTime]).catch(() => true))
+			) {
+				const msg = `There is no Hive account ${toUsername}, so nothing was sent.`;
+				setStatus(msg, true);
+				return new Error(msg);
+			}
+			if (signal?.aborted) return new Error('Transaction canceled by the user.');
+		}
+	}
 	// Resolve send amount — toAmount may lag on deposit/withdraw due to effect timing,
 	// fall back to fromAmount which is always set by the stage components.
-	const raw = details.toAmount;
+	const raw = pressTo;
 	const amount =
 		raw && raw !== '0'
 			? raw
-			: details.fromAmount && details.fromAmount !== '0'
-				? details.fromAmount
+			: pressFrom && pressFrom !== '0'
+				? pressFrom
 				: raw;
 	// Refuse any BTC-mainnet settlement/withdrawal whose recipient is an address
 	// the app generated for this user (their own deposit address). Such a
@@ -762,9 +828,10 @@ export async function send(
 					toCoin: toCoin.coin,
 					fromNetwork: fromNetwork.value,
 					toNetwork: toNetwork.value,
-					fromAmount: details.fromAmount ?? '',
+					fromAmount: pressFrom ?? '',
 					toUsername,
-					minAmountOut: details instanceof SwapTxState ? details.minAmountOut : undefined,
+					minAmountOut: pressMin,
+					payoutMaxFee: pressMaxFee,
 					swapCoins: [...nativeSwapCoins(), ...customTokens.map((t) => t.symbol)],
 					customTokenContractId: customTokens.find((t) => t.symbol === fromCoin.coin.value)
 						?.contractId
@@ -773,6 +840,13 @@ export async function send(
 			if (walletSwap && 'error' in walletSwap) {
 				setStatus(walletSwap.error, true);
 				return new Error(walletSwap.error);
+			}
+			// No swap was built (the coins match, or the input is not on Magi):
+			// getEVMOpType below would move the output asset instead.
+			if (details instanceof SwapTxState && !walletSwap) {
+				const msg = swapNotBuiltMessage(fromCoin.coin, toCoin.coin);
+				setStatus(msg, true);
+				return new Error(msg);
 			}
 			if (walletSwap) {
 				// Same overcharge guard as the Hive wallet path.
@@ -792,6 +866,11 @@ export async function send(
 				}
 				txOps = prepared.ops;
 			} else {
+				if (!isNativeAsset(toCoin.coin.value) && toCoin.coin.value !== Coin.shbd.value) {
+					const msg = `${toCoin.coin.label} can be sent with a Hive login only. Nothing was sent.`;
+					setStatus(msg, true);
+					return new Error(msg);
+				}
 				const evmToDid =
 					toNetwork.value === Network.btcMainnet.value || toNetwork.value === Network.ethMainnet.value
 						? toUsername
@@ -804,8 +883,23 @@ export async function send(
 					new CoinAmount(amount, toCoin.coin),
 					details instanceof WithdrawTxState || details instanceof TransferTxState
 						? details.deductFee
+						: undefined,
+					details instanceof WithdrawTxState || details instanceof TransferTxState
+						? toNetwork.value === Network.btcMainnet.value
+							? { maxFee: details.maxFee?.toString() }
+							: details.evmWithdrawFee
 						: undefined
 				);
+				if (
+					details instanceof TransferTxState &&
+					details.memo &&
+					(sendOp.op === 'transfer' || sendOp.op === 'withdraw')
+				)
+					// as the Hive path: msg= is read by our history, a withdrawal lands on Hive as typed
+					sendOp.payload.memo =
+						sendOp.op === 'withdraw'
+							? details.memo
+							: new URLSearchParams({ msg: details.memo }).toString();
 
 				// A BTC withdrawal's cost grows with the vault coins it spends: size its
 				// rc_limit from a dry run, as the Hive path does. If the node cannot answer,
@@ -938,6 +1032,12 @@ export async function send(
 			(fromOnMagi || (fromOnHiveL1 && fromIsNativeHive));
 		const isSwap = isInternalSwap || isL1ToMagiSwap || isSwapWithExternalSettlement;
 		const needsDeposit = isL1ToMagiSwap || (isSwapWithExternalSettlement && fromOnHiveL1);
+		// Every branch below that is not the swap moves the OUTPUT asset.
+		if (details instanceof SwapTxState && !isSwap) {
+			const msg = swapNotBuiltMessage(fromCoin.coin, toCoin.coin);
+			setStatus(msg, true);
+			return new Error(msg);
+		}
 
 		let sendOp: Operation;
 		// Extra op prepended for the L1→Magi case (the deposit).
@@ -960,11 +1060,8 @@ export async function send(
 			setStatus('Waiting for Hive wallet approval…');
 			// For swap, amount_in must be the from-asset amount (asset_in), e.g. 5 TBD => 5000
 			const fromAmountStr =
-				details.fromAmount && details.fromAmount !== '0' ? details.fromAmount : amount;
-			const minOut =
-				details instanceof SwapTxState && details.minAmountOut
-					? Number(details.minAmountOut)
-					: undefined;
+				pressFrom && pressFrom !== '0' ? pressFrom : amount;
+			const minOut = pressMin ? Number(pressMin) : undefined;
 			if (!hasQuoteMinimum(minOut)) {
 				setStatus(SWAP_NEEDS_QUOTE_MESSAGE, true);
 				return new Error(SWAP_NEEDS_QUOTE_MESSAGE);
@@ -1099,7 +1196,7 @@ export async function send(
 					payoutGasLimit = await ethPayoutGasLimit(
 						auth.value.did,
 						destinationRecipient,
-						BigInt((details as SwapTxState).minAmountOut || '1')
+						BigInt(pressMin || '1')
 					);
 				}
 				setStatus('Waiting for Hive wallet approval…');
@@ -1170,7 +1267,7 @@ export async function send(
 				fromCoin.coin,
 				toCoin.coin,
 				// The exact integer string, not the Number used for the check above.
-				(details as SwapTxState).minAmountOut ?? minOut,
+				pressMin ?? minOut,
 				destinationChain,
 				destinationRecipient,
 				payoutRcLimit,
@@ -1179,7 +1276,8 @@ export async function send(
 				// come back to the Magi balance.
 				needsDeposit,
 				payoutGasLimit,
-				hbdRcLimit
+				hbdRcLimit,
+				pressMaxFee
 			);
 			opType = 'swap';
 		} else if (
@@ -1246,6 +1344,7 @@ export async function send(
 			const carriesFeeFields =
 				details instanceof WithdrawTxState || details instanceof TransferTxState;
 			const deductFee = carriesFeeFields ? details.deductFee : false;
+			const limits = carriesFeeFields ? details.evmWithdrawFee : undefined;
 			const { getEvmUnmapCall, getEvmUnmapOp } = await import(
 				'$lib/magiTransactions/hive/vscOperations/evm'
 			);
@@ -1254,7 +1353,7 @@ export async function send(
 			// by its DID (a contact), so it is cut down here as the EVM wallet
 			// path does (getEVMOpType).
 			const ethTo = toUsername.startsWith('did:') ? toUsername.split(':').at(-1)! : toUsername;
-			const call = getEvmUnmapCall(ethTo, unmapAmount, deductFee || undefined);
+			const call = getEvmUnmapCall(ethTo, unmapAmount, deductFee || undefined, limits);
 			setStatus('Estimating network resources…');
 			const estimate = await estimateCallRc({
 				callerDid: auth.value.did,
@@ -1287,7 +1386,8 @@ export async function send(
 				ethTo,
 				unmapAmount,
 				rcLimit,
-				deductFee || undefined
+				deductFee || undefined,
+				limits
 			);
 		} else if (customToken && fromOnMagi && toOnMagi && !differentCoins) {
 			// Sending a custom token to someone, not swapping it.
@@ -1303,7 +1403,8 @@ export async function send(
 			// set the smallest unit the contract counts in. Where a symbol is
 			// claimed by two contracts (mainnet has two LASSECASH), that list
 			// has already picked one; see `fetchTransferableTokens`.
-			const raw = new CoinAmount(amount, customTokenCoin(customToken)).amount;
+			const coin = customTokenCoin(customToken);
+			const raw = new CoinAmount(amount, coin).amount;
 			opType = 'transfer';
 			setStatus('Waiting for Hive wallet approval…');
 			sendOp = getCustomTokenTransferOp(
@@ -1326,6 +1427,8 @@ export async function send(
 			);
 		}
 
+		// Cancelled during the reads above: the wallet is not asked, maybe beside a next press.
+		if (signal?.aborted) return new Error('Transaction canceled by the user.');
 		const res = await executeTx(auth.value.aioha, [...extraOps, sendOp]);
 		if (res.success) {
 			setStatus('Transaction submitted. You will be notified when your transaction is finished.');
@@ -1359,6 +1462,12 @@ export async function send(
 	}
 
 	if (intermediary == Network.hiveMainnet) {
+		// This rail is a plain Hive transfer of the output coin, never a swap.
+		if (details instanceof SwapTxState) {
+			const msg = swapNotBuiltMessage(fromCoin.coin, toCoin.coin);
+			setStatus(msg, true);
+			return new Error(msg);
+		}
 		if (!auth.value?.aioha)
 			return new Error("Hive Mainnet Transactions via an EVM wallet aren't supported yet.");
 		setStatus('Waiting for Hive wallet approval…');
@@ -1369,7 +1478,8 @@ export async function send(
 				{
 					from: auth.value.username!,
 					to: toUsername,
-					amount: toCoinAmount.toPrettyString(),
+					// not toPrettyString: Hive refuses "1,000.000 HIVE"
+					amount: `${toCoinAmount.toPrettyAmountString()} ${toCoinAmount.getDisplayUnit()}`,
 					memo: details instanceof TransferTxState ? details.memo : ''
 				}
 			] satisfies TransferOperation
@@ -1397,6 +1507,7 @@ export async function send(
 			});
 			return { id: res.result };
 		}
+		setStatus(res.error, true);
 		return new Error(res.error);
 	}
 

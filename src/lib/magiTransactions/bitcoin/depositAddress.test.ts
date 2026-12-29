@@ -98,7 +98,11 @@ beforeEach(() => {
 	vi.stubGlobal(
 		'fetch',
 		vi.fn(async (url: string, init: { headers: Record<string, string>; body: string }) => {
-			expect(url).toBe('/api/gql?service=vsc');
+			if (url !== '/api/gql?service=vsc') {
+				// The Hive head the node heights are measured against.
+				expect(JSON.parse(init.body).method).toBe('condenser_api.get_dynamic_global_properties');
+				return new Response(JSON.stringify({ result: { head_block_number: HEAD } }));
+			}
 			const body = JSON.parse(init.body);
 			expect(body.variables).toEqual({
 				c: 'vsc1BdrQ6EtbQ64rq2PkPd21x4MaLnVRcJj85d',

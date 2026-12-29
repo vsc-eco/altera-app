@@ -80,9 +80,15 @@
 	import {
 		ethPayoutGasLimit,
 		fetchEvmPayoutGas,
+		gasForLimit,
 		payoutArrival,
 		type EvmPayoutGas
 	} from '$lib/magiTransactions/eth/payoutFee';
+	import {
+		estimateBtcUnmapFee,
+		type BtcFeeEstimate
+	} from '$lib/magiTransactions/bitcoin/btcFeeEstimate';
+	import { payoutFeeLimit } from '$lib/sendswap/utils/payoutFeeLimit';
 	import { executeTx } from '$lib/magiTransactions/hive';
 	import { addLocalTransaction } from '$lib/stores/localStorageTxs';
 	import {
@@ -106,6 +112,7 @@
 		hasBtcSwapMinAmountOut,
 		loginHasBtcRefundAddress,
 		hiveAccountExists,
+		isOwnHiveAccount,
 		requestBtcSwapDepositAddress
 	} from '$lib/magiTransactions/bitcoin/swapDeposit';
 
@@ -510,6 +517,55 @@
 			? payoutArrival(evmPayout.minOut, evmPayout.proofFee, payoutGas)
 			: null
 	);
+	// A payout on Bitcoin: its miner fee, as the /swap page reads it.
+	const isBtcPayout = $derived(
+		txState.to?.coin.value === Coin.btc.value &&
+			txState.to.network.value === Network.btcMainnet.value
+	);
+	let btcPayoutFee = $state<BtcFeeEstimate | null>(null);
+	$effect(() => {
+		if (!isBtcPayout) {
+			btcPayoutFee = null;
+			return;
+		}
+		let live = true;
+		const load = () =>
+			estimateBtcUnmapFee().then((est) => {
+				if (live) btcPayoutFee = est;
+			});
+		load();
+		const timer = setInterval(load, 60_000);
+		return () => {
+			live = false;
+			clearInterval(timer);
+		};
+	});
+	/** The most the payout may pay in fees: shown here and on Review, signed as
+	 *  max_fee (payoutFeeLimit). */
+	const feeLimit = $derived.by(() => {
+		const to = txState.to;
+		if (!to || !txState.minAmountOut) return null;
+		const least = Number(txState.minAmountOut);
+		if (evmPayout) {
+			return payoutFeeLimit({
+				coin: to.coin,
+				amount: least - evmPayout.proofFee,
+				...gasForLimit(payoutGas),
+				usdPerUnit: toPriceUsdRaw
+			});
+		}
+		if (!isBtcPayout) return null;
+		return payoutFeeLimit({
+			coin: to.coin,
+			amount: least,
+			fee: btcPayoutFee?.maxSats ?? null,
+			usdPerUnit: toPriceUsdRaw
+		});
+	});
+	$effect(() => {
+		const l = feeLimit ?? undefined;
+		if (txState.payoutFeeLimit?.maxFee !== l?.maxFee) txState.payoutFeeLimit = l;
+	});
 	let swapResult: SwapCalcResult | null = $state(null);
 	// A swap goes out only with a quote (SWAP_NEEDS_QUOTE_MESSAGE), so prices
 	// must not stay unloaded: a failed load is retried (1 s, 2 s), and the
@@ -993,6 +1049,8 @@
 	let btcDepositOpen = $state(false);
 	let btcDepositToggle = $state<(open?: boolean) => void>(() => {});
 	let btcDepositAddress = $state<string | null>(null);
+	/** What the address was made for: its minimum belongs to this amount. */
+	let btcDepositSats = $state(0);
 	let btcDepositLoading = $state(false);
 	let btcDepositError = $state<string | null>(null);
 	// QR code for the mapping-bot deposit address. Encoded as a BIP21
@@ -1001,12 +1059,11 @@
 	let btcDepositQr = $state<string | null>(null);
 	$effect(() => {
 		const addr = btcDepositAddress;
-		const amountStr = txState.fromAmount ?? '0';
 		if (!addr) {
 			btcDepositQr = null;
 			return;
 		}
-		const amountCa = new CoinAmount(amountStr, Coin.btc);
+		const amountCa = new CoinAmount(btcDepositSats, Coin.btc, true);
 		const btcAmount = amountCa.toAmountString();
 		const uri =
 			btcAmount && btcAmount !== '0' ? `bitcoin:${addr}?amount=${btcAmount}` : `bitcoin:${addr}`;
@@ -1180,6 +1237,9 @@
 		return true;
 	}
 
+	/** The latest press that asked for a Bitcoin address: an answer to an earlier
+	 *  one belongs to another receiver and is dropped. */
+	let btcAsk = 0;
 	async function requestSwap() {
 		if (!validateSwap()) return;
 		if (noQuote) {
@@ -1213,6 +1273,11 @@
 				swapLoading = false;
 				return;
 			}
+			const ask = ++btcAsk;
+			// Of this press, not after the waits.
+			const minAmountOut = txState.minAmountOut;
+			const payoutMaxFee = txState.payoutFeeLimit?.maxFee;
+			btcDepositSats = inputAmount.amount;
 			btcDepositAddress = null;
 			btcDepositError = null;
 			btcDepositToggle(true);
@@ -1229,21 +1294,25 @@
 						? await ethPayoutGasLimit(
 								auth.value.did,
 								txState.toUsername!.trim(),
-								BigInt(txState.minAmountOut || '1')
+								BigInt(minAmountOut || '1')
 							)
 						: null;
 				const built = buildBtcSwapInstruction({
 					recipient: txState.toUsername,
 					toCoin: txState.to!.coin.value,
 					toNetwork: txState.to!.network.value,
-					amountSats: inputAmount.amount,
+					amountSats: btcDepositSats,
 					refundTo: btcRefundTo,
-					minAmountOut: txState.minAmountOut,
+					minAmountOut,
 					payoutGasLimit: btcPayoutGasLimit,
+					payoutMaxFee,
 					testnet: isVscTestnet()
 				});
 				if (!built.ok) throw new Error(built.error);
-				if (txState.to!.network.value === Network.hiveMainnet.value) {
+				if (
+					txState.to!.network.value === Network.hiveMainnet.value &&
+					!isOwnHiveAccount(built.recipient, auth.value?.did)
+				) {
 					let exists: boolean;
 					try {
 						exists = await hiveAccountExists(built.recipient);
@@ -1253,14 +1322,15 @@
 					if (!exists)
 						throw new Error(`There is no Hive account ${built.recipient.replace(/^hive:/, '')}.`);
 				}
-				btcDepositAddress = await requestBtcSwapDepositAddress(
+				const address = await requestBtcSwapDepositAddress(
 					built.instruction,
 					isVscTestnet() ? 'testnet' : 'mainnet'
 				);
+				if (ask === btcAsk) btcDepositAddress = address;
 			} catch (err) {
-				btcDepositError = err instanceof Error ? err.message : String(err);
+				if (ask === btcAsk) btcDepositError = err instanceof Error ? err.message : String(err);
 			} finally {
-				btcDepositLoading = false;
+				if (ask === btcAsk) btcDepositLoading = false;
 			}
 			return;
 		}
@@ -1285,9 +1355,8 @@
 		try {
 			const { sendBtcFromConnectedWallet } =
 				await import('$lib/magiTransactions/bitcoin/walletSend');
-			const satsAmount = new CoinAmount(txState.fromAmount ?? '0', Coin.btc).amount;
 			const txHash = await sendBtcFromConnectedWallet({
-				amountSats: satsAmount,
+				amountSats: btcDepositSats,
 				recipient: btcDepositAddress,
 				fallbackAddress: auth.value?.address
 			});
@@ -1321,9 +1390,8 @@
 			const { sendBtcFromSideWallet } = await import(
 				'$lib/magiTransactions/bitcoin/sideBtcWallet'
 			);
-			const satsAmount = new CoinAmount(txState.fromAmount ?? '0', Coin.btc).amount;
 			const txHash = await sendBtcFromSideWallet({
-				amountSats: satsAmount,
+				amountSats: btcDepositSats,
 				recipient: btcDepositAddress,
 				onStage: (stage) => {
 					swapStatus =
@@ -1362,6 +1430,9 @@
 		const toCoinDef = txState.to.coin;
 		const amount = new CoinAmount(txState.fromAmount, fromCoinDef);
 		const caller = auth.value.did;
+		// Of this press, not after the waits below.
+		const minAmountOut = txState.minAmountOut;
+		const payoutMaxFee = txState.payoutFeeLimit?.maxFee;
 
 		// QuickSwap is mainnet→mainnet: the DEX router must settle
 		// the swapped output back to an external chain, not leave it
@@ -1418,7 +1489,7 @@
 						)
 					);
 				}
-				const minOut = txState.minAmountOut ? Number(txState.minAmountOut) : undefined;
+				const minOut = minAmountOut ? Number(minAmountOut) : undefined;
 				// A BTC payout costs ~12,000 RC since the 0.12 BTC contract, over the
 				// fixed 10,000 every such swap failed with: give it the RC the account
 				// has, or say why it cannot pay. A HIVE/HBD input is deposited in this
@@ -1477,14 +1548,16 @@
 						fromCoinDef,
 						toCoinDef,
 						// The exact integer string, not the Number used above.
-						txState.minAmountOut ?? minOut,
+						minAmountOut ?? minOut,
 						destinationChain || undefined,
 						routerRecipient || undefined,
 						payoutRcLimit,
 						// Paid from the Hive wallet (deposited above): a swap that
 						// fails goes back there, not into the Magi balance.
 						isNativeIn,
-						payoutGasLimit
+						payoutGasLimit,
+						undefined,
+						payoutMaxFee
 					)
 				);
 
@@ -1503,7 +1576,8 @@
 						fromCoin: fromCoinDef,
 						toCoin: toCoinDef,
 						amount,
-						minAmountOut: txState.minAmountOut,
+						minAmountOut,
+						payoutMaxFee,
 						destinationChain: destinationChain || undefined,
 						recipient: routerRecipient || undefined
 					},
@@ -1704,8 +1778,9 @@
 				)}
 				{unit}) and the Ethereum gas come out of the amount.
 				{#if payoutLine?.arrives != null && payoutLine.gas != null}
-					Ethereum gas now: {shortUnits(payoutLine.gas, dec)}
-					{unit}. Arrives: about {shortUnits(payoutLine.arrives, dec)}
+					Ethereum gas now: about {shortUnits(payoutLine.gas, dec)}
+					{unit}{feeLimit ? ` (at most ${shortUnits(feeLimit.units, dec)} ${unit})` : ''}. Arrives:
+					about {shortUnits(payoutLine.arrives, dec)}
 					{unit}.
 				{:else if payoutGas.status === 'legacy'}
 					The bridge takes the most the Ethereum gas can cost{evmPayout.coin.value ===
@@ -1717,11 +1792,25 @@
 					usually within minutes.
 				{/if}
 			</p>
+			{#if feeLimit}
+				<p class="receiver-hint">
+					If the gas would cost more than that limit when the payout is sent, the swap does not go
+					through and your coins come back to you.
+				</p>
+			{/if}
 			{#if payoutLine?.heavy}
 				<p class="receiver-hint receiver-warn">
 					Ethereum gas is more than a tenth of this payout: a larger swap loses less to it.
 				</p>
 			{/if}
+		{:else if isBtcPayout && feeLimit}
+			{@const dec = Coin.btc.decimalPlaces}
+			<p class="receiver-hint">
+				Paid on Bitcoin. The miner fee comes out of the amount: {btcPayoutFee
+					? `about ${shortUnits(btcPayoutFee.minSats, dec)} - ${shortUnits(btcPayoutFee.maxSats, dec)} BTC, `
+					: ''}at most {shortUnits(feeLimit.units, dec)} BTC. Above that the swap does not go through
+				and your coins come back to you.
+			</p>
 		{/if}
 	</div>
 
@@ -1975,7 +2064,7 @@
 				<div class="btc-deposit-field">
 					<span class="btc-deposit-label">Amount</span>
 					<Clipboard
-						value={new CoinAmount(txState.fromAmount ?? '0', Coin.btc).toAmountString()}
+						value={new CoinAmount(btcDepositSats, Coin.btc, true).toAmountString()}
 						label="Amount (BTC)"
 						disabled={false}
 					/>

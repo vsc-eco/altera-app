@@ -6,7 +6,9 @@
 	import HiveLogin from '$lib/auth/HiveLogin.svelte';
 	import { vscNetworkId } from '../../../client';
 	import { gqlEndpoints, configuredGqlEndpoints } from '$lib/nodeSelection/select';
+	import { fetchTokenRegistry, knownTokenIcon } from '$lib/tokens/customTokens';
 	import '@vsc.eco/market-widget/styles.css';
+	import '@styles/widgetsLight.css';
 
 	let auth = $derived(getAuth()());
 	let username = $derived(auth.value?.username);
@@ -39,7 +41,10 @@
 		network: (isTestnet ? 'vsc-testnet' : 'vsc-mainnet') as 'vsc-testnet' | 'vsc-mainnet',
 		marketContractId,
 		indexerHasuraUrls,
-		gqlUrls
+		gqlUrls,
+		// patches/vsc-eco-market-widget.patch. Without a logo: the widget's own initials.
+		tokenIcon: (t: { id: string; symbol: string }) =>
+			t.id === 'hive' || t.id === 'hbd' ? undefined : knownTokenIcon(t.symbol, t.id)
 	};
 
 	let host: HTMLDivElement | undefined = $state();
@@ -55,7 +60,9 @@
 		const [react, reactDom, widget] = await Promise.all([
 			import('react'),
 			import('react-dom/client'),
-			import('@vsc.eco/market-widget')
+			import('@vsc.eco/market-widget'),
+			// Knows the logos; never throws. The market never waits long for them.
+			Promise.race([fetchTokenRegistry(), new Promise((done) => setTimeout(done, 3_000))])
 		]);
 		if (!host) return;
 		createElement = react.createElement as unknown as typeof createElement;

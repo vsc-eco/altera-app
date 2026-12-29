@@ -2,6 +2,7 @@ import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 import { verifiedBtcDepositAddress } from './depositAddress';
 import { hasPositiveMinAmountOut } from '$lib/sendswap/utils/minAmountOut';
 import { getDidFromUsername } from '$lib/getAccountName';
+import { ETH_ADDRESS_WRONG, isEthAddress } from '$lib/sendswap/utils/magiRecipient';
 import {
 	BTC_SENDER_REFUNDS_ACTIVE,
 	DEPOSIT_SWAP_REFUNDS_ACTIVE,
@@ -51,6 +52,10 @@ export type BtcSwapInstructionInput = {
 	senderRefunds?: boolean;
 	/** An ETH payout's Ethereum gas limit (ethPayoutGasLimit), when estimated. */
 	payoutGasLimit?: number | null;
+	/** The most an Ethereum payout may pay for gas, in wei (payoutFeeLimit). The
+	 *  payout comes an hour or more after this is signed for. A contract from
+	 *  before max_fee ignores it. */
+	payoutMaxFee?: string | null;
 	/**
 	 * Which Bitcoin network this instruction is for, so a refund address on the
 	 * other one is caught here instead of at the mapping bot. Omitted: unchecked.
@@ -259,8 +264,8 @@ export function buildBtcSwapInstruction(input: BtcSwapInstructionInput): BtcSwap
 		// The BTC contract pays a user identity: an Ethereum address as its DID,
 		// which the router pays at the address.
 		const addr = raw.replace(/^did:pkh:eip155:1:/i, '');
-		if (!/^0x[0-9a-fA-F]{40}$/.test(addr) || /^0x0{40}$/.test(addr)) {
-			return { ok: false, error: 'Enter an Ethereum address to receive on Ethereum.' };
+		if (!isEthAddress(addr) || /^0x0{40}$/.test(addr)) {
+			return { ok: false, error: ETH_ADDRESS_WRONG };
 		}
 		return finishBtcSwapInstruction(
 			input,
@@ -328,6 +333,7 @@ function finishBtcSwapInstruction(
 	if (destinationChain === 'ETH' && input.toCoin === Coin.eth.value && input.payoutGasLimit) {
 		params.set('payout_gas_limit', String(input.payoutGasLimit));
 	}
+	if (destinationChain === 'ETH' && input.payoutMaxFee) params.set('max_fee', input.payoutMaxFee);
 
 	if (senderRefunds) {
 		// The contract refunds the address that sent the BTC (the mapping bot
@@ -434,20 +440,61 @@ export async function requestBtcSwapDepositAddress(
 }
 
 /**
+ * True when `name` is the connected Hive account itself (`callerDid`
+ * hive:<name>): it signed in, so Hive has it, and asking the Hive nodes again
+ * only adds a way to refuse when they are slow.
+ */
+export function isOwnHiveAccount(name: string, callerDid: string | undefined | null): boolean {
+	if (!callerDid?.startsWith('hive:')) return false;
+	const bare = (s: string) =>
+		s
+			.trim()
+			.replace(/^hive:/, '')
+			.replace(/^@/, '')
+			.toLowerCase();
+	return bare(name) !== '' && bare(name) === bare(callerDid);
+}
+
+/**
  * Whether a Hive account exists. A payout to a name Hive has no account for
  * fails at the gateway and holds every Hive withdrawal behind it (NEW-GW-2), so
- * an address is never issued for one. Throws if Hive cannot be asked.
+ * an address is never issued for one.
+ *
+ * Every listed Hive node is asked (5 s each, all at once), and the
+ * answer is the one at least two of them give with fewer saying otherwise (one
+ * when only one node is listed, as on the testnet). One node alone used to
+ * decide, and a wrong or lagging one could take a typo for an account. Throws when Hive cannot be asked
+ * or the nodes do not agree. `getAccounts`: the caller's own single source.
  */
 export async function hiveAccountExists(
 	name: string,
 	getAccounts?: (names: string[]) => Promise<unknown[]>
 ): Promise<boolean> {
-	const lookup =
-		getAccounts ??
-		(async (names: string[]) => {
-			const { DHive } = await import('$lib/magiTransactions/dhive');
-			return DHive.database.getAccounts(names);
-		});
-	const found = await lookup([name.replace(/^hive:/, '').replace(/^@/, '')]);
-	return Array.isArray(found) && found.length > 0;
+	const bare = name.replace(/^hive:/, '').replace(/^@/, '');
+	if (getAccounts) {
+		const found = await getAccounts([bare]);
+		return Array.isArray(found) && found.length > 0;
+	}
+	const { hiveAccountAnswers } = await import('$lib/magiTransactions/dhive');
+	const { asked, answers } = await hiveAccountAnswers(
+		bare,
+		(got, open, n) => accountVerdict(got, open, n) !== null
+	);
+	const v = accountVerdict(answers, 0, asked);
+	if (v === null) throw new Error(`The Hive nodes did not agree whether ${bare} exists.`);
+	return v;
+}
+
+/**
+ * The agreed answer, or null while there is none: at least two nodes (one when
+ * only one is listed) and more than the others could still say, counting every
+ * node not yet answered (`open`) as the other side.
+ */
+export function accountVerdict(answers: boolean[], open: number, asked: number): boolean | null {
+	const need = Math.min(2, asked);
+	const yes = answers.filter(Boolean).length;
+	const no = answers.length - yes;
+	if (need > 0 && yes >= need && yes > no + open) return true;
+	if (need > 0 && no >= need && no > yes + open) return false;
+	return null;
 }

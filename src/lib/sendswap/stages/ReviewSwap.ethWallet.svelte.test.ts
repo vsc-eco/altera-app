@@ -16,6 +16,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { SwapTxState } from '$lib/sendswap/utils/txState.svelte';
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
+import { get } from 'svelte/store';
 
 const HIVE_LOGIN = {
 	status: 'authenticated',
@@ -42,17 +43,30 @@ const BTC_LOGIN = {
 let auth: unknown = HIVE_LOGIN;
 vi.mock('$lib/auth/store', () => ({ getAuth: () => () => auth }));
 
+/** Whether the DEPLOYED bridge charges a deposit its proving fee
+ *  (DEPOSIT-PROOFFEE-1; testnet first, so the app reads a constant). */
+let feeActive = false;
+vi.mock('$lib/constants', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$lib/constants')>()),
+	get EVM_DEPOSIT_PROOF_FEE_ACTIVE() {
+		return feeActive;
+	}
+}));
+
 const VAULT = '0x88161a75f8519d0d333c83012df78ada5fff796a';
 const DC = '0xc55F271dB1f0Ac7D5FF2FBC08c104CF05343ED08';
 // MagiDepositV2 for VAULT (cast compute-address; magiDeposit.test.ts pins it).
 const DC2 = '0x1FE57160EDd735aC8c8255DB70EBF6AF3a5b88Af';
 /** What the bridge names as its MagiDepositV2: null = none yet. */
 let dcV2: string | null = null;
+/** The active vault the nodes name at the moment of the read. */
+let vaultNow = VAULT;
+const NEXT_VAULT = '0x2222222222222222222222222222222222222222';
 
 // The Reown route: the login's own wallet, through wagmi.
 const sendViaReown = vi.fn();
 vi.mock('$lib/magiTransactions/eth/bridgeDeposit', () => ({
-	fetchActiveVaultAddress: async () => VAULT,
+	fetchActiveVaultAddress: async () => vaultNow,
 	fetchDepositContractAddress: async () => DC,
 	fetchDepositContractV2Address: async () => dcV2,
 	sendBridgeDepositFromWallet: (...a: unknown[]) => sendViaReown(...a),
@@ -63,13 +77,26 @@ vi.mock('$lib/magiTransactions/eth/bridgeDeposit', () => ({
 const sendVaultSwap = vi.fn();
 const sendMagiDeposit = vi.fn();
 let installed: { id: string; name: string; provider: unknown }[] = [];
+/** The account the wallet names when it is asked (chooseAccount -> onAccount).
+ *  Not the login: a Hive login has a browser wallet sign beside it. */
+const SIGNER = '0x6266b79f55A3F0873e6d92FE76D33233ffCcbAeC';
+/** As production does, the sends report the signing account before broadcasting;
+ *  the resend guard is keyed by it. */
+const reportSigner = (opts: unknown) =>
+	(opts as { onAccount?: (a: string) => void } | undefined)?.onAccount?.(SIGNER);
 vi.mock('$lib/magiTransactions/eth/magiDeposit', () => ({
 	watchBrowserWallets: (onChange: (w: unknown[]) => void) => {
 		onChange(installed);
 		return () => {};
 	},
-	sendVaultSwapFromBrowserWallet: (...a: unknown[]) => sendVaultSwap(...a),
-	sendMagiDepositFromBrowserWallet: (...a: unknown[]) => sendMagiDeposit(...a)
+	sendVaultSwapFromBrowserWallet: (...a: unknown[]) => {
+		reportSigner(a[4]);
+		return sendVaultSwap(...a);
+	},
+	sendMagiDepositFromBrowserWallet: (...a: unknown[]) => {
+		reportSigner(a[5]);
+		return sendMagiDeposit(...a);
+	}
 }));
 
 // The phone route: a WalletConnect session whose provider signs. Mocked at the
@@ -110,7 +137,8 @@ vi.mock('$lib/magiTransactions/dhive', () => ({
 }));
 
 const { default: Harness } = await import('$lib/sendswap/testing/ReviewSwapHarness.svelte');
-const { evmMinDeposit } = await import('$lib/stores/currentBalance');
+const { evmMinDeposit, evmProofFee } = await import('$lib/stores/currentBalance');
+const { pendingEvmDeposits } = await import('$lib/magiTransactions/eth/pendingDeposits');
 
 const METAMASK = { id: 'io.metamask', name: 'MetaMask', provider: { request: async () => null } };
 /** The wallet's provider arrives through a `$state` array, so the component
@@ -137,7 +165,12 @@ const INSTRUCTION =
 beforeEach(() => {
 	auth = HIVE_LOGIN;
 	installed = [METAMASK];
+	vaultNow = VAULT;
 	evmMinDeposit.set({ eth: 1_000_000_000_000_000, usdc: 1_000_000 });
+	evmProofFee.set({ eth: 0, usdc: 0 });
+	feeActive = false;
+	localStorage.clear();
+	pendingEvmDeposits.set([]);
 	sendViaReown.mockReset();
 	sendVaultSwap.mockReset();
 	sendMagiDeposit.mockReset();
@@ -152,8 +185,21 @@ beforeEach(() => {
 	getAccounts.mockImplementation(async (names: string[]) => names.map((name) => ({ name })));
 });
 
+/** Tick "I understand this takes about 30 minutes": a swap paid from Ethereum
+ *  is held until the ~30 minute wait is acknowledged (the resend storm of
+ *  12-26/27), so every press of Swap goes through this. */
+const acknowledgeTheWait = async () => {
+	// Absent on a route that is not paid from Ethereum at all (a Reown Bitcoin
+	// login), which still has to reach Confirm and be refused there.
+	const box = screen.queryByLabelText(/I understand this takes about 30 minutes/);
+	if (box) await fireEvent.click(box);
+	return box;
+};
+
 const clickSwap = async () => {
 	const btn = await screen.findByRole('button', { name: 'Swap' });
+	await acknowledgeTheWait();
+	await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
 	await fireEvent.click(btn);
 };
 
@@ -268,7 +314,10 @@ describe('ReviewSwap: a swap paid from Ethereum by a Hive login', () => {
 		await screen.findByText(/A wallet on your phone signs the transfer/);
 		expect(screen.queryByText(/No Ethereum wallet was found in this browser/)).toBeNull();
 		const btn = await screen.findByRole('button', { name: 'Swap' });
-		expect((btn as HTMLButtonElement).disabled).toBe(false);
+		// Pressable once the ~30 minute wait is acknowledged — the point being
+		// that the route is offered at all, not refused as a dead end.
+		await acknowledgeTheWait();
+		await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
 	});
 
 	/** The phone route must go through the side-wallet guard like any other,
@@ -284,6 +333,19 @@ describe('ReviewSwap: a swap paid from Ethereum by a Hive login', () => {
 		// injected wallet (there are none).
 		const [, , , provider] = sendVaultSwap.mock.calls[0];
 		expect(provider).toBe(wcProvider);
+	});
+
+	it('a vault rotation while the phone pairs: the vault named after pairing is paid', async () => {
+		installed = [];
+		connectPhone.mockImplementation(async () => {
+			vaultNow = NEXT_VAULT; // the bridge rotated while the user found the phone
+			return wcProvider;
+		});
+		render(Harness, { txState: swapState(), next: vi.fn(), goHome: vi.fn() });
+		await screen.findByText(/A wallet on your phone signs the transfer/);
+		await clickSwap();
+		await waitFor(() => expect(sendVaultSwap).toHaveBeenCalledTimes(1));
+		expect(sendVaultSwap.mock.calls[0][1]).toBe(NEXT_VAULT);
 	});
 
 	/**
@@ -447,6 +509,95 @@ describe('ReviewSwap: a swap paid from Ethereum by a Hive login', () => {
 		await clickSwap();
 		await waitFor(() => expect(sideWallet).toHaveBeenCalledWith('io.metamask'));
 		expect(connectPhone).not.toHaveBeenCalled();
+	});
+});
+
+/**
+ * The 12-26/27 resend storm: 24 USDC->HIVE swaps from one wallet in a day, the
+ * copies failing on slippage against a shallow pool and each refunded to
+ * Ethereum about 0.4 USDC lighter. Two things stand in their way now.
+ */
+describe('ReviewSwap: the wait, and the swap already in flight', () => {
+	it('will not sign until the ~30 minute wait is acknowledged', async () => {
+		render(Harness, { txState: swapState(), next: vi.fn(), goHome: vi.fn() });
+		const btn = await screen.findByRole('button', { name: 'Swap' });
+		expect((btn as HTMLButtonElement).disabled).toBe(true);
+		expect(text(screen.getByTestId('evm-deposit-wait'))).toContain('Do not send it again');
+		await fireEvent.click(btn);
+		expect(sendVaultSwap).not.toHaveBeenCalled();
+
+		await acknowledgeTheWait();
+		await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
+		await fireEvent.click(btn);
+		await waitFor(() => expect(sendVaultSwap).toHaveBeenCalledTimes(1));
+	});
+
+	it('remembers what it sent, keyed by the wallet that signed it', async () => {
+		render(Harness, { txState: swapState(), next: vi.fn(), goHome: vi.fn() });
+		await clickSwap();
+		await waitFor(() => expect(sendVaultSwap).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(get(pendingEvmDeposits)).toHaveLength(1));
+		expect(get(pendingEvmDeposits)[0]).toMatchObject({
+			// chooseAccount's answer, reported by the wallet itself (onAccount):
+			// the login is a Hive one, so its own address is not the signer.
+			wallet: SIGNER.toLowerCase(),
+			kind: 'swap',
+			asset: Coin.eth.value,
+			txHash: '0x' + 'a'.repeat(64),
+			to: 'innopay'
+		});
+	});
+
+	/** Keyed by the wallet, so this uses the login that IS one: a Hive login's
+	 *  signer is only known once its browser wallet has named itself. */
+	it('asks before a second swap from the same wallet, and signs it only if told to', async () => {
+		auth = EVM_LOGIN;
+		pendingEvmDeposits.set([
+			{
+				wallet: EVM_ADDR.toLowerCase(),
+				txHash: '0x' + 'd'.repeat(64),
+				asset: Coin.eth.value,
+				amount: 5_000_000_000_000_000,
+				net: 5_000_000_000_000_000,
+				sentAt: Date.now() - 4 * 60_000,
+				kind: 'swap'
+			}
+		]);
+		render(Harness, { txState: swapState(), next: vi.fn(), goHome: vi.fn() });
+		// The wait is on screen as a wait, not as a failure.
+		expect(text(await screen.findByTestId('pending-evm-deposits'))).toContain(
+			'Arriving on Magi in about 26 minutes'
+		);
+
+		await clickSwap();
+		expect(await screen.findByText(/You already have one of these in progress/)).toBeTruthy();
+		expect(sendViaReown).not.toHaveBeenCalled();
+
+		// Cancel is the way out, and it signs nothing.
+		await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+		await waitFor(() =>
+			expect(screen.queryByText(/You already have one of these in progress/)).toBeNull()
+		);
+		expect(sendViaReown).not.toHaveBeenCalled();
+
+		// Asked again and answered "anyway", it goes.
+		await fireEvent.click(await screen.findByRole('button', { name: 'Swap' }));
+		await fireEvent.click(await screen.findByRole('button', { name: /Send another anyway/ }));
+		await waitFor(() => expect(sendViaReown).toHaveBeenCalledTimes(1));
+	});
+
+	it('shows what the proving fee takes out of the payment, and what is swapped', async () => {
+		feeActive = true;
+		evmProofFee.set({ eth: 50_000_000_000_000, usdc: 150_000 });
+		render(Harness, {
+			txState: swapState({ from: Coin.usdc, amount: '15' }),
+			next: vi.fn(),
+			goHome: vi.fn()
+		});
+		const rows = await screen.findByText('Bridge proving fee');
+		expect(text(rows.parentElement as HTMLElement)).toContain('0.15 USDC');
+		const swapped = await screen.findByText('Swapped');
+		expect(text(swapped.parentElement as HTMLElement)).toContain('14.85 USDC');
 	});
 });
 

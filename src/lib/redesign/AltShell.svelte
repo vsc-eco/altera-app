@@ -15,6 +15,9 @@
 	import { openConnect } from '$lib/auth/connectModal';
 	import { switchUserPanelOpen } from '$lib/auth/switchUserStore';
 	import { isPublicRoute } from './publicRoutes';
+	import { deskOf } from '$lib/approvals/approvals';
+	import { filesOpen } from '$lib/migrate/files';
+	import { isVscTestnet } from '../../client';
 	import { FREE_RC_ALLOWANCE, compactCount, formatAmountGrouped, maxRc } from '$lib/calc';
 	import { onMount, type Snippet } from 'svelte';
 
@@ -183,10 +186,28 @@
 		 */
 		{ href: '/stake', title: 'Stake HBD', hint: 'Earn yield on your HBD' }
 	];
-	const marketItems = [
+	/** The account signs for magi.dao. Looked up when the menu opens, as few people do. */
+	let decides = $state(false);
+	let lookedUp: string | undefined;
+	$effect(() => {
+		const me = auth.value?.username;
+		if (menu !== 'market' || !filesOpen() || lookedUp === me) return;
+		[lookedUp, decides] = [me, false];
+		if (!me) return;
+		deskOf(me).then(
+			(d) => {
+				if (lookedUp === me) decides = d.mine !== 'no';
+			},
+			() => (lookedUp = undefined)
+		);
+	});
+	const marketItems = $derived([
 		{ href: '/custom-tokens', title: 'Magi Tokens / NFTs', hint: 'What you hold' },
-		{ href: '/market', title: 'Magi Market', hint: 'Buy and sell' }
-	];
+		{ href: '/market', title: 'Magi Market', hint: 'Buy and sell' },
+		...(decides
+			? [{ href: '/approvals', title: 'Approvals', hint: 'Tokens that wait for you' }]
+			: [])
+	]);
 
 	/**
 	 * Does this device have a pointer that can hover?
@@ -435,6 +456,12 @@
 						href="/witness-assistant"
 					>
 						Witnesses
+					</a>
+				{/if}
+				<!-- For everybody, connected or not. The live site shows it once moving is open. -->
+				{#if filesOpen() || isVscTestnet() || /(^|[.-])dev\./.test(page.url.hostname)}
+					<a class={['nav-item', { active: isActive('/migrate') }]} href="/migrate">
+						Migrate from Hive Engine to Magi
 					</a>
 				{/if}
 
@@ -722,6 +749,17 @@
 		text-decoration: none;
 		cursor: pointer;
 		white-space: nowrap;
+	}
+	/* So that the last, long one still fits the row on a laptop. */
+	@media (min-width: 561px) and (max-width: 1535px) {
+		.nav-item {
+			padding: 8px 11px;
+		}
+	}
+	@media (min-width: 561px) and (max-width: 1400px) {
+		.nav-item {
+			padding: 8px 7px;
+		}
 	}
 	.nav-item:hover {
 		background: var(--alt-chip);

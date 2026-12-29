@@ -23,16 +23,17 @@ import {
 } from '$lib/calc';
 import { numberFormatLanguage } from '$lib/constants';
 
-/** What the payout's own chain takes, in the output's smallest units. */
+/** What the payout's own chain takes, in the output's smallest units. `limit` is
+ *  the most it may take, signed with the swap (payoutFeeLimit). */
 export type PayoutNetworkFee =
 	/** Ethereum: the bridge's ZK proof fee and the gas; `gas` null while the
 	 *  bridge cannot price it. */
-	| { kind: 'eth'; proof: number; gas: number | null }
+	| { kind: 'eth'; proof: number; gas: number | null; limit?: number }
 	/** Bitcoin: the miner fee, a range over the inputs the payout may spend. */
-	| { kind: 'btc'; low: number; high: number }
+	| { kind: 'btc'; low: number; high: number; limit?: number }
 	/** Bitcoin, its fee rate not read yet (or unreadable): the total says so
 	 *  rather than leave the fee out. */
-	| { kind: 'btc-pending' };
+	| { kind: 'btc-pending'; limit?: number };
 
 export type FeeRowKey = 'protocol' | 'slip' | 'altera' | 'network' | 'total';
 
@@ -44,6 +45,9 @@ export interface FeeRow {
 	/** "$0.45", "$0.01 - $0.02", "$0.15 + gas" (each screen puts its own ≈ before it); null when not priced. */
 	usd: string | null;
 	hint: string;
+	/** The network fee's row: "at most 1.15 USDC (≈ $1.15)", the limit signed
+	 *  with the swap. */
+	limit?: string;
 }
 
 export interface SwapFeeRowsInput {
@@ -135,7 +139,13 @@ export function swapFeeRows(p: SwapFeeRowsInput): FeeRow[] {
 		centsHigh = centsHigh == null || hi == null ? null : centsHigh + hi;
 	};
 	/** A row of one amount, already in shown units. */
-	const shownRow = (key: FeeRowKey, label: string, s: bigint, hint: string) => {
+	const shownRow = (
+		key: FeeRowKey,
+		label: string,
+		s: bigint,
+		hint: string,
+		extra: Pick<FeeRow, 'limit'> = {}
+	) => {
 		const c = cents(s);
 		totalLow += s;
 		totalHigh += s;
@@ -145,7 +155,8 @@ export function swapFeeRows(p: SwapFeeRowsInput): FeeRow[] {
 			label,
 			value: withUnit(s),
 			usd: c == null || s === 0n ? null : `${usdText(c, s)}`,
-			hint
+			hint,
+			...extra
 		});
 	};
 	const single = (key: FeeRowKey, label: string, units: bigint, hint: string) =>
@@ -186,6 +197,21 @@ export function swapFeeRows(p: SwapFeeRowsInput): FeeRow[] {
 	}
 
 	const n = p.network;
+	// The limit is on what the chain takes; the bridge's proof fee is a fixed
+	// amount beside it, so the row's own "at most" is the two together.
+	const limitUnits = n?.limit ? n.limit + (n.kind === 'eth' ? n.proof : 0) : 0;
+	const limited: Pick<FeeRow, 'limit'> = {};
+	let limitNote = '';
+	if (limitUnits > 0) {
+		const s = q(limitUnits);
+		const c = cents(s);
+		const text = new Intl.NumberFormat(numberFormatLanguage, {
+			maximumFractionDigits: shown
+		}).format(Number(s) / 10 ** shown);
+		limited.limit = `at most ${text} ${p.unit}${c == null ? '' : ` (≈ ${usdText(c, s)})`}`;
+		limitNote =
+			' If it would cost more than the limit when it is sent, the swap does not go through and your coins come back to you.';
+	}
 	if (n?.kind === 'eth') {
 		const proof = q(n.proof);
 		if (n.gas != null) {
@@ -194,7 +220,8 @@ export function swapFeeRows(p: SwapFeeRowsInput): FeeRow[] {
 				'network',
 				'ETH network fee',
 				proof + gas,
-				`Paid on Ethereum for the payout: the bridge's ZK proof fee (${withUnit(proof)}) and the gas at today's price (${withUnit(gas)}), both taken out of what it sends. The gas is the bridge's expected cost and is not refunded.`
+				`Paid on Ethereum for the payout: the bridge's ZK proof fee (${withUnit(proof)}) and the gas at today's price (${withUnit(gas)}), both taken out of what it sends. The gas is the bridge's expected cost and is not refunded.${limitNote}`,
+				limited
 			);
 		} else {
 			plusGas = true;
@@ -207,7 +234,8 @@ export function swapFeeRows(p: SwapFeeRowsInput): FeeRow[] {
 				label: 'ETH network fee',
 				value: `${withUnit(proof)} + gas`,
 				usd: c == null ? null : `${usdText(c, proof)} + gas`,
-				hint: `Paid on Ethereum for the payout: the bridge's ZK proof fee (${withUnit(proof)}) and the gas, priced when the bridge sends. Both come out of what it sends.`
+				hint: `Paid on Ethereum for the payout: the bridge's ZK proof fee (${withUnit(proof)}) and the gas, priced when the bridge sends. Both come out of what it sends.${limitNote}`,
+				...limited
 			});
 		}
 	} else if (n?.kind === 'btc') {
@@ -228,7 +256,10 @@ export function swapFeeRows(p: SwapFeeRowsInput): FeeRow[] {
 					: cl === ch
 						? `${usdText(cl, lo)}`
 						: `${usdText(cl, lo)} - ${usdText(ch, hi)}`,
-			hint: "Bitcoin's miner fee for the payout, taken out of what is sent. A range because it depends on how many coins the bridge spends; the bridge sets it when it sends."
+			hint:
+				"Bitcoin's miner fee for the payout, taken out of what is sent. A range because it depends on how many coins the bridge spends; the bridge sets it when it sends." +
+				limitNote,
+			...limited
 		});
 	}
 
@@ -238,7 +269,10 @@ export function swapFeeRows(p: SwapFeeRowsInput): FeeRow[] {
 			label: 'BTC network fee',
 			value: '-',
 			usd: null,
-			hint: "Bitcoin's miner fee for the payout, taken out of what is sent. Its rate has not been read yet."
+			hint:
+				"Bitcoin's miner fee for the payout, taken out of what is sent. Its rate has not been read yet." +
+				limitNote,
+			...limited
 		});
 	}
 

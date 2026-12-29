@@ -9,6 +9,7 @@
 	import moment from 'moment';
 	import AddLiquidityPopup from './AddLiquidityPopup.svelte';
 	import PoolRevenuePanel from './PoolRevenuePanel.svelte';
+	import ListingPanel from './ListingPanel.svelte';
 	import RemoveLiquidityPopup from './RemoveLiquidityPopup.svelte';
 	import { untrack } from 'svelte';
 	import SidePopup from '$lib/components/SidePopup.svelte';
@@ -43,7 +44,11 @@
 			? 'Deprecated pool - adding liquidity is disabled'
 			: unregistered
 				? registrationHint(
-						{ registered: false, missing: pool.registrationMissing },
+						{
+							registered: false,
+							missing: pool.registrationMissing,
+							from: pool.registrationFrom
+						},
 						pool.pair
 					)
 				: undefined
@@ -311,6 +316,8 @@
 			{/if}
 		</div>
 	</div>
+
+	<ListingPanel {pool} />
 
 	<div class="summary">
 		<div class="stat">

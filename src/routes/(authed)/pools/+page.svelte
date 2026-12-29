@@ -5,7 +5,9 @@
 
 	/** The redesign splits Pools out of the swap page, so the old
 	 *  `/swap?tab=custom-pools` link lands here with `?kind=custom`. */
-	const defaultTab = $derived(page.url.searchParams.get('kind') === 'custom' ? 'custom' : 'standard');
+	const defaultTab = $derived(
+		page.url.searchParams.get('kind') === 'custom' ? 'custom' : 'standard'
+	);
 </script>
 
 <svelte:head>
@@ -32,7 +34,7 @@
 <!-- Pools with a Magi custom token on one side. Same table, same actions —
      split out only so they don't crowd the core HIVE/HBD/BTC pools. -->
 {#snippet customContent()}
-	<PoolsContent kind="custom" />
+	<PoolsContent kind="custom" add={page.url.searchParams.get('add')} />
 {/snippet}
 
 <style lang="scss">

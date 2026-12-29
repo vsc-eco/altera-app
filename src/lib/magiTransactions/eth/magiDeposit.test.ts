@@ -103,10 +103,13 @@ function fakeWallet(o: {
 	usdc?: Record<string, bigint>;
 	allowance?: bigint;
 	cap?: bigint; // the spending cap the user typed on the approve screen
+	/** The endpoint answers nothing any more once the payment is out. */
+	silentAfterSend?: boolean;
 	speedUp?: number; // replace the n-th sent transaction (0-based) with a new hash
 	allowanceLag?: number; // reads of the allowance that still show the old value after an approve
 	estimateLag?: number; // deposit simulations that still revert after an approve (a lagging node)
 	code?: string;
+	walletCode?: string; // of the paying account, 'unread': the question fails
 	gasPrice?: bigint;
 }) {
 	const calls: Call[] = [];
@@ -187,6 +190,10 @@ function fakeWallet(o: {
 					if (o.switchChain !== 'ignore') chainId = (p0 as unknown as { chainId: string }).chainId;
 					return null;
 				case 'eth_getCode':
+					if ((params?.[0] as string) in eth) {
+						if (o.walletCode === 'unread') throw new Error('fetch failed');
+						return o.walletCode ?? '0x';
+					}
 					return o.code ?? '0x6080604052';
 				case 'eth_getBalance':
 					return '0x' + (eth[getAddress(params?.[0] as string)] ?? 0n).toString(16);
@@ -228,6 +235,7 @@ function fakeWallet(o: {
 					return hash;
 				}
 				case 'eth_getTransactionReceipt': {
+					if (o.silentAfterSend) throw new Error('fetch failed');
 					const t = txs.get(params?.[0] as string);
 					return t && t.status !== 'replaced' ? { status: t.status } : null;
 				}
@@ -506,6 +514,14 @@ describe('sendMagiDepositFromBrowserWallet', () => {
 		);
 	});
 
+	it('the endpoint is silent after the payment went out: it is named, not called a failure', async () => {
+		const f = fakeWallet({ silentAfterSend: true });
+		await expect(send('0.005', Coin.eth, f.wallet)).rejects.toThrow(
+			/^Your transaction 0xa+1 was sent, .*fetch failed.* before you try again; an approval alone moves no money\.$/
+		);
+		expect(f.sends()).toHaveLength(1);
+	});
+
 	it('exactly the amount (and its gas) is enough', async () => {
 		const f = fakeWallet({ usdc: { [FROM]: 1_000_000n } });
 		await expect(send('1', Coin.usdc, f.wallet)).resolves.toMatch(/^0x/);
@@ -620,12 +636,13 @@ describe('sendVaultSwapFromBrowserWallet', () => {
 		const f = fakeWallet({ chainId: '0xaa36a7' });
 		const hash = await swap('0.005', f.wallet);
 		expect(hash).toBe('0x' + '1'.padStart(64, 'a'));
-		expect(f.calls.map((c) => c.method).slice(0, 8)).toEqual([
+		expect(f.calls.map((c) => c.method).slice(0, 9)).toEqual([
 			'wallet_requestPermissions',
 			'eth_requestAccounts',
 			'eth_chainId',
 			'wallet_switchEthereumChain',
 			'eth_chainId',
+			'eth_getCode',
 			'eth_getBalance',
 			'eth_estimateGas',
 			'eth_gasPrice'
@@ -658,6 +675,18 @@ describe('sendVaultSwapFromBrowserWallet', () => {
 		const f = fakeWallet({});
 		await expect(swap('0.005', f.wallet, Coin.eth, '   ')).rejects.toThrow(/no instructions/i);
 		expect(f.sends()).toHaveLength(0);
+	});
+
+	it('refuses a contract wallet (the bridge cannot read its ETH); a delegated account pays', async () => {
+		const safe = fakeWallet({ walletCode: '0x6080604052' });
+		await expect(swap('0.005', safe.wallet)).rejects.toThrow(/is a contract wallet/);
+		expect(safe.sends()).toHaveLength(0);
+		const delegated = fakeWallet({ walletCode: '0xef0100' + '11'.repeat(20) });
+		await swap('0.005', delegated.wallet);
+		expect(delegated.sends()).toHaveLength(1);
+		const unread = fakeWallet({ walletCode: 'unread' });
+		await expect(swap('0.005', unread.wallet)).rejects.toThrow(/could not be checked just now/);
+		expect(unread.sends()).toHaveLength(0);
 	});
 
 	// Checked before the signature, as the deposit path does: the amount is the

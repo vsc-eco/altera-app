@@ -443,7 +443,10 @@ export async function getHiveSwapOp(
 	payoutGasLimit?: number | null,
 	/** For an HBD input drawn from the Magi balance: size it with
 	 *  `hbdSwapRcLimit` (rcSizing.ts re-exports it). See `hiveSwapRcLimit`. */
-	hbdRcLimit?: number
+	hbdRcLimit?: number,
+	/** The most a payout on Bitcoin or Ethereum may pay in fees
+	 *  (payoutFeeLimit): sats, or wei of gas. */
+	payoutMaxFee?: string | null
 ): Promise<CustomJsonOperation> {
 	if (!hasQuoteMinimum(minAmountOut)) throw new Error(SWAP_NEEDS_QUOTE_MESSAGE);
 	const caller = `hive:${username}`;
@@ -493,6 +496,9 @@ export async function getHiveSwapOp(
 	}
 	if (destinationChain === 'ETH' && assetOut.value === Coin.eth.value && payoutGasLimit) {
 		payload.payout_gas_limit = payoutGasLimit;
+	}
+	if ((destinationChain === 'BTC' || destinationChain === 'ETH') && payoutMaxFee) {
+		payload.max_fee = Number(payoutMaxFee);
 	}
 	if (feeQualifies) {
 		payload.beneficiary = ALTERA_FEE_BENEFICIARY;

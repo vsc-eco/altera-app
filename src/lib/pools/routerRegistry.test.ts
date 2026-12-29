@@ -13,7 +13,12 @@ const queryOnceMock = vi.fn();
 vi.mock('$lib/queryOnce', () => ({
 	queryOnce: (...args: unknown[]) => queryOnceMock(...args)
 }));
-vi.mock('$houdini', () => ({ GetStateByKeysStore: class {} }));
+vi.mock('$houdini', () => ({
+	GetStateByKeysStore: class {},
+	SimulateContractCallsStore: class Simulate {}
+}));
+const vscQueryMock = vi.fn();
+vi.mock('$lib/vscQuery', () => ({ vscQuery: (...args: unknown[]) => vscQueryMock(...args) }));
 vi.mock('../../client', () => ({
 	DEX_ROUTER_CONTRACT_ID: 'vsc1Brvi4YZHLkocYNAFd7Gf1JpsPjzNnv4i45'
 }));
@@ -63,7 +68,8 @@ describe('fetchRouterRegistrations', () => {
 			'asset-hive',
 			'pool-hbd-hive',
 			'asset-lassecash',
-			'pool-hbd-lassecash'
+			'pool-hbd-lassecash',
+			'lst-tok-lassecash'
 		]);
 	});
 
@@ -132,6 +138,147 @@ describe('fetchRouterRegistrations', () => {
 	it('makes no call for an empty list', async () => {
 		expect((await fetchRouterRegistrations([])).size).toBe(0);
 		expect(queryOnceMock).not.toHaveBeenCalled();
+	});
+});
+
+/** A token its owner listed. The router answers for itself, in a dry run. */
+describe('self-listed tokens', () => {
+	const LEO_POOL = 'vsc1LeoPool';
+	const LEO = { contractId: LEO_POOL, symbols: ['hbd', 'leo'] as [string, string] };
+	const state = (row: string) => ({
+		'asset-hbd': '{}',
+		'asset-leo': '{}',
+		'pool-hbd-leo': LEO_POOL,
+		'lst-tok-leo': row
+	});
+	/** Answers by store, in the shapes the node gives. */
+	function chain(row: string, refusal: string | null | Error, queued: string[] = []) {
+		queryOnceMock.mockImplementation(async (store: object) => {
+			if (store.constructor.name === 'Simulate') {
+				if (refusal instanceof Error) throw refusal;
+				return { data: { simulateContractCalls: [{ err_msg: refusal }] } };
+			}
+			return { data: { getStateByKeys: state(row) } };
+		});
+		vscQueryMock.mockResolvedValue({
+			findPendingContractUpdates: queued.map((activation_ts) => ({ activation_ts }))
+		});
+	}
+	const ask = async () => (await fetchRouterRegistrations([LEO])).get(LEO_POOL);
+	const listing = { live: true, token: 'vsc1Leo', pool: LEO_POOL };
+
+	it('is open when the router says nothing about the listing', async () => {
+		// The dry run has no HBD to spend, so it fails anyway: later, elsewhere.
+		chain(`1|vsc1Leo|${LEO_POOL}`, 'error pre-funding asset to dex: insufficient balance');
+		expect(await ask()).toEqual({ registered: true, missing: undefined, from: undefined, listing });
+	});
+
+	it('is stopped, with the date, once other code is queued', async () => {
+		chain(
+			`1|vsc1Leo|${LEO_POOL}`,
+			'token contract vsc1Leo has code that is not approved, running, past or queued',
+			['2026-12-25T10:00:00']
+		);
+		const reg = await ask();
+		expect(reg).toEqual({
+			registered: false,
+			missing: 'other_code',
+			from: '2026-12-25T10:00:00',
+			listing
+		});
+		expect(registrationLabel(reg)).toBe('new code');
+		expect(registrationHint(reg, 'LEO:HBD')).toMatch(/take it out before then/);
+	});
+
+	it('names no date when the code runs already', async () => {
+		chain(`1|vsc1Leo|${LEO_POOL}`, 'pool contract x has code that is not approved, running');
+		const reg = await ask();
+		expect(reg?.missing).toBe('other_code');
+		expect(registrationHint(reg, 'LEO:HBD')).not.toMatch(/before then|starts running/);
+	});
+
+	it('shows a suspended token as such, without asking', async () => {
+		chain(`0|vsc1Leo|${LEO_POOL}`, new Error('must not be asked'));
+		const reg = await ask();
+		expect(reg?.missing).toBe('suspended');
+		expect(registrationHint(reg, 'LEO:HBD')).toContain('still take your liquidity out');
+	});
+
+	it('claims nothing when the router cannot be asked', async () => {
+		chain(`1|vsc1Leo|${LEO_POOL}`, new Error('node down'));
+		expect((await ask())?.missing).toBe('unreadable');
+	});
+
+	/** `n` listed tokens. All run the same two builds, but for what `other` has. */
+	function many(n: number, other: Record<string, string[]> = {}, builds = true) {
+		const list = Array.from({ length: n }, (_, i) => `t${i}`);
+		const rows: Record<string, string> = { 'asset-hbd': '{}' };
+		for (const t of list)
+			Object.assign(rows, {
+				[`asset-${t}`]: '{}',
+				[`pool-hbd-${t}`]: `pool-${t}`,
+				[`lst-tok-${t}`]: `1|tok-${t}|pool-${t}`
+			});
+		const asked: string[] = [];
+		let most = 0;
+		queryOnceMock.mockImplementation(async (store: object, { variables: v }) => {
+			if (store.constructor.name === 'Simulate') {
+				const t = JSON.parse(v.input.calls[0].payload).asset_out;
+				asked.push(t);
+				const err_msg = other[`tok-${t}`] ? 'token contract has code that is not approved' : null;
+				return { data: { simulateContractCalls: [{ err_msg }] } };
+			}
+			most = Math.max(most, v.keys.length);
+			return {
+				data: { getStateByKeys: Object.fromEntries(v.keys.map((k: string) => [k, rows[k]])) }
+			};
+		});
+		vscQueryMock.mockImplementation(async (query: string, v: Record<string, string>) => {
+			if (query.includes('QueuedCode')) return { findPendingContractUpdates: [] };
+			if (!builds) throw new Error('node down');
+			const ids = Object.entries(v);
+			most = Math.max(most, ids.length * 2);
+			return Object.fromEntries(
+				ids.map(([i, id]) => [
+					i.replace('i', 'c'),
+					(other[id] ?? [id.startsWith('tok') ? 'token1' : 'pool1']).map((code) => ({ code }))
+				])
+			);
+		});
+		const pools = list.map((t) => ({
+			contractId: `pool-${t}`,
+			symbols: ['hbd', t] as [string, string]
+		}));
+		return { asked, most: () => most, run: () => fetchRouterRegistrations(pools) };
+	}
+
+	it('asks once for all that run the same code, and never more than a node takes', async () => {
+		const m = many(120);
+		const regs = await m.run();
+		expect([...regs.values()].every((r) => r.registered)).toBe(true);
+		expect(regs.size).toBe(120);
+		expect(m.asked).toHaveLength(1);
+		expect(m.most()).toBeLessThanOrEqual(100);
+	});
+
+	it('asks by itself for one that ever had other code, and stops only that one', async () => {
+		const m = many(60, { 'tok-t7': ['token1', 'strange'] });
+		const regs = await m.run();
+		expect(m.asked.sort()).toEqual(['t0', 't7']);
+		const stopped = [...regs].filter(([, r]) => !r.registered);
+		expect(stopped.map(([id, r]) => [id, r.missing])).toEqual([['pool-t7', 'other_code']]);
+	});
+
+	it('asks for each when the builds cannot be read', async () => {
+		const m = many(3, {}, false);
+		await m.run();
+		expect(m.asked.sort()).toEqual(['t0', 't1', 't2']);
+	});
+
+	it('asks nothing for a token the router owner registered', async () => {
+		mockRouter({ 'asset-hbd': '{}', 'asset-leo': '{}', 'pool-hbd-leo': LEO_POOL });
+		expect(await ask()).toEqual({ registered: true });
+		expect(queryOnceMock).toHaveBeenCalledTimes(1);
 	});
 });
 
@@ -251,6 +398,14 @@ describe('routerPoolFor', () => {
 		]);
 		expect(both).toEqual([undefined, undefined]);
 		warn.mockRestore();
+	});
+
+	it('a value that is no text is no pool, and holds up nobody else in the batch', async () => {
+		queryOnceMock.mockResolvedValue({
+			data: { getStateByKeys: { 'pool-3sp-hbd': 7, 'pool-hbd-lassecash': LASSE_POOL } }
+		});
+		const got = await Promise.all([routerPoolFor('3sp', 'hbd'), routerPoolFor('hbd', 'lassecash')]);
+		expect(got).toEqual([null, LASSE_POOL]);
 	});
 
 	it('a key the router does not hold is null, not undefined', async () => {

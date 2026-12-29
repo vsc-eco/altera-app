@@ -11,6 +11,10 @@
 	import Clipboard from '$lib/zag/Clipboard.svelte';
 	import Amount from '../tds/Amount.svelte';
 	import Status from '../tds/Status.svelte';
+	import EthPayoutStatus from '../tds/EthPayoutStatus.svelte';
+	import EthPayoutSection from './EthPayoutSection.svelte';
+	import { ethPayoutStore } from '$lib/stores/ethPayoutStore';
+	import { payoutKey } from '$lib/magiTransactions/eth/ethPayout';
 	import { CoinAmount, formatUsd, type UnkCoinAmount } from '$lib/currency/CoinAmount';
 	import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 	import ContractId from '../tds/ContractId.svelte';
@@ -378,6 +382,17 @@
 			return 'contract';
 		});
 
+	/** A call that may not take anything, like a stake: there is no amount to show. */
+	const takesNothing = $derived(direction === 'contract' && amount.amount === 0);
+
+	/**
+	 * A swap settling on Ethereum is not over when Magi confirms it: the
+	 * bridge still has to pay out of its vault. `ethPayoutStore` says where
+	 * that is; undefined for every row that owes nothing on Ethereum, which is
+	 * almost all of them.
+	 */
+	const payout = $derived($ethPayoutStore[payoutKey({ txId: tx.id, opIndex: op.index ?? 0 })]);
+
 	const popupTitle = $derived(
 		displayType
 			.replace(/_/g, ' ')
@@ -398,7 +413,11 @@
 	     required auth, which is the caller the contract itself sees. -->
 	<Party account={tx.required_auths?.[0] ?? undefined} />
 	<ContractId address={op.data.contract_id ?? ''} />
-	<Status status={tx.status} {tx} opIndex={op.index} />
+	{#if payout}
+		<EthPayoutStatus {payout} />
+	{:else}
+		<Status status={tx.status} {tx} opIndex={op.index} />
+	{/if}
 	<Amount
 		{amount}
 		{fromAmount}
@@ -438,7 +457,7 @@
 				{/if}
 			{:else if opKind === 'remove-liquidity' && lpAmount}
 				{lpAmount} LP tokens
-			{:else}
+			{:else if !takesNothing}
 				{amount.toPrettyString()}
 			{/if}
 			<span class="approx-usd">
@@ -453,7 +472,7 @@
 						<span class="settle-floor">You'll receive at least {minReceived.toPrettyString()}.</span
 						>
 					{/if}
-				{:else}
+				{:else if !takesNothing}
 					Approx. {formatUsd(inUsd)}
 				{/if}
 			</span>
@@ -471,6 +490,9 @@
 					<p class="fee-note">LP fee is included in the exchange rate.</p>
 				</div>
 			</div>
+		{/if}
+		{#if payout}
+			<EthPayoutSection {payout} />
 		{/if}
 		<div class="tx-id section">
 			<h3>Transaction Id</h3>

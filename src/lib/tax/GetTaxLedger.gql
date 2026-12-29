@@ -1,0 +1,30 @@
+query GetTaxLedger($did: String, $limit: Int, $toBlock: Uint64, $offset: Int) {
+	# The tax export's own ledger query, beside GetLedgerTxs.
+	#
+	# Same filter — `byToFrom` is the one a mainnet node serves (see
+	# GetLedgerTxs.gql for why `findTransaction.byLedgerToFrom` is not an option)
+	# — but this one also takes `offset`, which the export needs and the
+	# transactions page does not.
+	#
+	# Paging backwards by `toBlock` alone cannot get past a block that holds more
+	# records for this account than one page: the next `toBlock` would be that
+	# block minus one, skipping whatever the page did not reach. `offset` walks
+	# the rest of such a block before the cursor moves on
+	# (fetchTaxExport.ts `fetchLedgerRecordsInRange`).
+	#
+	# `limit` is capped at 100 by the node ("limit must be between 1 and 100"),
+	# so an export of a long history is many round trips by construction.
+	findLedgerTXs(
+		filterOptions: { byToFrom: $did, limit: $limit, toBlock: $toBlock, offset: $offset }
+	) {
+		id
+		amount
+		asset
+		block_height
+		from
+		owner
+		timestamp
+		type
+		tx_id
+	}
+}

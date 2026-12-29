@@ -53,6 +53,9 @@ async function postJson(
 ): Promise<Record<string, unknown>> {
 	const res = await fetch(url, {
 		method: 'POST',
+		// These probes run on OsaSwap's server (api/node-probe): a redirect would
+		// send it to a host that is not on the list, so it counts as a failure.
+		redirect: 'error',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(body),
 		signal
@@ -174,7 +177,7 @@ export async function probeHiveRpc(nodes: string[]): Promise<string> {
 				const base = origin.replace(/\/+$/, '');
 				let healthy = false;
 				try {
-					const h = await fetch(base + '/health', { signal });
+					const h = await fetch(base + '/health', { signal, redirect: 'error' });
 					healthy = h.ok;
 				} catch {
 					healthy = false;

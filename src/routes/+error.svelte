@@ -3,7 +3,11 @@
 	import PillButton from '$lib/PillButton.svelte';
 
 	const is404 = page.status === 404;
-	const title = is404 ? 'Page not found' : 'Something went wrong';
+	const title = is404
+		? 'Page not found'
+		: page.status === 401
+			? 'Another wallet is needed'
+			: 'Something went wrong';
 	const message = is404
 		? "This page doesn't exist or you don't have access to it."
 		: (page.error?.message ?? 'An unexpected error occurred.');

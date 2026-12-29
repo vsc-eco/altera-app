@@ -10,7 +10,7 @@ import { queryOnce } from '$lib/queryOnce';
 // network-fee range before the contract actually picks UTXOs.
 
 const SUPPLY_STATE_KEY = 's';
-const MAX_BASE_FEE_RATE = 1000;
+const MAX_BASE_FEE_RATE = 500;
 
 function hexToBytes(hex: string): Uint8Array {
 	const clean = hex.startsWith('0x') ? hex.slice(2) : hex;

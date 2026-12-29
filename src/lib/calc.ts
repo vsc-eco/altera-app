@@ -1314,23 +1314,29 @@ export type InsufficientRc = {
 export type RcSizing = { ok: true; rcLimit: number } | InsufficientRc;
 
 /**
+ * RC the node takes aside before it runs a call; the call gets what is left of them
+ * (go-vsc-node transactions.go, CanConsume(payer, height, 100)).
+ */
+export const RC_ASIDE = 100;
+
+/**
  * Pick the broadcast `rc_limit` for a call measured at `rcUsed`: the measured
- * cost plus margin when the account can afford it, otherwise everything it
- * has — as long as that still covers the measured cost. Below that the call
- * is certain to fail, so report it instead of burning the RC.
+ * cost plus margin when the account can afford it, otherwise everything the node
+ * would let it use, as long as that still covers the measured cost. Below that the
+ * call is certain to fail, so report it instead of burning the RC.
  */
 export function sizeRcLimit(rcUsed: number, available: number): RcSizing {
-	const cap = Math.min(Math.floor(available), MAX_RC_LIMIT);
-	if (rcUsed > cap) {
+	const usable = Math.floor(available) - RC_ASIDE;
+	if (rcUsed > Math.min(usable, MAX_RC_LIMIT)) {
 		return {
 			ok: false,
 			reason: 'insufficient-rc',
-			needed: rcUsed,
+			needed: rcUsed + RC_ASIDE,
 			available: Math.floor(available)
 		};
 	}
 	const padded = Math.ceil(rcUsed * RC_MARGIN);
-	return { ok: true, rcLimit: Math.max(1, Math.min(padded, cap)) };
+	return { ok: true, rcLimit: Math.max(1, Math.min(padded, usable, MAX_RC_LIMIT)) };
 }
 
 /**

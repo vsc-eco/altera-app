@@ -210,6 +210,13 @@ describe('fetchCustomTokens', () => {
 		expect(await fetchCustomTokens()).toEqual([]);
 	});
 
+	it('an older, unrouted pool listed first for the symbol does not drop the routed one', async () => {
+		const OLD_POOL = { ...CUSTOM_POOL, contractId: 'vsc1BoldLassePoolNeverRegisteredXXXXX' };
+		fetchPoolRegistryMock.mockResolvedValue([...NATIVE_POOLS, OLD_POOL, CUSTOM_POOL]);
+		const tokens = await fetchCustomTokens();
+		expect(tokens.map((t) => [t.symbol, t.poolContractId])).toEqual([['lassecash', LASSE_POOL]]);
+	});
+
 	it('skips a pool the router routes elsewhere for the same pair', async () => {
 		mockState(LASSE_BINDING, {
 			...ROUTER_REGISTERED,
@@ -280,11 +287,12 @@ describe('customTokenIcon', () => {
 		expect(customTokenIcon('FERNLET')).toBe(customTokenIcon('fernlet'));
 	});
 
-	it('falls back to the Magi mark for an unknown token', () => {
+	it('leaves an unknown token without a logo', () => {
 		// A symbol nobody has deployed: a real one can gain artwork later and
 		// this case must not quietly stop testing what it is here to test.
 		expect(customTokenIcon('nosuchtoken')).toBe(CUSTOM_TOKEN_ICON);
 		expect(customTokenIcon('')).toBe(CUSTOM_TOKEN_ICON);
+		expect(CUSTOM_TOKEN_ICON).not.toContain('magi'); // it is not our token
 	});
 
 	it('puts the logo on the coin the swap and liquidity forms render', async () => {

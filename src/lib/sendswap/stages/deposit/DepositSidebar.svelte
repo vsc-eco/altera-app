@@ -22,6 +22,7 @@
 	import Tr from '../../../../routes/(authed)/transactions/Table/tr/Tr.svelte';
 	import { getTimestamp } from '$lib/stores/txStores';
 	import { Check, Clock } from '@lucide/svelte';
+	import { EVM_DEPOSIT_PROOF_FEE_ACTIVE } from '$lib/constants';
 
 	// ─── Recent deposits ────────────────────────────────────────────────
 	type DisplayDeposit = {
@@ -259,7 +260,7 @@
 		items={[
 			{ q: 'How long does a deposit take?', a: faqTiming },
 			{ q: 'Are there fees?', a: faqFees },
-			{ q: "Deposit hasn\u2019t arrived?", a: faqMissing },
+			{ q: 'Deposit hasn\u2019t arrived?', a: faqMissing },
 			{ q: 'What does \u201cvia swap\u201d mean?', a: faqViaSwap }
 		]}
 	/>
@@ -340,11 +341,20 @@
 		<li><strong>Hive Mainnet</strong> - free</li>
 		<li><strong>Lightning</strong> - small gateway fee (~10 sats)</li>
 		<li><strong>Bitcoin Mainnet</strong> - pays the on-chain network fee</li>
+		<!-- DEPOSIT-PROOFFEE-1. Only listed once the deployed bridge charges it;
+		     the deposit screen shows the figure on the amount itself. -->
+		{#if EVM_DEPOSIT_PROOF_FEE_ACTIVE}
+			<li>
+				<strong>Ethereum</strong> - Ethereum&rsquo;s own gas, plus the bridge&rsquo;s proving fee taken
+				out of what is credited
+			</li>
+		{:else}
+			<li><strong>Ethereum</strong> - Ethereum&rsquo;s own gas; the deposit is credited in full</li>
+		{/if}
 		<li><strong>Coinbase</strong> - Coinbase&rsquo;s card-processing fee applies</li>
 	</ul>
 	<p>
-		If your route says <em>via swap</em>, an extra AMM fee from the on-chain pool applies on
-		top.
+		If your route says <em>via swap</em>, an extra AMM fee from the on-chain pool applies on top.
 	</p>
 {/snippet}
 
@@ -367,14 +377,14 @@
 
 {#snippet faqViaSwap()}
 	<p>
-		The source you picked delivers a different asset than the one you want to receive. Magi
-		accepts what the source sends, then runs an on-chain swap into your chosen asset before
-		crediting your balance.
+		The source you picked delivers a different asset than the one you want to receive. Magi accepts
+		what the source sends, then runs an on-chain swap into your chosen asset before crediting your
+		balance.
 	</p>
 	<p>
-		For example, &ldquo;Receive HIVE&rdquo; + &ldquo;From Coinbase&rdquo; charges your card as
-		USD, deposits BTC, then swaps BTC&nbsp;&rarr;&nbsp;HIVE on the Magi DEX. The whole thing
-		happens in one flow.
+		For example, &ldquo;Receive HIVE&rdquo; + &ldquo;From Coinbase&rdquo; charges your card as USD,
+		deposits BTC, then swaps BTC&nbsp;&rarr;&nbsp;HIVE on the Magi DEX. The whole thing happens in
+		one flow.
 	</p>
 {/snippet}
 

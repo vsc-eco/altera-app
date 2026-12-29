@@ -4,6 +4,7 @@
 	import { getAuth } from '$lib/auth/store';
 	import { CoinAmount } from '$lib/currency/CoinAmount';
 	import { Coin } from '$lib/sendswap/utils/sendOptions';
+	import { ETH_ADDRESS_WRONG, isEthAddress } from '$lib/sendswap/utils/magiRecipient';
 	import { vscNetworkId } from '../../client';
 	import {
 		fetchHeldReturns,
@@ -75,9 +76,7 @@
 				call = releaseHeldReturnCall(r.id, { minOut });
 			} else {
 				const to = (ethTo[r.id] ?? '').trim();
-				if (!/^0x[0-9a-fA-F]{40}$/.test(to) || /^0x0{40}$/.test(to)) {
-					throw new Error('Enter an Ethereum address.');
-				}
+				if (!isEthAddress(to) || /^0x0{40}$/.test(to)) throw new Error(ETH_ADDRESS_WRONG);
 				call = releaseHeldReturnCall(r.id, { toEthAddress: to });
 			}
 			const est = await estimateCallRc({

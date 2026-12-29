@@ -8,13 +8,23 @@ import type { TransactionOpType } from '$lib/stores/txStores';
  * name `transfer` is not the BTC contract's alone.
  */
 const STARPRO = 'vsc1Bfaa2m3GHWL1baZ9AdDjgXQr2MHXMvoTgA';
+const HBD_X = 'vsc1BnotHbd';
 const NOT_A_TOKEN = 'vsc1BdrQ6EtbQ64rq2PkPd21x4MaLnVRcJj85d';
 
-vi.mock('$lib/tokens/assetCoin.svelte', () => ({
+vi.mock('$lib/tokens/assetCoin.svelte', async (original) => ({
+	...(await original<typeof import('$lib/tokens/assetCoin.svelte')>()),
 	tokenForContract: (contractId: string | undefined | null) =>
-		contractId === STARPRO
-			? { value: 'starpro', label: 'STARPRO', icon: '/tokens/starpro.png', unit: 'STARPRO', decimalPlaces: 5 }
-			: undefined
+		contractId === HBD_X
+			? { value: 'hbd_x', label: 'HBD_X', icon: '', unit: 'HBD_X', decimalPlaces: 3 }
+			: contractId === STARPRO
+				? {
+						value: 'starpro',
+						label: 'STARPRO',
+						icon: '/tokens/starpro.png',
+						unit: 'STARPRO',
+						decimalPlaces: 5
+					}
+				: undefined
 }));
 
 const { customTokenOpAsTransfer } = await import('./customTokenOp');
@@ -44,6 +54,12 @@ describe('customTokenOpAsTransfer', () => {
 		});
 	});
 
+	it('another token HBD_X is no HBD: the row would cut the name at the _', () => {
+		expect(
+			customTokenOpAsTransfer(call('transfer', { to: 'hive:a', amount: '1' }, HBD_X), 'hive:b')
+		).toBeNull();
+	});
+
 	it('names the SIGNER as the sender, not whoever is looking at the row', () => {
 		const op = customTokenOpAsTransfer(
 			call('transfer', { to: 'hive:jef-001', amount: '30000' }),
@@ -71,9 +87,7 @@ describe('customTokenOpAsTransfer', () => {
 	});
 
 	it('leaves other actions and non-call ops alone', () => {
-		expect(
-			customTokenOpAsTransfer(call('mint', { amount: '1' }), 'hive:risingstarhub')
-		).toBeNull();
+		expect(customTokenOpAsTransfer(call('mint', { amount: '1' }), 'hive:risingstarhub')).toBeNull();
 		expect(
 			customTokenOpAsTransfer(
 				{ index: 0, type: 'transfer', data: {} } as unknown as TransactionOpType,
@@ -92,8 +106,6 @@ describe('customTokenOpAsTransfer', () => {
 		expect(
 			customTokenOpAsTransfer(call('transfer', { to: 'hive:b', amount: '0' }), 'hive:a')
 		).toBeNull();
-		expect(
-			customTokenOpAsTransfer(call('transfer', { amount: '5' }), 'hive:a')
-		).toBeNull();
+		expect(customTokenOpAsTransfer(call('transfer', { amount: '5' }), 'hive:a')).toBeNull();
 	});
 });

@@ -10,6 +10,7 @@
 	} from '@lucide/svelte';
 	import {
 		cachedPools,
+		depthOf,
 		fetchPools,
 		fetchMyPoolPositions,
 		poolKind,
@@ -36,7 +37,14 @@
 	 *  pools tabs render the same component; only this prop differs, so every
 	 *  downstream consumer (table, My liquidity, the Add/Remove pool pickers,
 	 *  the detail view) stays scoped to the tab the user is on. */
-	let { kind = 'standard' }: { kind?: PoolKind } = $props();
+	let {
+		kind = 'standard',
+		add
+	}: {
+		kind?: PoolKind;
+		/** The name of a token: the window to add to its pool is opened once. */
+		add?: string | null;
+	} = $props();
 
 	let searchQuery = $state('');
 	let timeRange = $state<TimeRange>('30d');
@@ -65,6 +73,20 @@
 	});
 	$effect(() => {
 		if (!removeLiquidityOpen) removePrefillPool = null;
+	});
+	let opened = false;
+	$effect(() => {
+		if (!add || opened || loading || refreshing) return;
+		// Only what the pool's own Add button would open.
+		const pool = pools.find(
+			(p) =>
+				p.routerRegistered &&
+				!isDeprecatedPool(p.contractId) &&
+				p.pairSymbols.some((s) => s.toLowerCase() === add)
+		);
+		if (!pool) return;
+		opened = true;
+		openAddForPool(pool);
 	});
 
 	let pools = $state<PoolRow[]>([]);
@@ -328,7 +350,12 @@
 						{#each rows as pool (pool.id)}
 							{@const deprecated = isDeprecatedPool(pool.contractId)}
 							{@const unregistered = !pool.routerRegistered}
-							{@const registration = { registered: false, missing: pool.registrationMissing }}
+							{@const registration = {
+								registered: false,
+								missing: pool.registrationMissing,
+								from: pool.registrationFrom
+							}}
+							{@const depth = depthOf(pool)}
 							{@const addBlocked = deprecated || unregistered}
 							{@const addHint = deprecated
 								? 'Deprecated pool - adding liquidity is disabled'
@@ -356,6 +383,14 @@
 										     and only one of them is true about the chain. -->
 											<span class="deprecated-tag unregistered-tag" title={addHint}
 												>{registrationLabel(registration)}</span
+											>
+										{:else if depth !== 'real'}
+											<span
+												class="deprecated-tag"
+												title={depth === 'empty'
+													? 'Nobody added liquidity yet. The first deposit sets the price.'
+													: 'Less than 1 HBD is in this pool, so its price means nothing.'}
+												>{depth === 'empty' ? 'empty' : 'almost empty'}</span
 											>
 										{/if}
 									</div>

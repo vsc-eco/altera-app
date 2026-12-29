@@ -4,6 +4,7 @@
 	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import Table from './Table/Table.svelte';
 	import FilterBar from './FilterBar.svelte';
+	import ExportDialog from './ExportDialog.svelte';
 	import { EMPTY_FILTERS, type TxFilters } from './filters';
 	import { getAuth } from '$lib/auth/store';
 	import { goto } from '$app/navigation';
@@ -157,6 +158,11 @@
 					{checking ? 'Checking…' : 'View'}
 				</button>
 			</form>
+			<!-- Beside the lookup, so it exports whichever account that field
+			     put on screen. -->
+			{#if viewDid}
+				<div class="export-slot"><ExportDialog did={viewDid} /></div>
+			{/if}
 		{/if}
 	</div>
 	{#if lookupError}
@@ -198,6 +204,13 @@
 		margin: 0;
 		min-width: 0;
 		overflow-wrap: anywhere;
+	}
+	/* The dialog's trigger is a PillButton, which sizes itself; this keeps it
+	   on the title row's baseline next to the 2.25rem lookup field. */
+	.export-slot {
+		display: flex;
+		align-items: center;
+		flex: none;
 	}
 	.account-lookup {
 		display: flex;

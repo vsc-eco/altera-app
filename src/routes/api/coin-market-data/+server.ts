@@ -32,7 +32,14 @@ export const GET: RequestHandler = async ({ url, request }) => {
 				},
 				headers: {
 					'X-CMC_PRO_API_KEY': CMC_API_KEY
-				}
+				},
+				// axios follows redirects and drops only Authorization, Cookie and
+				// Proxy-Authorization on the way: the key header would go to any
+				// host a redirect names. CoinMarketCap answers without one (24.12).
+				maxRedirects: 0,
+				// Only ends a hang (axios has no limit of its own): a slow answer
+				// still makes the chart, as on main.
+				timeout: 60_000
 			}
 		);
 		return json(response.data);

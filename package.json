@@ -7,6 +7,7 @@
 	"//CHANNEL": "All @vsc.eco/*-widget pins point at the PRODUCTION package endpoints (/pkg). Feature builds live at /pkg-dev on the same hosts and must never be pinned here — see publish-{market,token}-sdk-tarballs.sh --dev.",
 	"//TEMPORARY-token-sdk-override": "pnpm.overrides forces @vsc.eco/token-core and token-sdk onto the self-hosted build: market-widget also depends on them at ^0.0.2, and npm's 0.0.2 does not page the indexer's 100-row cap. Without the override the app ships TWO token-sdk copies and the market's NFT pickers keep the bug the NFT page just lost. Drop it once npm has a paged release.",
 	"//TEMPORARY-token-widget": "dependencies['@vsc.eco/token-widget'] is pinned to a self-hosted tarball (token-sdk.okinoko.io/pkg) because npm publishing for @vsc.eco/token-* is blocked AND npm's 0.0.2 does not page the indexer's 100-row cap, so a wallet with >100 NFTs showed only the first 100. REAL VALUE TO RESTORE once published: \"^0.0.2\". Bump from https://token-sdk.okinoko.io/pkg/latest.json.",
+	"//TEMPORARY-widget-patches": "patches/ gives both widgets token logos (tokenIcon) and the token widget a place for more buttons beside Send and Burn (tokenActions). pnpm stops when a patch no longer fits a bumped widget: drop it once vsc-eco/token-sdk and market-sdk have both.",
 	"//TEMPORARY-market-widget": "dependencies['@vsc.eco/market-widget'] is pinned to a self-hosted tarball (market-sdk.okinoko.io/pkg) because npm publishing for @vsc.eco/market-* is blocked. REAL VALUE TO RESTORE once published: \"^0.0.2\". Bump the pinned URL from https://market-sdk.okinoko.io/pkg/latest.json. package.json takes no comments, hence this key — npm/pnpm ignore unknown top-level keys.",
 	"scripts": {
 		"dev": "vite dev",
@@ -56,6 +57,10 @@
 		"vitest": "^4.1.11"
 	},
 	"pnpm": {
+		"patchedDependencies": {
+			"@vsc.eco/market-widget": "patches/vsc-eco-market-widget.patch",
+			"@vsc.eco/token-widget": "patches/vsc-eco-token-widget.patch"
+		},
 		"overrides": {
 			"@vsc.eco/token-core": "https://token-sdk.okinoko.io/pkg/v/token-core-0.0.3-local.74b03fda95.tgz",
 			"@vsc.eco/token-sdk": "https://token-sdk.okinoko.io/pkg/v/token-sdk-0.0.3-local.74b03fda95.tgz",

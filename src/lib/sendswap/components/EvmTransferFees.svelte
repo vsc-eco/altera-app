@@ -6,6 +6,8 @@
 	// describeEvmWithdraw words them. `send()` builds the same unmapETH /
 	// unmapERC20 call for a transfer as for a withdrawal.
 	import { isAddress } from 'viem';
+	import { getAuth } from '$lib/auth/store';
+	import { evmWithdrawQuote } from '$lib/sendswap/utils/evmWithdrawQuote.svelte';
 	import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 	import {
 		evmMinWithdrawal,
@@ -101,6 +103,8 @@
 		};
 	});
 
+	const auth = $derived(getAuth()());
+	const quote = evmWithdrawQuote(() => ({ active: true, did: auth.value?.did, coin, address }));
 	const usdcMin = $derived($evmMinWithdrawal.usdc);
 	const withdrawFee = $derived(
 		isUsdc
@@ -111,10 +115,16 @@
 						proofFee,
 						$evmUsdcGas.gasLimit,
 						$evmUsdcGas.rate,
-						baseFee
+						baseFee,
+						quote.gas,
+						quote.usd
 					)
 				: undefined
-			: ethWithdrawFee(amount, proofFee, $evmEthGasLimit, baseFee, deductFee, recipientPlain)
+			: ethWithdrawFee(amount, proofFee, $evmEthGasLimit, baseFee, deductFee, recipientPlain, {
+					gasLimit: quote.gasLimit,
+					quote: quote.gas,
+					usdPerUnit: quote.usd
+				})
 	);
 
 	// The bridge compares its minimum with the requested amount, before any
@@ -176,9 +186,10 @@
 			</div>
 		</dl>
 		<span class="hint"
-			>The bridge holds the gas at the most the Ethereum transaction can cost; what it does not burn
-			comes back to your Magi balance, usually within an hour of arriving. It usually arrives on
-			Ethereum within a few minutes.</span
+			>What the Ethereum transaction does not burn of the gas held comes back to your Magi balance,
+			usually within an hour of arriving. It usually arrives on Ethereum within a few minutes.{withdrawFee?.maxFee
+				? ' If the gas would cost more than the limit above, the withdrawal does not go through and the amount stays in your Magi balance.'
+				: ''}</span
 		>
 	{:else if proofFee > 0}
 		<span class="hint"

@@ -66,6 +66,12 @@
 		"p": "On-chain,Exportable"
 	},
 	{
+		"file": "migrate",
+		"t": "Move a Hive Engine token",
+		"d": "Everybody who holds it gets the same balance on Magi, and it gets a pool.",
+		"p": "Balances,Stakes,Own Pool"
+	},
+	{
 		"file": "custom-tokens",
 		"t": "Magi tokens and NFTs",
 		"d": "Issue a token or a collection on Magi, and trade it the same day.",

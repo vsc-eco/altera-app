@@ -30,6 +30,8 @@
 	} from '$lib/sendswap/utils/bridgeMinimums';
 	import { maxSendableSats } from '$lib/stores/btcSpendable';
 	import { isAddress } from 'viem';
+	import { getAuth } from '$lib/auth/store';
+	import { evmWithdrawQuote } from '$lib/sendswap/utils/evmWithdrawQuote.svelte';
 	import { ETH_NETWORK, ETH_PAYOUT_NOTE } from '$lib/sendswap/utils/ethNetworkCopy';
 
 	let { editStage, open }: { editStage: (complete: boolean) => void; open: boolean } = $props();
@@ -109,6 +111,13 @@
 			live = false;
 		};
 	});
+	const auth = $derived(getAuth()());
+	const quote = evmWithdrawQuote(() => ({
+		active: open,
+		did: auth.value?.did,
+		coin: assetCoin,
+		address: isEthAddressValid ? ethAddress : ''
+	}));
 	const usdcMin = $derived($evmMinWithdrawal.usdc);
 	const withdrawFee = $derived(
 		isUsdc
@@ -119,7 +128,9 @@
 						proofFee,
 						$evmUsdcGas.gasLimit,
 						$evmUsdcGas.rate,
-						baseFee
+						baseFee,
+						quote.gas,
+						quote.usd
 					)
 				: undefined
 			: ethWithdrawFee(
@@ -128,7 +139,8 @@
 					$evmEthGasLimit,
 					baseFee,
 					deductFee,
-					recipientPlain
+					recipientPlain,
+					{ gasLimit: quote.gasLimit, quote: quote.gas, usdPerUnit: quote.usd }
 				)
 	);
 	const assetText = (units: number, digits: number) =>
@@ -292,9 +304,11 @@
 				</div>
 			</dl>
 			<span class="hint"
-				>The bridge holds the gas at the most the Ethereum transaction can cost; what it does not
-				burn comes back to your Magi balance, usually within an hour of arriving. It usually arrives
-				on Ethereum within a few minutes.</span
+				>What the Ethereum transaction does not burn of the gas held comes back to your Magi
+				balance, usually within an hour of arriving. It usually arrives on Ethereum within a few
+				minutes.{withdrawFee?.maxFee
+					? ' If the gas would cost more than the limit above, the withdrawal does not go through and the amount stays in your Magi balance.'
+					: ''}</span
 			>
 		{:else if isUsdc}
 			<span class="hint"

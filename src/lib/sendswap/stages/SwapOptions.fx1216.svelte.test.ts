@@ -1273,7 +1273,7 @@ describe('an Ethereum payout address must pass its checksum', () => {
 		const error = () => document.querySelector('.recipient-field .dest-error')?.textContent ?? '';
 
 		await fireEvent.input(box, { target: { value: bad } });
-		await waitFor(() => expect(error()).toMatch(/checksum does not match/));
+		await waitFor(() => expect(error()).toMatch(/a letter is wrong/));
 
 		await fireEvent.input(box, { target: { value: good } });
 		await waitFor(() => expect(error()).toBe(''));

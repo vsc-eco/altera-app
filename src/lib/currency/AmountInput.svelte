@@ -216,19 +216,33 @@
 			lastModification = coinAmount;
 			return;
 		}
-		coinChangeUpdateGuard = true;
 		if (lastModification.coin.value === newCoin.value) {
-			inputAmt = lastModification.toAmountString();
+			showConverted(lastModification.toAmountString());
 		} else {
+			// The old amount in the new coin arrives later (a price read). An amount
+			// typed meanwhile, or a later coin change, stands: a late answer used to
+			// overwrite what was typed, and the swap then took the converted amount.
+			const before = lastModification;
 			lastModification
 				.convertTo(newCoin, Network.lightning)
 				.then((amt) => {
-					inputAmt = amt.toAmountString(true);
+					const stale = untrack(
+						() => lastModification !== before || selected.coin.value !== newCoin.value
+					);
+					if (!stale) showConverted(amt.toAmountString(true));
 				})
 				.catch((err) => {
 					console.error('error converting', err.message);
 				});
 		}
+	}
+	/** A converted amount into the box, not counted as typed. The guard is set
+	 *  only for a write that happens: set ahead of time it swallowed the next
+	 *  keystroke (typed while converting, or when the text did not change). */
+	function showConverted(text: string) {
+		if (text === inputAmt) return;
+		coinChangeUpdateGuard = true;
+		inputAmt = text;
 	}
 	$effect(() => {
 		const newCoinOpts = coinOpts;

@@ -16,6 +16,8 @@
 	import { accountBalance, getBalanceAmount } from '$lib/stores/currentBalance';
 	import { ArrowLeft, Coins } from '@lucide/svelte';
 	import Divider from '$lib/components/Divider.svelte';
+	import Notice from '$lib/ui/Notice.svelte';
+	import { rcAfterWithdrawal } from './rcAfter';
 
 	let {
 		editStage,
@@ -148,6 +150,13 @@
 			max = getBalanceAmount($accountBalance, txState.from.coin, txState.from.network);
 		}
 	});
+	/** RC the account would have left, when that is little. They come from the HBD on Magi. */
+	const fewRc = $derived(
+		txState.from?.coin.value === Coin.hbd.value && coinAmount.amount > 0
+			? rcAfterWithdrawal($accountBalance.bal.resource_credits, coinAmount.toNumber())
+			: undefined
+	);
+
 	// Validate Hive account for EVM users
 	$effect(() => {
 		if (!open) return;
@@ -213,9 +222,7 @@
 	});
 
 	const unkOpt = { coin: Coin.unk, network: Network.unknown };
-	const coinOptions: CoinOnNetwork[] = $derived(
-		txState.from ? [txState.from] : [unkOpt]
-	);
+	const coinOptions: CoinOnNetwork[] = $derived(txState.from ? [txState.from] : [unkOpt]);
 
 	let assetOpen = $state(false);
 	function toggleAsset(open = false) {
@@ -316,6 +323,12 @@
 						/>
 					</div>
 				</div>
+				{#if fewRc !== undefined}
+					<Notice tone="warn" title={`${fewRc.toLocaleString('en-US')} RC would be left on Magi.`}>
+						Every HBD you take off Magi takes 1,000 RC with it, and swaps and other calls need them.
+						Used ones come back within 5 days. If you want to do more here first, do it before.
+					</Notice>
+				{/if}
 			</div>
 		</div>
 	</div>

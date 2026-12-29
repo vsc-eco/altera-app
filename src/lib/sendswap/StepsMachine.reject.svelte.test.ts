@@ -61,6 +61,39 @@ describe('StepsMachine: a send that throws', () => {
 		expect(screen.getByTestId('status').textContent).toBe('wallet went away');
 	});
 
+	it('a cancel ends the payment it was pressed for, not every later one', async () => {
+		send.mockReset().mockReturnValue(new Promise(() => {}));
+		render(Harness, { txState: state() });
+		await submit();
+		await fireEvent.click(screen.getByRole('button', { name: 'cancel' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'go' }));
+		expect(send).toHaveBeenCalledTimes(2);
+		expect(send.mock.calls[0][4].aborted).toBe(true);
+		expect(send.mock.calls[1][4].aborted).toBe(false);
+	});
+
+	it('the end of a cancelled payment changes nothing for the next one, unless it was sent', async () => {
+		const end: { ok: (v: unknown) => void; no: (e: Error) => void }[] = [];
+		send.mockReset().mockImplementation(() => new Promise((ok, no) => end.push({ ok, no })));
+		render(Harness, { txState: state() });
+		await submit();
+		for (let i = 1; i <= 2; i++) {
+			await fireEvent.click(screen.getByRole('button', { name: 'cancel' }));
+			await fireEvent.click(screen.getByRole('button', { name: 'go' }));
+		}
+		send.mock.calls[0][3]('User rejected', true);
+		end[0].ok(new Error('User rejected'));
+		end[1].no(new Error('wallet closed'));
+		await new Promise((r) => setTimeout(r, 20));
+		expect(screen.getByTestId('waiting').textContent).toBe('waiting');
+		expect(screen.getByTestId('status').textContent).toBe('');
+		await fireEvent.click(screen.getByRole('button', { name: 'go' }));
+		expect(send).toHaveBeenCalledTimes(3); // no third press while one is open
+		end[2].no(new Error('no'));
+		await waitFor(() => expect(screen.getByTestId('waiting').textContent).toBe('idle'));
+		expect(screen.getByTestId('status').textContent).toBe('no');
+	});
+
 	it('still waits while a send is pending, then records the tx', async () => {
 		let resolve!: (v: { id: string }) => void;
 		send.mockImplementationOnce(() => new Promise((r) => (resolve = r)));

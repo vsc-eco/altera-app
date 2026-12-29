@@ -138,7 +138,7 @@ describe('send(): a Hive wallet swapping its Magi balance', () => {
 		const res = await run(
 			swap({ from: Coin.hbd, to: Coin.usdc, toNet: Network.magi, fromAmount: '1', toAmount: '0.9', toUsername: '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAee', min: '900000' })
 		);
-		expect(String(res)).toMatch(/checksum/);
+		expect(String(res)).toMatch(/a letter is wrong/);
 		expect(exec).not.toHaveBeenCalled();
 	});
 

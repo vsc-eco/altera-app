@@ -69,6 +69,9 @@
 	{:else if direction === 'remove-liquidity' && lpInfo}
 		<span class="amount outgoing">{lpInfo}</span>
 		<span class="token outgoing">LP</span>
+	{:else if direction === 'contract' && amount?.amount === 0}
+		<!-- It may take nothing: "Limit: 0 HIVE" read like an amount, on a stake for one. -->
+		<span class="amount none">-</span>
 	{:else}
 		{#if direction === 'contract'}
 			<span class="sm-caption">Limit:</span>

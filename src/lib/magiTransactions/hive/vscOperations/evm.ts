@@ -17,18 +17,33 @@ type callContractOp = {
 	rc_limit: number;
 };
 
+/** What a withdrawal lets the bridge spend on its Ethereum transaction. */
+export type EvmUnmapLimits = {
+	/** max_fee, in wei: above it the bridge refuses the withdrawal. */
+	maxFee?: string | null;
+	/** gas_limit, ETH only: what the receiving address needs. */
+	gasLimit?: number | null;
+};
+
 /** The bridge call that pays `amount` out to an Ethereum address. */
 export function getEvmUnmapCall(
 	toEthAddress: string,
 	amount: CoinAmount<Coin>,
-	deductFee?: boolean
+	deductFee?: boolean,
+	limits?: EvmUnmapLimits
 ): { action: 'unmapETH' | 'unmapERC20'; payload: Record<string, unknown> } {
 	const base = {
 		amount: toChainUnits(amount),
 		to: toEthAddress,
-		...(deductFee ? { deduct_fee: true } : {})
+		...(deductFee ? { deduct_fee: true } : {}),
+		...(limits?.maxFee ? { max_fee: limits.maxFee } : {})
 	};
-	if (amount.coin.value === Coin.eth.value) return { action: 'unmapETH', payload: base };
+	if (amount.coin.value === Coin.eth.value) {
+		return {
+			action: 'unmapETH',
+			payload: { ...base, ...(limits?.gasLimit ? { gas_limit: limits.gasLimit } : {}) }
+		};
+	}
 	if (amount.coin.value === Coin.usdc.value) {
 		return {
 			action: 'unmapERC20',
@@ -75,9 +90,10 @@ export function getEvmUnmapOp(
 	toEthAddress: string,
 	amount: CoinAmount<Coin>,
 	rcLimit: number,
-	deductFee?: boolean
+	deductFee?: boolean,
+	limits?: EvmUnmapLimits
 ): CustomJsonOperation {
-	const { action, payload } = getEvmUnmapCall(toEthAddress, amount, deductFee);
+	const { action, payload } = getEvmUnmapCall(toEthAddress, amount, deductFee, limits);
 	const jsonOutput: callContractOp = {
 		net_id: vscNetworkId,
 		caller: callerDid,

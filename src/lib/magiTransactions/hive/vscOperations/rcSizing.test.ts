@@ -65,14 +65,15 @@ describe('sizeRcLimit', () => {
 	it('clamps the padding to the RC the account has', () => {
 		// eliel's third try: 20,885 RC available, 19,153 needed. The old fixed
 		// 10,000 limit failed it; the padded limit would exceed what he has.
-		expect(sizeRcLimit(19_153, 20_885)).toEqual({ ok: true, rcLimit: 20_885 });
+		// 100 of them the node takes aside before the call runs.
+		expect(sizeRcLimit(19_153, 20_885)).toEqual({ ok: true, rcLimit: 20_785 });
 	});
 
 	it('reports a shortfall when the measured cost exceeds the RC available', () => {
 		expect(sizeRcLimit(19_153, 10_014)).toEqual({
 			ok: false,
 			reason: 'insufficient-rc',
-			needed: 19_153,
+			needed: 19_253,
 			available: 10_014
 		});
 	});
@@ -488,9 +489,7 @@ describe('hbdSwapRcLimit', () => {
 		const sizing = hbdSwapRcLimit(TIBFOX_RC, TIBFOX_HBD, 16_900, CAP);
 		expect(sizing).toEqual({ ok: true, rcLimit: 1_031 });
 		// Exactly what the pull leaves: balance − pulled + free RC.
-		expect(sizing.ok && sizing.rcLimit).toBe(
-			hbdPullRcCeiling(TIBFOX_RC, TIBFOX_HBD, 16_900)
-		);
+		expect(sizing.ok && sizing.rcLimit).toBe(hbdPullRcCeiling(TIBFOX_RC, TIBFOX_HBD, 16_900));
 	});
 
 	it('refuses a limit under what the swap costs (12-17: HBD->ETH used 952 RC)', () => {
@@ -553,9 +552,7 @@ describe('maxHbdForSwap', () => {
 	});
 
 	it('holds back more for HBD into a custom pool, which costs more (12-17: up to 1,090 RC)', () => {
-		expect(maxHbdForSwap(TIBFOX_HBD, TIBFOX_HBD, SWAP_HBD_CUSTOM_MIN_RC)).toBe(
-			TIBFOX_HBD - 1_200
-		);
+		expect(maxHbdForSwap(TIBFOX_HBD, TIBFOX_HBD, SWAP_HBD_CUSTOM_MIN_RC)).toBe(TIBFOX_HBD - 1_200);
 		expect(SWAP_HBD_MIN_RC).toBe(1_000);
 	});
 

@@ -16,11 +16,28 @@
  *
  * Checked against mainnet (12-16, nonce 3, 3 USDC): held 1.5 (the cap),
  * 1.5 arrived, 1.230597 came back.
+ *
+ * A bridge that keeps its USDC price current itself (TOKEN-RATE-1; its getInfo
+ * then says the gas in wei) holds less: the gas at the expected price, which it
+ * quotes, with no cap of its own. The withdrawal's max_fee is the limit then.
  */
 import { ETH_CHAIN_ID } from '$lib/constants';
+import { Coin } from '$lib/sendswap/utils/sendOptions';
+import { payoutFeeLimit } from '$lib/sendswap/utils/payoutFeeLimit';
+import type { EvmPayoutGas } from './payoutFee';
 
-/** The bridge's tip on every withdrawal it signs (queue.go gasTipCap). */
+/** The tip a withdrawal's fee cap leaves room for (queue.go safeGasFee), and the
+ *  one a bridge from before TOKEN-RATE-1 pays. */
 export const BRIDGE_GAS_TIP_WEI = 2_000_000_000n;
+/** The tip a TOKEN-RATE-1 bridge pays: 20% of the base fee, 0.5 to 2 gwei. */
+export function bridgeTip(baseFeeWei: bigint): bigint {
+	const t = baseFeeWei / 5n;
+	return t < 500_000_000n ? 500_000_000n : t > BRIDGE_GAS_TIP_WEI ? BRIDGE_GAS_TIP_WEI : t;
+}
+/** The bridge's gas quote when it comes from a TOKEN-RATE-1 bridge, else null. */
+function newQuote(gas: EvmPayoutGas | undefined): { fee: number; wei: bigint } | null {
+	return gas?.status === 'priced' && gas.wei ? { fee: gas.fee, wei: BigInt(gas.wei) } : null;
+}
 /** A token without a registered gas limit is sent at this many units (constants.ERC20TransferGas). */
 export const ERC20_TRANSFER_GAS = 65_000;
 const ONE_ETH = 10n ** 18n;
@@ -32,8 +49,15 @@ export type EvmWithdrawFee = {
 	deductFee: boolean;
 	/** Gas the bridge holds for the transfer. USDC not priced: the cap. ETH not priced: null. */
 	held: number | null;
-	/** The most it can be (USDC: half the minimum withdrawal); null = no cap. */
+	/** The most it can be: the limit signed with it (`maxFee`), or, for USDC on a
+	 *  bridge from before TOKEN-RATE-1, half the minimum withdrawal; null = no cap. */
 	heldMax: number | null;
+	/** Signed as max_fee, in wei: above it the bridge refuses the withdrawal and
+	 *  nothing leaves the Magi balance. null = none. */
+	maxFee?: string | null;
+	/** ETH: signed as gas_limit, what the receiving address needs; null = the
+	 *  bridge's default. */
+	gasLimit?: number | null;
 	/** What arrives on Ethereum; null = the amount less a gas not priced yet. */
 	arrives: number | null;
 	/** The gas is on top: the amount arrives as it is. */
@@ -57,6 +81,8 @@ export type UsdcWithdrawFee = EvmWithdrawFee;
  * @param gasLimit      the registry's gas limit (field 5); 0/null = the default
  * @param rate          tgr-usdc: USDC smallest units per 1 ETH; null = unknown
  * @param baseFeeWei    the current Ethereum base fee; null = unknown
+ * @param quote         the bridge's own gas quote (fetchEvmPayoutGas)
+ * @param usdPerUnit    dollars per USDC, for the limit; 0 = no price
  */
 export function usdcWithdrawFee(
 	amount: number,
@@ -64,7 +90,9 @@ export function usdcWithdrawFee(
 	proofFee: number,
 	gasLimit: number | null,
 	rate: bigint | null,
-	baseFeeWei: bigint | null
+	baseFeeWei: bigint | null,
+	quote?: EvmPayoutGas,
+	usdPerUnit = 0
 ): UsdcWithdrawFee {
 	const heldMax = Math.floor(minWithdrawal / 2);
 	const debit = amount + proofFee;
@@ -76,6 +104,35 @@ export function usdcWithdrawFee(
 		proofFee,
 		debit
 	};
+	const q = newQuote(quote);
+	if (q) {
+		const limit = payoutFeeLimit({
+			coin: Coin.usdc,
+			amount,
+			fee: q.fee,
+			gasWei: q.wei.toString(),
+			usdPerUnit
+		});
+		const held = Math.min(q.fee, amount);
+		const real =
+			baseFeeWei === null
+				? null
+				: BigInt(ERC20_TRANSFER_GAS) * (baseFeeWei + bridgeTip(baseFeeWei));
+		return {
+			...base,
+			held,
+			heldMax: limit?.units ?? null,
+			maxFee: limit?.maxFee ?? null,
+			arrives: amount - held,
+			back:
+				real === null || q.wei <= 0n
+					? null
+					: real >= q.wei
+						? 0
+						: Number((BigInt(held) * (q.wei - real)) / q.wei),
+			priced: true
+		};
+	}
 	if (rate === null || baseFeeWei === null) {
 		const held = Math.min(heldMax, amount);
 		return { ...base, held, arrives: amount - held, back: null, priced: false };
@@ -102,8 +159,9 @@ export const ETH_TRANSFER_GAS_UNITS = 21_000;
 
 /**
  * An ETH withdrawal of the account's own balance (handlers.go unmapETH, queue.go
- * issueQueued): sent with the bridge's ETH gas limit (egl; the screen sends no
- * gas_limit), priced when it is sent at twice the base fee plus the 2 gwei tip.
+ * issueQueued): sent with the gas limit the receiving address needs
+ * (`sent.gasLimit`, signed as gas_limit), or without one the bridge's own (egl),
+ * priced when it is sent at twice the base fee plus the 2 gwei tip.
  * With the Deduct box that comes out of the amount; without it the amount
  * arrives as it is and the gas is charged on top. With its queue empty the
  * bridge sets aside exactly that fee (immediateETHFee); a queued one first
@@ -114,6 +172,8 @@ export const ETH_TRANSFER_GAS_UNITS = 21_000;
  * @param gasLimit     egl; 0 = the bridge's 21,000 default; null = not read
  * @param recipientEoa true: a plain address (21,000 gas); false/null: it may
  *                     burn the whole limit, so "back" is the least that returns
+ * @param sent         the gas limit to sign for this address, the bridge's gas
+ *                     quote, and dollars per ETH for the limit
  */
 export function ethWithdrawFee(
 	amount: number,
@@ -121,16 +181,19 @@ export function ethWithdrawFee(
 	gasLimit: number | null,
 	baseFeeWei: bigint | null,
 	deductFee: boolean,
-	recipientEoa: boolean | null
+	recipientEoa: boolean | null,
+	sent: { gasLimit?: number | null; quote?: EvmPayoutGas; usdPerUnit?: number } = {}
 ): EvmWithdrawFee {
+	const ownLimit = sent.gasLimit ?? null;
 	const common = {
 		asset: 'eth' as const,
 		deductFee,
 		heldMax: null,
+		gasLimit: ownLimit,
 		proofFee,
 		arrivesExact: !deductFee
 	};
-	if (gasLimit === null || baseFeeWei === null) {
+	if ((ownLimit === null && gasLimit === null) || baseFeeWei === null) {
 		return {
 			...common,
 			held: null,
@@ -140,16 +203,25 @@ export function ethWithdrawFee(
 			priced: false
 		};
 	}
-	const units = BigInt(gasLimit > 0 ? gasLimit : ETH_TRANSFER_GAS_UNITS);
+	const units = BigInt(ownLimit ?? (gasLimit || ETH_TRANSFER_GAS_UNITS));
 	const held = units * (2n * baseFeeWei + BRIDGE_GAS_TIP_WEI);
 	const burnUnits = recipientEoa === true ? BigInt(ETH_TRANSFER_GAS_UNITS) : units;
-	const real = burnUnits * (baseFeeWei + BRIDGE_GAS_TIP_WEI);
+	const tip = newQuote(sent.quote) ? bridgeTip(baseFeeWei) : BRIDGE_GAS_TIP_WEI;
+	const real = burnUnits * (baseFeeWei + tip);
+	const limit = payoutFeeLimit({
+		coin: Coin.eth,
+		amount,
+		fee: Number(held),
+		usdPerUnit: sent.usdPerUnit ?? 0
+	});
+	const capped = { heldMax: limit?.units ?? null, maxFee: limit?.maxFee ?? null };
 	const back = held > real ? held - real : 0n;
 	const amt = BigInt(Math.round(amount));
 	const proof = BigInt(Math.round(proofFee));
 	if (deductFee) {
 		return {
 			...common,
+			...capped,
 			held: Number(held),
 			arrives: Number(amt > held ? amt - held : 0n),
 			back: Number(back),
@@ -159,6 +231,7 @@ export function ethWithdrawFee(
 	}
 	return {
 		...common,
+		...capped,
 		held: Number(held),
 		arrives: amount,
 		back: Number(back),

@@ -26,7 +26,8 @@ async function getProfilePicUrl(username: string) {
 	// down / lacks CORS). Pass our configured Hive node so this respects the
 	// user's node choice and uses a reachable endpoint.
 	const res: Account = (await getAccounts([username], HIVE_MAINNET_API)).result[0];
-	if (res) return postingMetadataFromString(res.posting_json_metadata).profile.profile_image;
+	// Without a profile, as many token accounts are, there is nothing under it.
+	if (res) return postingMetadataFromString(res.posting_json_metadata).profile?.profile_image;
 }
 let aioha: Aioha;
 

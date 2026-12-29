@@ -239,3 +239,40 @@ describe('poolFeesInOutput', () => {
 		expect(fees).toEqual({ protocol: 3n + 3n, slip: 40n + 11n });
 	});
 });
+
+describe('swapFeeRows: the limit signed with the swap', () => {
+	it('USDC on Ethereum: the proof fee and the gas limit together', () => {
+		const r = rows({
+			...usdc,
+			protocol: 9516n,
+			poolOutput: 5960723n,
+			network: { kind: 'eth', proof: 76_430, gas: 66_224, limit: 1_000_000 }
+		});
+		const n = byKey(r, 'network');
+		expect(n.value).toBe('0.142654 USDC');
+		expect(n.limit).toBe('at most 1.07643 USDC (≈ $1.08)');
+		expect(n.hint).toContain('your coins come back to you');
+		// the limit is what it may be, not what it is: the total does not hold it
+		expect(num(byKey(r, 'total').value)).toBe('0.167071');
+	});
+	it('Bitcoin: the miner fee alone, also before its rate is read', () => {
+		for (const network of [
+			{ kind: 'btc' as const, low: 144, high: 320, limit: 1_300 },
+			{ kind: 'btc-pending' as const, limit: 1_300 }
+		]) {
+			const n = byKey(
+				rows({ ...btc, poolOutput: 50_000n, usdPerUnit: 87_000, network }),
+				'network'
+			);
+			expect(n.limit).toBe('at most 0.000013 BTC (≈ $1.13)');
+		}
+	});
+	it('without a price the coin alone; without a limit nothing', () => {
+		const net = { kind: 'btc' as const, low: 144, high: 320 };
+		const priced = rows({ ...btc, usdPerUnit: 0, network: { ...net, limit: 1_300 } });
+		expect(byKey(priced, 'network').limit).toBe('at most 0.000013 BTC');
+		const n = byKey(rows({ ...btc, network: net }), 'network');
+		expect(n.limit).toBeUndefined();
+		expect(n.hint).not.toContain('come back');
+	});
+});

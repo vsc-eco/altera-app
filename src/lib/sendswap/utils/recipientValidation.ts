@@ -14,6 +14,8 @@
 import { validate as validateBtcAddr, Network as BtcNetwork } from 'bitcoin-address-validation';
 import { hiveRegex } from '$lib/auth/validateHiveUsername';
 import { mainnetSwapDest, Network } from './sendOptions';
+import { ETH_ADDRESS_WRONG, isEthAddress, magiRecipient } from './magiRecipient';
+import { EVM_VAULT_ADDRESS, MAGI_DEPOSIT_ADDRESSES, USDC_TOKEN_ADDRESS } from '$lib/constants';
 
 /** Where the output lands, which is what decides the address format. */
 export type RecipientTarget = 'magi' | 'hive' | 'btc' | 'eth';
@@ -29,7 +31,6 @@ export type RecipientCheck = { ok: true } | { ok: false; reason: string };
  * silently paying `hive:UPPERCASE`.
  */
 const HIVE_NAME = new RegExp(`${hiveRegex}$`);
-const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
 /** Strips the decoration people paste along with a name. */
 function bare(address: string): string {
@@ -65,6 +66,40 @@ export function recipientHint(target: RecipientTarget): string {
  * Checked on every asset or network change, not only on submit — the target
  * can change under an address that was typed for a different one.
  */
+/**
+ * Addresses on Ethereum that a payout must never be sent to.
+ *
+ * A token's own contract is the trap: paste the USDC address into the box and
+ * it passes every shape test, so the router call goes out and the bridge
+ * contract is the one that says no — "refusing withdrawal to the token
+ * contract itself: the tokens would be stuck at the token's own address"
+ * (mainnet 404e7f8b, 2026-12-28). That costs the RC and shows up as a plain
+ * FAILED row. Nothing is lost, but the swap has to be done again, so the box
+ * says it before it is signed. The bridge's own vault and deposit contracts
+ * are here for the same reason: paying them is paying the bridge, not you.
+ */
+function ethContractRefusal(addr: string): { ok: false; reason: string } | null {
+	const lower = addr.toLowerCase();
+	if (lower === USDC_TOKEN_ADDRESS.toLowerCase()) {
+		return {
+			ok: false,
+			reason:
+				"That is the USDC token's own contract. Paid there the tokens would be stuck - use your own wallet address."
+		};
+	}
+	if (EVM_VAULT_ADDRESS && lower === EVM_VAULT_ADDRESS.toLowerCase()) {
+		return { ok: false, reason: "That is the bridge's own vault, not a wallet it can pay." };
+	}
+	if (MAGI_DEPOSIT_ADDRESSES.some((a) => a.toLowerCase() === lower)) {
+		return {
+			ok: false,
+			reason:
+				'That is the deposit contract, which is how money comes IN. Use your own wallet address.'
+		};
+	}
+	return null;
+}
+
 export function validateRecipient(
 	address: string,
 	target: RecipientTarget,
@@ -97,24 +132,20 @@ export function validateRecipient(
 			// revert the router call and spend the RC — and the bridge itself
 			// refuses the zero address, which is the one 0x form that passes
 			// the shape test and burns the funds.
-			if (!EVM_ADDRESS.test(addr)) {
-				return { ok: false, reason: `That is not ${recipientHint('eth')}.` };
+			if (!isEthAddress(addr)) return { ok: false, reason: ETH_ADDRESS_WRONG };
+			if (/^0x0{40}$/i.test(addr)) {
+				return { ok: false, reason: 'The zero address cannot receive a payout.' };
 			}
-			return /^0x0{40}$/i.test(addr)
-				? { ok: false, reason: 'The zero address cannot receive a payout.' }
-				: { ok: true };
+			return ethContractRefusal(addr) ?? { ok: true };
 		case 'magi':
 			// A Magi account can be reached as a Hive name or as the address of
 			// an EVM or Bitcoin wallet, all of which `getDidFromUsername`
 			// resolves to a DID.
-			return isHiveName(addr) ||
-				EVM_ADDRESS.test(addr) ||
-				isBtcAddress(addr, !!opts.testnet) ||
-				addr.startsWith('did:pkh:')
+			return isHiveName(addr) || magiRecipient(addr, !!opts.testnet).ok
 				? { ok: true }
 				: {
 						ok: false,
-						reason: `That is not ${recipientHint('magi')}.`
+						reason: /^0x/i.test(addr) ? ETH_ADDRESS_WRONG : `That is not ${recipientHint('magi')}.`
 					};
 	}
 }

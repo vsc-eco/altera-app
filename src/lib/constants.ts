@@ -28,6 +28,51 @@ export const USDC_TOKEN_ADDRESS = isVscTestnet()
 	? '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238'
 	: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
 
+/**
+ * The MagiDeposit contracts on Ethereum, lower-cased.
+ *
+ * Every deposit routed through one emits the bridge's `Deposit` event, which
+ * is how the wallet finds a cross-chain deposit before Magi has heard of it
+ * (`crosschainDiscovery.ts`). V1 and V2 are both live and both watched: a
+ * wallet that deposited through V1 months ago still has those rows.
+ *
+ * Empty on testnet, where the pair is derived from the vault at runtime
+ * (`magiDepositAddressFor`) rather than pinned: the status rows simply do not
+ * appear there until an address is configured.
+ */
+export const MAGI_DEPOSIT_ADDRESSES: string[] = isVscTestnet()
+	? []
+	: ['0x1fe57160edd735ac8c8255db70ebf6af3a5b88af', '0xc55f271db1f0ac7d5ff2fbc08c104cf05343ed08'];
+
+/** The bridge's Ethereum vault, lower-cased: ETH and USDC sent straight to it
+ *  are credited too, but emit no `Deposit` log (so they are only ever found
+ *  from the local pending store). */
+export const EVM_VAULT_ADDRESS = isVscTestnet() ? '' : '0x88161a75f8519d0d333c83012df78ada5fff796a';
+
+/**
+ * Ethereum read endpoints for the status poller, in order of preference.
+ *
+ * Deliberately NOT the wallet's RPC: the status rows are read for an account
+ * that may have no wallet connected at all (a Hive user receiving a swap), and
+ * a connected wallet's endpoint is for signing, not for log scans. A 429 or a
+ * refused range moves to the next one.
+ */
+export const ETH_READ_RPC_URLS: string[] = isVscTestnet()
+	? ['https://ethereum-sepolia-rpc.publicnode.com', 'https://11155111.rpc.thirdweb.com']
+	: ['https://eth.merkle.io', 'https://ethereum-rpc.publicnode.com'];
+
+/** `eth_getLogs` range a free endpoint will answer. Bigger ranges are refused
+ *  outright by most of them, so a scan is always chunked. */
+export const ETH_LOG_CHUNK_BLOCKS = 2000;
+
+/** How far back a wallet's own deposits are scanned (~7 days at 12 s). */
+export const ETH_SENDER_SCAN_BLOCKS = 50_000;
+
+/** How far back deposits TO an account are scanned. `recipient` is not an
+ *  indexed topic, so this scan reads every deposit in the window and decodes
+ *  it; the contracts see tens a day, so 48 h is cheap. */
+export const ETH_RECEIVER_SCAN_BLOCKS = 14_400;
+
 /** Smallest ETH deposit the bridge credits, in wei; less is not credited and
  *  stays in the vault (evm-mapping-contract MinETHDeposit, DUST-1). */
 export const EVM_MIN_ETH_DEPOSIT_WEI = 1_000_000_000_000_000;
@@ -67,7 +112,7 @@ export const BTC_MIN_DEPOSIT_SATS = 1000;
  */
 export const BTC_MIN_UNMAP_SATS = 547;
 
-function vscExplorerBase(): string {
+export function vscExplorerBase(): string {
 	return isVscTestnet() ? 'https://magi-test.techcoderx.com' : 'https://vsc.techcoderx.com';
 }
 
@@ -115,6 +160,34 @@ export function getMemPoolTxUrl(btcTxId: string): string {
 	const network = isVscTestnet() ? '/testnet' : '';
 	return `https://mempool.space${network}/tx/${btcTxId}`;
 }
+
+/**
+ * DEPOSIT-PROOFFEE-1 (owner 12-27, "proof payment on all actions that need
+ * proofs"): a deposit from Ethereum pays the bridge's proving fee — `pf-<asset>`,
+ * the same key a withdrawal pays on top of its debit — OUT OF its credit, before
+ * anything is routed. So a deposit credits `amount - pf`, a swap paid from
+ * Ethereum swaps `amount - pf`, and a deposit the bridge holds to send home is
+ * held net (account-mapping `takeDepositProofFee`, branch
+ * `feat/evm-deposit-proof-fee`, release 0.21). A `to_reserve` top-up pays
+ * nothing. It reverses DEPOSIT-FREE-1 (11-20), which had made deposits free; the
+ * 1% gas-reserve deposit tax that went with it stays removed.
+ *
+ * On for both networks. This has to be live BEFORE magi.dao's update of the
+ * mainnet bridge takes effect: off when the bridge charges, `min_amount_out` is
+ * quoted on the gross amount and a shallow pool fails the swap on slippage (the
+ * 12-26/27 resend storm); on when it does not yet, the screens understate the
+ * credit by the fee and quote a slightly lower floor than they could. The fee
+ * itself is always read from the contract (`evmProofFee`): the owner changes it.
+ */
+export const EVM_DEPOSIT_PROOF_FEE_ACTIVE = true;
+
+/**
+ * How long a deposit from Ethereum takes to show up on Magi: Ethereum finality
+ * (~13-15 min), then the operator batches header proofs for up to 10 min and
+ * proves them, then the credit. Measured on testnet 11-19: sent 17:38, credited
+ * 18:06. The screens promise "about 30 minutes" from this.
+ */
+export const EVM_DEPOSIT_ETA_MINUTES = 30;
 
 /**
  * Deposit swaps paid with Bitcoin carry refund_to (the sender's own hive:

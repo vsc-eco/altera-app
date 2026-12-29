@@ -14,17 +14,22 @@
 		fetchEvmDeposits,
 		fetchTokenTransfers,
 		fetchLedgerTxs,
-		depositRowKey,
+		txItemKey,
 		useStoresFor,
 		type TxListItem,
 		type TransactionOpType
 	} from '$lib/stores/txStores';
+	import { refreshCrosschainRows, scanForDeposits } from '$lib/stores/crosschainStore';
+	import { refreshEthPayouts } from '$lib/stores/ethPayoutStore';
+	import { outboundTargetsFrom } from '../outboundPayouts';
+	import { _reownAuthStore as reownAuthStore, authStore } from '$lib/auth/store';
 	import { goto } from '$app/navigation';
 	import SidePopup from '$lib/components/SidePopup.svelte';
 	import ContractTr from './tr/ContractTr.svelte';
 	import BtcMappingTr from './tr/BtcMappingTr.svelte';
 	import BtcDepositTr from './tr/BtcDepositTr.svelte';
 	import EvmDepositTr from './tr/EvmDepositTr.svelte';
+	import CrosschainTr from './tr/CrosschainTr.svelte';
 	import {
 		EMPTY_FILTERS,
 		applyClientFilters,
@@ -170,12 +175,35 @@
 		return null;
 	}
 
+	/**
+	 * The Ethereum address signed in, or connected beside a Hive login — the
+	 * one whose own deposits can be found by scanning the bridge's logs.
+	 */
+	const evmWallet = $derived.by(() => {
+		for (const auth of [$authStore, $reownAuthStore]) {
+			const value = auth?.value;
+			if (value?.did?.startsWith('did:pkh:eip155:') && value.address) return value.address;
+		}
+		return null;
+	});
+
 	function updateAll() {
 		fetchTxs(did, 'update', (val) => (loading = val), 12, serverVars);
 		fetchBtcDeposits(did, 'update');
 		fetchEvmDeposits(did, 'update');
 		fetchTokenTransfers(did, 'update');
 		fetchLedgerTxs(did, 'update');
+		// Deposits paid from Ethereum. Deliberately NOT one more request a tick:
+		// a row that is final is never fetched again, a row that is not is
+		// refreshed at most every 20s, and the Ethereum log SCAN throttles itself
+		// to one run every 5 minutes (crosschainStore.ts). With nothing in
+		// flight this costs nothing at all.
+		refreshCrosschainRows(did, evmWallet);
+		scanForDeposits(did, evmWallet);
+		// And the other direction: a swap or withdrawal that has left Magi but
+		// not yet been paid out of the bridge's Ethereum vault. Costs nothing
+		// when the account has none waiting (ethPayoutStore.ts).
+		refreshEthPayouts(outboundTargetsFrom($allTransactionsStore));
 	}
 
 	let skeletonRowCount = $state(8);
@@ -188,6 +216,12 @@
 		// page can show any account); empty them first so the length check
 		// below doesn't mistake those for this account's.
 		useStoresFor(did);
+		// A deposit in flight should be on screen before the first poll: the
+		// local store knows about it already, and the scan fills in what this
+		// browser did not send.
+		refreshCrosschainRows(did, evmWallet);
+		scanForDeposits(did, evmWallet, { force: true });
+		refreshEthPayouts(outboundTargetsFrom($allTransactionsStore), { force: true });
 		if (!initialOpen && $allTransactionsStore.length < fetchLimit) {
 			fetchTxs(did, 'set', (val) => (loading = val), fetchLimit, serverVars);
 			fetchBtcDeposits(did, 'set', fetchLimit);
@@ -403,11 +437,13 @@
 						{/if}
 					{/each}
 				{/each} -->
-						{#each displayTxs as item (item.kind === 'vsc' ? item.tx.id : depositRowKey(item.event))}
+						{#each displayTxs as item (txItemKey(item))}
 							{#if item.kind === 'btc-deposit'}
 								<BtcDepositTr event={item.event} onRowClick={toggleDetails} />
 							{:else if item.kind === 'evm-deposit'}
 								<EvmDepositTr event={item.event} onRowClick={toggleDetails} />
+							{:else if item.kind === 'crosschain'}
+								<CrosschainTr row={item.row} onRowClick={toggleDetails} />
 							{:else}
 								{@const tx = item.tx}
 								{@const { ops } = tx}

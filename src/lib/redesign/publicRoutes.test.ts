@@ -16,6 +16,18 @@ describe('isPublicRoute', () => {
 		expect(isPublicRoute('/preferences')).toBe(true);
 	});
 
+	it('lets the link issuers are sent explain itself', () => {
+		expect(isPublicRoute('/migrate')).toBe(true);
+	});
+
+	it('lets the menu entry for a new token explain itself', () => {
+		expect(isPublicRoute('/custom-tokens')).toBe(true);
+	});
+
+	it('shows anybody what waits for magi.dao', () => {
+		expect(isPublicRoute('/approvals')).toBe(true);
+	});
+
 	it('keeps everything that shows an account behind the guard', () => {
 		for (const p of [
 			'/portfolio',

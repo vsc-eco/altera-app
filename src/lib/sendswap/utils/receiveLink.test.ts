@@ -8,7 +8,7 @@ import {
 } from './receiveLink';
 import type { Auth } from '$lib/auth/store';
 
-const EVM = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAee';
+const EVM = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 const BTC = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
 
 const authed = (did: string, extra: Record<string, unknown> = {}) =>

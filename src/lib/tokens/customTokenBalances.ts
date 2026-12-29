@@ -41,9 +41,14 @@ export const customTokenBalances = writable<CustomTokenBalances>({
  *  resolves after an account switch can be discarded instead of writing the
  *  previous account's holdings over the new one. */
 let latestDid: string | null = null;
+/** After an indexer did not answer. The balances of before stay until it does. */
+const RETRY = 15_000;
+/** One for all: every caller that meets the outage would otherwise start its own. */
+let retry: ReturnType<typeof setTimeout> | undefined;
 
 export async function refreshCustomTokenBalances(did: string): Promise<void> {
 	latestDid = did || null;
+	clearTimeout(retry);
 	if (!did) {
 		customTokenBalances.set({ bal: {}, loading: false, did: null });
 		return;
@@ -74,7 +79,9 @@ export async function refreshCustomTokenBalances(did: string): Promise<void> {
 			account: did,
 			contracts: tokens.map((t) => t.contractId)
 		});
-		const rows = (data?.magi_token_balances ?? []) as Array<{
+		// An answer with an error in it has no data, and must not read as "you have 0".
+		if (!data?.magi_token_balances) throw new Error('The indexer did not answer.');
+		const rows = data.magi_token_balances as Array<{
 			contract_id: string;
 			balance: number | string;
 		}>;
@@ -90,6 +97,8 @@ export async function refreshCustomTokenBalances(did: string): Promise<void> {
 	} catch (err) {
 		console.error('Failed to fetch custom token balances', err);
 		if (latestDid !== did) return;
-		customTokenBalances.set({ bal: {}, loading: false, did });
+		customTokenBalances.update((s) => ({ bal: s.did === did ? s.bal : {}, loading: false, did }));
+		clearTimeout(retry);
+		retry = setTimeout(() => latestDid === did && refreshCustomTokenBalances(did), RETRY);
 	}
 }

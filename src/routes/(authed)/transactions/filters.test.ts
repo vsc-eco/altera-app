@@ -120,7 +120,11 @@ describe('token filter', () => {
 
 	it('keeps only matching assets', () => {
 		const out = applyClientFilters(items, f({ tokens: ['hive'] }), NOW);
-		expect(out.map((i) => (i.kind === 'vsc' ? i.tx.id : i.event.indexer_tx_hash))).toEqual(['a']);
+		expect(
+			out.map((i) =>
+				i.kind === 'vsc' ? i.tx.id : i.kind === 'crosschain' ? i.row.key : i.event.indexer_tx_hash
+			)
+		).toEqual(['a']);
 	});
 
 	it('normalizes suffixed assets (hbd_savings matches hbd)', () => {
@@ -355,7 +359,9 @@ describe('sortTxItems', () => {
 		btcDeposit({ id: 'mid-btc', msAgo: 1 * DAY, sats: '10000' }) // $10
 	];
 	const ids = (out: ReturnType<typeof sortTxItems>) =>
-		out.map((i) => (i.kind === 'vsc' ? i.tx.id : i.event.indexer_tx_hash));
+		out.map((i) =>
+			i.kind === 'vsc' ? i.tx.id : i.kind === 'crosschain' ? i.row.key : i.event.indexer_tx_hash
+		);
 
 	it('date desc = newest first', () => {
 		expect(ids(sortTxItems(items, 'date', 'desc', PRICES))).toEqual([

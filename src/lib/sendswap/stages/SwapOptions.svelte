@@ -2,6 +2,7 @@
 	import SwapFees from './SwapFees.svelte';
 	import SwapAmountField from './SwapAmountField.svelte';
 	import { getAuth } from '$lib/auth/store';
+	import { isOwnHiveAccount } from '$lib/magiTransactions/bitcoin/swapDeposit';
 	import OsaGlow from '$lib/osa/OsaGlow.svelte';
 	import {
 		getFee,
@@ -49,6 +50,11 @@
 		type PayoutNetworkFee
 	} from '$lib/sendswap/utils/swapFeeRows';
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
+	import {
+		depositProofFee,
+		depositSwapInput,
+		paysDepositProofFee
+	} from '$lib/magiTransactions/eth/depositProofFee';
 	import HiveSourceConnectNotice from '$lib/sendswap/components/HiveSourceConnectNotice.svelte';
 	import WalletSourceConnectNotice from '$lib/sendswap/components/WalletSourceConnectNotice.svelte';
 	import {
@@ -109,9 +115,11 @@
 	import {
 		ethPayoutGasLimit,
 		fetchEvmPayoutGas,
+		gasForLimit,
 		payoutArrival,
 		type EvmPayoutGas
 	} from '$lib/magiTransactions/eth/payoutFee';
+	import { payoutFeeLimit } from '$lib/sendswap/utils/payoutFeeLimit';
 	import { buildEvmSwapInstruction } from '$lib/magiTransactions/eth/evmSwapDeposit';
 	import { loadSwapAdvanced, saveSwapAdvanced } from '$lib/sendswap/utils/swapPersistence';
 
@@ -396,6 +404,21 @@
 		);
 	});
 
+	/**
+	 * A swap PAID FROM Ethereum pays the bridge's proving fee out of the payment
+	 * before anything is routed (DEPOSIT-PROOFFEE-1), so the pool is quoted on
+	 * what is left. Zero fee for every other source, including the same coins
+	 * already held on Magi, where no deposit happens.
+	 */
+	const depositSwapIn = $derived(
+		depositSwapInput(
+			new CoinAmount(txState.fromAmount || '0', txState.from?.coin ?? Coin.eth).amount,
+			txState.from?.coin.value,
+			txState.from?.network.value,
+			$evmProofFee
+		)
+	);
+
 	// Recalculate swap whenever input amount, coins, or slippage changes.
 	$effect(() => {
 		const fromCoin = txState.from;
@@ -429,8 +452,24 @@
 			txState.swapCalcPending = false;
 			return;
 		}
+		if (depositSwapIn.net <= 0) {
+			// The whole payment would go on the proving fee. The amount field's
+			// own bridge minimum refuses this long before it is sendable
+			// (MaxProofFee is half that minimum), but a half-typed amount gets
+			// here and the pool math must not be handed a zero.
+			swapResult = null;
+			txState.swapCalcPending = false;
+			return;
+		}
 
-		const x = BigInt(fromAmountInt);
+		// DEPOSIT-PROOFFEE-1: a swap paid FROM Ethereum is a deposit first, and the
+		// bridge takes its proving fee out of the deposit before it routes
+		// anything. The pool therefore gets `amount - pf`, and quoting the full
+		// amount sets a `min_amount_out` the swap cannot reach: it misses its own
+		// minimum and is sent back to Ethereum less fees. Deducted here, once, so
+		// expectedOutput, minAmountOut and every figure drawn from them are the
+		// swap that will actually run.
+		const x = BigInt(depositSwapIn.net);
 		const route = swapRoute;
 		if (!route) {
 			// No route yet. While pools are still arriving that's "not yet"
@@ -964,13 +1003,29 @@
 	 * Keyed by the name it describes, so a result from an earlier keystroke
 	 * can never be read as a verdict on the current one.
 	 */
+	/** Tries before a Hive name check says it could not reach Hive, the gap,
+	 *  and how fast a failure must be to be tried again. */
+	const HIVE_NAME_CHECK_TRIES = 3;
+	const HIVE_NAME_RETRY_MS = 2_000;
+	const HIVE_NAME_QUICK_FAILURE_MS = 5_000;
 	let hiveNameCheck = $state<
 		{ name: string; state: 'checking' | 'missing' | 'present' | 'unreachable' } | undefined
 	>();
 
 	$effect(() => {
 		const raw = destAddress.trim();
-		const needed = recipientTarget === 'hive' && destCheck.ok && !!raw && !raw.startsWith('@');
+		// Kept on Magi, a payout to a Hive name does not revert: it credits
+		// hive:<name>, which whoever registers the name then holds. So a Hive
+		// name is checked there too (not an EVM address or a contract).
+		const onMagi = recipientTarget === 'magi' ? magiRecipient(raw, isVscTestnet()) : null;
+		const magiHive = !!onMagi?.ok && onMagi.did.startsWith('hive:');
+		// The connected account itself is not asked about (it signed in).
+		const needed =
+			(recipientTarget === 'hive' || magiHive) &&
+			destCheck.ok &&
+			!!raw &&
+			!raw.startsWith('@') &&
+			!isOwnHiveAccount(raw, auth.value?.did);
 		if (!needed) {
 			hiveNameCheck = undefined;
 			return;
@@ -979,12 +1034,25 @@
 		hiveNameCheck = { name, state: 'checking' };
 		// Debounced: this is a network call per keystroke otherwise.
 		const timer = setTimeout(async () => {
-			let next: 'missing' | 'present' | 'unreachable';
-			try {
-				const { hiveAccountExists } = await import('$lib/magiTransactions/bitcoin/swapDeposit');
-				next = (await hiveAccountExists(name)) ? 'present' : 'missing';
-			} catch {
-				next = 'unreachable';
+			let next: 'missing' | 'present' | 'unreachable' = 'unreachable';
+			// A check that failed quickly (nodes erroring, or not agreeing) is
+			// tried again before the field says so: the error used to need the
+			// name typed again. One that waited out the nodes' limit is not: they
+			// will not answer in 2 s.
+			for (let attempt = 0; attempt < HIVE_NAME_CHECK_TRIES; attempt++) {
+				if (attempt > 0) {
+					await new Promise((r) => setTimeout(r, HIVE_NAME_RETRY_MS));
+					if (untrack(() => hiveNameCheck?.name) !== name) return;
+				}
+				const t0 = Date.now();
+				try {
+					const { hiveAccountExists } = await import('$lib/magiTransactions/bitcoin/swapDeposit');
+					next = (await hiveAccountExists(name)) ? 'present' : 'missing';
+					break;
+				} catch {
+					next = 'unreachable';
+					if (Date.now() - t0 >= HIVE_NAME_QUICK_FAILURE_MS) break;
+				}
 			}
 			// Still the name we were asked about?
 			if (untrack(() => hiveNameCheck?.name) === name) hiveNameCheck = { name, state: next };
@@ -1088,6 +1156,21 @@
 			default:
 				return undefined;
 		}
+	});
+
+	/**
+	 * The two input-side rows a swap paid from Ethereum shows: what the bridge
+	 * takes for the proof, and what is left for the pool. Null when nothing is
+	 * taken, which is every other source.
+	 */
+	const depositRows = $derived.by(() => {
+		const coin = txState.from?.coin;
+		if (!coin || depositSwapIn.fee <= 0) return null;
+		const unit = coinDisplayLabel(coin);
+		return {
+			fee: `${shortUnits(depositSwapIn.fee, coin.decimalPlaces)} ${unit}`,
+			swapped: `${shortUnits(depositSwapIn.net, coin.decimalPlaces)} ${unit}`
+		};
 	});
 
 	/**
@@ -1303,11 +1386,13 @@
 		const to = txState.to;
 		if (!swapResult || !poolFees || !to) return null;
 		let network: PayoutNetworkFee | null = null;
-		if (payoutView) network = { kind: 'eth', proof: payoutView.proofFee, gas: payoutView.gas };
+		const limit = feeLimit?.units;
+		if (payoutView)
+			network = { kind: 'eth', proof: payoutView.proofFee, gas: payoutView.gas, limit };
 		else if (isBtcPayout)
 			network = btcPayoutFee
-				? { kind: 'btc', low: btcPayoutFee.minSats, high: btcPayoutFee.maxSats }
-				: { kind: 'btc-pending' };
+				? { kind: 'btc', low: btcPayoutFee.minSats, high: btcPayoutFee.maxSats, limit }
+				: { kind: 'btc-pending', limit };
 		return swapFeeRows({
 			protocol: poolFees.protocol,
 			slip: poolFees.slip,
@@ -1358,6 +1443,33 @@
 	const btcPayoutBelowDust = $derived.by(() => {
 		if (!isBtcPayout || !swapResult || !btcPayoutFee) return false;
 		return Number(shownMinAmountOut) - btcPayoutFee.minSats <= BTC_DUST_SATS;
+	});
+
+	/** The most the payout may pay in fees: shown with the fee, signed as max_fee
+	 *  (payoutFeeLimit). Set from the least the swap pays out. */
+	const feeLimit = $derived.by(() => {
+		const to = txState.to;
+		if (!to || !swapResult) return null;
+		const least = Number(shownMinAmountOut);
+		if (evmPayout) {
+			return payoutFeeLimit({
+				coin: to.coin,
+				amount: least - evmPayout.proofFee,
+				...gasForLimit(payoutGas),
+				usdPerUnit: toPriceUsdRaw
+			});
+		}
+		if (!isBtcPayout) return null;
+		return payoutFeeLimit({
+			coin: to.coin,
+			amount: least,
+			fee: btcPayoutFee?.maxSats ?? null,
+			usdPerUnit: toPriceUsdRaw
+		});
+	});
+	$effect(() => {
+		const l = feeLimit ?? undefined;
+		if (txState.payoutFeeLimit?.maxFee !== l?.maxFee) txState.payoutFeeLimit = l;
 	});
 
 	// Review reads the same gas the card shows (it has no fetch of its own).
@@ -1726,7 +1838,12 @@
 			const amt = inputAmount.toAmountString();
 			if (amt !== txState.fromAmount) txState.fromAmount = amt;
 		} else {
-			inputAmount.convertTo(txState.from.coin, Network.lightning).then((amt) => {
+			// A late answer must not overwrite a newer amount or a newer coin: it
+			// would set the amount the swap takes, not the one in the box.
+			const from = inputAmount;
+			const target = txState.from.coin;
+			from.convertTo(target, Network.lightning).then((amt) => {
+				if (inputAmount !== from || txState.from?.coin.value !== target.value) return;
 				if (txState.fromAmount !== amt.toAmountString()) {
 					txState.fromAmount = amt.toAmountString();
 				}
@@ -1861,12 +1978,17 @@
 	}
 
 	$effect(() => {
-		if (drivenBy !== 'buy' || !buyTyped) return;
+		// Not behind an open review: more would be paid than was reviewed.
+		if (drivenBy !== 'buy' || !buyTyped || !isActive) return;
 		const from = txState.from;
 		const to = txState.to;
 		const route = swapRoute;
 		const typed = buyTyped;
 		if (!from || !to || !route || typed.coin.value !== to.coin.value) return;
+		// Paid from Ethereum, the bridge keeps this much before it swaps the rest.
+		const proofFee = paysDepositProofFee(from.coin.value, from.network.value)
+			? depositProofFee(from.coin.value, $evmProofFee)
+			: 0;
 		untrack(() => {
 			const feeOn = swapPaysAlteraFee();
 			const out = (x: bigint) => {
@@ -1876,7 +1998,7 @@
 			const x = minInputFor(BigInt(Math.round(typed.amount)), out, route);
 			buyUnreachable = x === null;
 			if (x === null) return;
-			const next = new CoinAmount(Number(x), from.coin, true);
+			const next = new CoinAmount(Number(x) + (x > 0n ? proofFee : 0), from.coin, true);
 			if (
 				inputAmount.coin.value === from.coin.value &&
 				inputAmount.toAmountString() === next.toAmountString()
@@ -3025,6 +3147,7 @@
 					{poolLoadingRetry}
 					onRetry={() => loadPoolsWithRetry()}
 					payout={payoutRows}
+					deposit={depositRows}
 				/>
 			{/if}
 		</section>

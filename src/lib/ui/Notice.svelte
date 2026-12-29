@@ -20,6 +20,7 @@
 		title,
 		hint,
 		hintContent,
+		stack = false,
 		actions,
 		children
 	}: {
@@ -30,6 +31,8 @@
 		hint?: string;
 		/** Richer hint content; wins over `hint`. */
 		hintContent?: Snippet;
+		/** The buttons below the sentence and not beside it, for long labels and narrow places. */
+		stack?: boolean;
 		/** A button or link on the right. */
 		actions?: Snippet;
 		/** The sentence. */
@@ -42,7 +45,7 @@
 	const role = $derived(tone === 'error' ? 'alert' : 'status');
 </script>
 
-<div class="notice {tone}" {role}>
+<div class="notice {tone}" class:stack {role}>
 	<span class="icon" aria-hidden="true"><Icon size={16} /></span>
 	<div class="text">
 		{#if title}
@@ -138,6 +141,15 @@
 		color: var(--alt-green, #4ade80);
 	}
 
+	.stack {
+		flex-wrap: wrap;
+	}
+	.stack .actions {
+		flex-wrap: wrap;
+		width: calc(100% - 25px);
+		margin: 4px 0 2px 25px;
+	}
+
 	@media (max-width: 480px) {
 		.notice {
 			flex-wrap: wrap;
@@ -145,6 +157,11 @@
 		.actions {
 			width: 100%;
 			justify-content: flex-end;
+		}
+		.stack .actions {
+			width: 100%;
+			justify-content: flex-start;
+			margin-left: 0;
 		}
 	}
 </style>

@@ -98,19 +98,13 @@
 				goto('/transactions');
 			}
 		} else if (stepsData[step].value === 'review') {
+			if (waiting) return; // two quick presses are one payment
+			abortSend = new AbortController(); // a cancel ends the payment it was pressed for
 			setStatus('');
 			if (onSubmit) {
 				waiting = true;
-				onSubmit(setStatus, abortSend.signal)
-					.then((res) => {
-						if (res instanceof Error) {
-							console.error(res.message);
-						} else {
-							txId = res.id;
-						}
-						waiting = false;
-					})
-					.catch(failSend);
+				const press = thisPress();
+				onSubmit(press.say, abortSend.signal).then(press.done).catch(press.fail);
 			} else {
 				initSend();
 			}
@@ -216,22 +210,34 @@
 
 		waiting = true;
 		// console.log('waiting for signature');
-		send(txState, auth, decision.intermediary, setStatus, abortSend.signal)
-			.then((res) => {
-				if (res instanceof Error) {
-					// log the error if it isn't caught
-					console.error(res.message);
-				} else {
-					txId = res.id;
-				}
-				waiting = false;
-			})
-			.catch(failSend);
+		const press = thisPress();
+		send(txState, auth, decision.intermediary, press.say, abortSend.signal)
+			.then(press.done)
+			.catch(press.fail);
 		return;
 	}
 
 	// Abort Controls
-	const abortSend = new AbortController();
+	let abortSend = new AbortController();
+	// A cancelled payment ends only when its wallet window does, maybe after the next
+	// press: then only that it was sent is shown, the rest is not about the new one.
+	function thisPress() {
+		const mine = abortSend;
+		return {
+			say: (s: string, isError = false) => {
+				if (mine === abortSend) setStatus(s, isError);
+			},
+			done: (res: Error | { id: string }) => {
+				if (res instanceof Error) console.error(res.message);
+				else txId = res.id;
+				if (mine === abortSend) waiting = false;
+			},
+			fail: (err: unknown) => {
+				if (mine === abortSend) failSend(err);
+				else console.error(err);
+			}
+		};
+	}
 	function cancelTransaction() {
 		abortSend.abort();
 		waiting = false;

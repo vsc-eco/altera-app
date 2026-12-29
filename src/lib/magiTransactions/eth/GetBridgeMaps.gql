@@ -1,0 +1,42 @@
+query GetBridgeMaps($contract: String, $fromBlock: Uint64, $limit: Int, $offset: Int) {
+	# The EVM bridge's own transactions, newest-first from `fromBlock`, used to
+	# find the `map` that credited one Ethereum deposit (crosschainDiscovery.ts).
+	#
+	# `byContract` is the only filter that reaches these: the bridge signs them,
+	# not the user, so neither `byAccount` nor the ledger filters see them. The
+	# contract also gets `sendHome` / `addBlocks` calls, which the caller skips.
+	#
+	# `limit` is capped at 100 by the node, and one op's `payload` is a JSON
+	# string — `tx_data.block_height` / `tx_index` / `log_index` inside it are
+	# what identify the deposit (see matchMap).
+	findTransaction(
+		filterOptions: {
+			byContract: $contract
+			fromBlock: $fromBlock
+			limit: $limit
+			offset: $offset
+		}
+	) {
+		id
+		status
+		anchr_height
+		anchr_ts
+		ops {
+			data
+			index
+			type
+		}
+		ledger_actions {
+			id
+			status
+			type
+			asset
+			amount
+			to
+		}
+		output {
+			id
+			index
+		}
+	}
+}

@@ -557,7 +557,7 @@ describe('resource credits', () => {
 	});
 
 	it('caps at what the account has and at the node maximum', () => {
-		expect(sizeRcLimit(1000, 1100)).toEqual({ ok: true, rcLimit: 1100 });
+		expect(sizeRcLimit(1000, 1300)).toEqual({ ok: true, rcLimit: 1200 });
 		expect(sizeRcLimit(90_000, 1_000_000)).toEqual({ ok: true, rcLimit: MAX_RC_LIMIT });
 	});
 
@@ -565,9 +565,16 @@ describe('resource credits', () => {
 		const r = sizeRcLimit(5000, 1000);
 		expect(r.ok).toBe(false);
 		if (!r.ok) {
-			expect(r.needed).toBe(5000);
+			expect(r.needed).toBe(5100);
 			expect(r.available).toBe(1000);
 		}
+	});
+
+	it('counts the 100 RC the node takes aside before a call runs', () => {
+		// transactions.go: gas = min(available - 100, rc_limit). With 1,099 the call would get
+		// 999, run out, and burn them all.
+		expect(sizeRcLimit(1000, 1099).ok).toBe(false);
+		expect(sizeRcLimit(1000, 1100)).toEqual({ ok: true, rcLimit: 1000 });
 	});
 
 	it('leaves an HBD swap input spendable when sizing a BTC payout', () => {

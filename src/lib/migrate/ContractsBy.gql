@@ -1,0 +1,11 @@
+query ContractsBy($id: String, $code: String, $limit: Int, $offset: Int) {
+	findContract(filterOptions: { byId: $id, byCode: $code, limit: $limit, offset: $offset }) {
+		id
+		code
+		owner
+	}
+	localNodeInfo {
+		epoch
+		last_processed_block
+	}
+}

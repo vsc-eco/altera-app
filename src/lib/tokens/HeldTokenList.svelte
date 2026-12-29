@@ -11,6 +11,7 @@
 -->
 <script lang="ts">
 	import { CoinAmount } from '$lib/currency/CoinAmount';
+	import { onMount } from 'svelte';
 	import {
 		customTokenIcon,
 		customTokenCoin,
@@ -19,7 +20,13 @@
 	} from './customTokens';
 	import { heldTokens, refreshHeldTokens, type HeldToken } from './heldTokens';
 	import { popularTokens } from './popularTokens';
+	import { rereads } from './rereads';
+	import Button from '$lib/ui/Button.svelte';
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
+	import StakeDialog, { type StakeToken } from '$lib/staking/StakeDialog.svelte';
+	import { stakingOf } from '$lib/staking/lookup.svelte';
+	import { stakeLabel } from '$lib/staking/staking';
+	import Notice from '$lib/ui/Notice.svelte';
 
 	type Props = {
 		did: string;
@@ -70,10 +77,40 @@
 			.map((t) => ({ token: { ...t, raw: 0 }, held: false }));
 		return [...mine, ...rest];
 	});
+
+	/** Which of them have staking. Nothing shows until that is known. */
+	const ids = $derived(tokens.map((t) => t.contractId).join());
+	const staking = stakingOf(() => ids);
+	const reread = rereads(() => {
+		refreshHeldTokens(did);
+		staking.look();
+	});
+	let open = $state<StakeToken | null>(null);
+	const label = (t: HeldToken) => stakeLabel(staking.found, t, did);
+
+	onMount(() => {
+		const timer = setInterval(
+			() => ($heldTokens.failed || $heldTokens.noStakes) && refreshHeldTokens(did),
+			15_000
+		);
+		return () => clearInterval(timer);
+	});
 </script>
 
 <div class="balances-list">
-	{#if !ready && $heldTokens.loading}
+	{#if $heldTokens.failed || $heldTokens.noStakes || staking.failed}
+		<Notice
+			tone="warn"
+			title={$heldTokens.failed
+				? 'Your Magi tokens cannot be read right now.'
+				: 'Staking cannot be read right now.'}
+		>
+			They are safe on Magi, only the list does not answer. It is asked again by itself.
+		</Notice>
+	{/if}
+	{#if !ready && $heldTokens.failed}
+		<!-- The notice says it. -->
+	{:else if !ready && $heldTokens.loading}
 		<div class="state">
 			<WaveLoading size={32} />
 		</div>
@@ -91,7 +128,7 @@
 				{#each popular as token (token.contractId)}
 					<div class="balance-row suggest">
 						<div class="row-icon">
-							<img src={customTokenIcon(token.symbol)} alt="" />
+							<img src={customTokenIcon(token.symbol, token.contractId)} alt="" />
 						</div>
 						<div class="row-info">
 							<div class="name-row">
@@ -110,14 +147,15 @@
 	{:else}
 		<!-- The row links to this token's history. An anchor and not a click
 		     handler, so it opens in a new tab and shows its target on hover like
-		     any other link. -->
+		     any other link; the Stake button stays OUTSIDE it, because a button
+		     inside an anchor is neither valid nor operable. -->
 		{#each rows as row (row.token.contractId)}
 			{@const token = row.token}
 			<div class="balance-row" class:unheld={!row.held}>
 				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- fixed route, token in the query -->
 				<a class="row-link" href="/transactions?token={token.contractId}">
 					<div class="row-icon">
-						<img src={customTokenIcon(token.symbol)} alt="" />
+						<img src={customTokenIcon(token.symbol, token.contractId)} alt="" />
 					</div>
 					<div class="row-info">
 						<div class="name-row">
@@ -127,10 +165,15 @@
 						<span class="coin-sub">{token.name}</span>
 					</div>
 				</a>
+				{#if row.held && label(token)}
+					<Button variant="soft" onclick={() => (open = token)}>{label(token)}</Button>
+				{/if}
 			</div>
 		{/each}
 	{/if}
 </div>
+
+<StakeDialog bind:token={open} onchange={reread} />
 
 <style lang="scss">
 	.balances-list {
@@ -149,8 +192,9 @@
 		border-bottom: none;
 	}
 
-	/* The link fills the row so the whole of it is the target. Colour and
-	   underline come from the row, not the browser's link default. */
+	/* The link fills the row so the whole of it is the target, except the
+	   Stake button beside it. Colour and underline come from the row, not the
+	   browser's link default. */
 	.row-link {
 		display: flex;
 		align-items: center;

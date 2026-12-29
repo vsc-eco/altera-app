@@ -28,6 +28,15 @@ vi.mock('$lib/magiTransactions/eth/withdrawFee', async (importOriginal) => ({
 	fetchIsPlainAccount: async () => plainAccount
 }));
 let plainAccount: boolean | null = true;
+/** What the bridge says the gas costs, and the gas the address needs. Unknown and
+ *  null: the bridge that is live now, and an address that could not be read. */
+let quote: { status: string; fee?: number; wei?: string } = { status: 'unknown' };
+let addressGas: number | null = null;
+vi.mock('$lib/magiTransactions/eth/payoutFee', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$lib/magiTransactions/eth/payoutFee')>()),
+	fetchEvmPayoutGas: async () => quote,
+	ethPayoutGasLimit: async () => addressGas
+}));
 
 const { default: Harness } = await import('$lib/sendswap/testing/WithdrawStageHarness.svelte');
 const { default: EthereumWithdraw } = await import('./EthereumWithdraw.svelte');
@@ -71,6 +80,8 @@ function mount(coin: typeof Coin.eth) {
 beforeEach(() => {
 	baseFee = 1_487_474_633n;
 	plainAccount = true;
+	quote = { status: 'unknown' };
+	addressGas = null;
 	evmEthGasLimit.set(250_000); // mainnet egl, 17.12
 	evmProofFee.set({ eth: 50_000_000_000_000, usdc: 150_000 });
 	evmMinWithdrawal.set({ eth: 10_000_000_000_000_000, usdc: 3_000_000 });
@@ -168,7 +179,7 @@ describe('ETH withdrawal to Ethereum: the real figures', () => {
 		await fireEvent.click(document.querySelector('input[type=checkbox]') as HTMLInputElement);
 		await waitFor(() => expect(body()).toMatch(/Ethereum gas, on top\s*about 0\.001244 ETH/));
 		expect(body()).toMatch(/Arrives on Ethereum\s*0\.02 ETH/);
-		expect(body()).toMatch(/Leaves your Magi balance\s*about 0\.02129374 ETH\s*The bridge/);
+		expect(body()).toMatch(/Leaves your Magi balance\s*about 0\.02129374 ETH\s*What the Ethereum/);
 		expect(txState.deductFee).toBe(false);
 	});
 
@@ -188,5 +199,41 @@ describe('ETH withdrawal to Ethereum: the real figures', () => {
 		);
 		expect(body()).toMatch(/Arrives on Ethereum\s*the amount less the gas/);
 		expect(txState.evmWithdrawFee?.priced).toBe(false);
+	});
+});
+
+describe('the fee limit and the gas the address needs', () => {
+	it('ETH: ten times less gas is held, and the limit on screen is the one signed', async () => {
+		addressGas = 25_200;
+		const { txState } = mount(Coin.eth);
+		await fill('0.02');
+		// 25,200 x 4.974949266 gwei; without a price the limit is 3 x that
+		await waitFor(() =>
+			expect(body()).toMatch(/taken from the amount\s*about 0\.000125 ETH \(at most 0\.00038 ETH\)/)
+		);
+		expect(body()).toContain('the withdrawal does not go through');
+		expect(txState.evmWithdrawFee).toMatchObject({
+			gasLimit: 25_200,
+			maxFee: '380000000000000'
+		});
+	});
+	it('USDC on a bridge with its own quote: that is held, and the limit is signed in wei', async () => {
+		quote = { status: 'priced', fee: 66_224, wei: '43322500000000' };
+		const { txState } = mount(Coin.usdc);
+		await fill('3');
+		await waitFor(() =>
+			expect(body()).toMatch(/taken from the amount\s*about \S+ USDC \(at most \S+ USDC\)/)
+		);
+		expect(body()).toMatch(/Arrives on Ethereum\s*about 2\.93\d* USDC/);
+		expect(txState.evmWithdrawFee).toMatchObject({ held: 66_224, heldMax: 200_000 });
+		expect(txState.evmWithdrawFee?.maxFee).toMatch(/^13\d{13}$/);
+	});
+	it('USDC on the bridge that is live now: no limit is signed, and none is claimed', async () => {
+		quote = { status: 'priced', fee: 400_000 };
+		const { txState } = mount(Coin.usdc);
+		await fill('3');
+		await waitFor(() => expect(body()).toMatch(/Arrives on Ethereum\s*about 1\.50 USDC/));
+		expect(txState.evmWithdrawFee?.maxFee).toBeUndefined();
+		expect(body()).not.toContain('does not go through');
 	});
 });

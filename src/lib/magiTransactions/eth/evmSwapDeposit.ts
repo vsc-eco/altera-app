@@ -49,8 +49,7 @@
 import { validate as validateBtcAddr, Network as BtcNetwork } from 'bitcoin-address-validation';
 import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
 import { hasPositiveMinAmountOut } from '$lib/sendswap/utils/minAmountOut';
-import { getDidFromUsername } from '$lib/getAccountName';
-import { hiveRegex } from '$lib/auth/validateHiveUsername';
+import { ETH_ADDRESS_WRONG, isEthAddress, magiRecipient } from '$lib/sendswap/utils/magiRecipient';
 import { CoinAmount } from '$lib/currency/CoinAmount';
 import { toChainUnits } from '$lib/currency/chainAmount';
 import { EVM_MIN_ETH_DEPOSIT_WEI } from '$lib/constants';
@@ -112,10 +111,6 @@ export function usdcDepositMinimumText(minChainUnits: number | null): string {
  *  entirely and the depositor is credited (MaxDepositInstructions = 16). */
 export const MAX_DEPOSIT_INSTRUCTIONS = 16;
 
-/** `hiveRegex` has no trailing `$` — fine for an HTML `pattern=`, which anchors
- *  both ends, but it has to be anchored to reject a trailing "!" here. */
-const HIVE_NAME = new RegExp(`${hiveRegex}$`);
-
 /** Which of the bridge's two instruction channels the string will travel in.
  *  `calldata` = a native-ETH transfer's `data`; `deposit_recipient` =
  *  MagiDeposit.depositToken's `recipient` argument, used by USDC. */
@@ -153,6 +148,9 @@ export type EvmSwapInstructionInput = {
 	 *  `MAX_DEPOSIT_RECIPIENT_BYTES` for MagiDeposit (the default),
 	 *  `MAX_DEPOSIT_RECIPIENT_BYTES_V2` for MagiDepositV2. */
 	recipientCap?: number;
+	/** The most a payout on Bitcoin or Ethereum may pay in fees (payoutFeeLimit):
+	 *  sats, or wei of gas. A bridge from before max_fee ignores it. */
+	payoutMaxFee?: string | null;
 	/**
 	 * Deliberately absent: `payout_gas_limit` only applies to an ETH payout on
 	 * Ethereum, and this route's input is ETH on Ethereum — the same asset on
@@ -242,8 +240,8 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 		recipient = raw;
 	} else if (destinationChain === 'ETH') {
 		const addr = raw.replace(/^did:pkh:eip155:1:/i, '');
-		if (!/^0x[0-9a-fA-F]{40}$/.test(addr) || /^0x0{40}$/.test(addr)) {
-			return { ok: false, error: 'Enter an Ethereum address to receive on Ethereum.' };
+		if (!isEthAddress(addr) || /^0x0{40}$/.test(addr)) {
+			return { ok: false, error: ETH_ADDRESS_WRONG };
 		}
 		// 118 bytes as a bare address against 135 as a full DID: only the bare
 		// form fits the 128-byte deposit recipient, and the contract's
@@ -254,16 +252,10 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 				? addr.toLowerCase()
 				: `did:pkh:eip155:1:${addr.toLowerCase()}`;
 	} else {
-		const did = getDidFromUsername(raw);
-		if (!did || !(did.startsWith('hive:') || did.startsWith('did:pkh:'))) {
-			return { ok: false, error: `"${raw}" is not a valid receiver.` };
-		}
-		// getDidFromUsername prefixes anything, so the name itself is checked:
-		// a malformed one is IGNORED by the contract (A5) and the ETH silently
-		// stays with the depositor instead of swapping.
-		if (did.startsWith('hive:') && !HIVE_NAME.test(did.slice('hive:'.length))) {
-			return { ok: false, error: `"${raw}" is not a valid Hive account name.` };
-		}
+		// Only the forms an account has: a "&" in the text would add words of its own.
+		const to = magiRecipient(raw, isVscTestnet());
+		if (!to.ok) return to;
+		const did = to.did;
 		if (destinationChain === 'HIVE' && !did.startsWith('hive:')) {
 			return { ok: false, error: 'Enter a Hive account to receive on Hive.' };
 		}
@@ -296,6 +288,8 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 	const cap = input.recipientCap ?? MAX_DEPOSIT_RECIPIENT_BYTES;
 	const byteLen = (p: string[]) => new TextEncoder().encode(p.join('&')).length;
 	const fits = (p: string[]) => channel !== 'deposit_recipient' || byteLen(p) <= cap;
+	const maxFee =
+		destinationChain === 'BTC' || destinationChain === 'ETH' ? input.payoutMaxFee : null;
 	const assemble = (withFee: boolean): string[] => {
 		const m = withFee ? applyAlteraFeeBig(BigInt(min)).toString() : min;
 		const long = [
@@ -303,6 +297,7 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 			`asset_out=${input.toCoin}`,
 			`min_amount_out=${m}`,
 			`destination_chain=${destinationChain}`,
+			...(maxFee ? [`max_fee=${maxFee}`] : []),
 			...(withFee ? [`beneficiary=${ALTERA_FEE_BENEFICIARY}`, `ref_bps=${ALTERA_FEE_BPS}`] : [])
 		];
 		const short = channel === 'deposit_recipient' && (destinationChain === 'BTC' || !fits(long));
@@ -312,6 +307,7 @@ export function buildEvmSwapInstruction(input: EvmSwapInstructionInput): EvmSwap
 			`a=${input.toCoin}`,
 			`m=${m}`,
 			`c=${destinationChain}`,
+			...(maxFee ? [`f=${maxFee}`] : []),
 			...(withFee ? [`b=${ALTERA_FEE_BENEFICIARY}`, `r=${ALTERA_FEE_BPS}`] : [])
 		];
 	};

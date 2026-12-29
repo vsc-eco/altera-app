@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Select from '$lib/zag/Select.svelte';
-	import type { PoolRow } from '$lib/pools/poolsData';
+	import { depthOf, type PoolRow } from '$lib/pools/poolsData';
 	import AmountInput from '$lib/currency/AmountInput.svelte';
 	import { accountBalance } from '$lib/stores/currentBalance';
 	import { Coin, Network } from '$lib/sendswap/utils/sendOptions';
@@ -48,6 +48,7 @@
 		if (did) refreshCustomTokenBalances(did);
 	});
 
+	const depth = $derived(selectedPool ? depthOf(selectedPool) : 'real');
 	const poolOptions = $derived(pools.map((p) => ({ value: p.id, label: p.pair })));
 	const initialPoolId = preseeded?.id;
 
@@ -210,6 +211,9 @@
 		input: CoinAmount<Coin>,
 		outCoin: Out
 	): CoinAmount<Out> | null {
+		// A self-listed pool with nothing real in it: its price is nobody's
+		// price, so the two amounts are the depositor's to type.
+		if (depthOf(pool) !== 'real') return null;
 		if (input.amount === 0) return new CoinAmount(0, outCoin);
 		const rIn = reserveForCoin(pool, input.coin);
 		const rOut = reserveForCoin(pool, outCoin);
@@ -385,10 +389,24 @@
 				</div>
 			{/if}
 
-			<div class="rate-info">
-				<p>1 {selectedPool.pairSymbols[0]} = {selectedPool.priceRatio}</p>
-				<p>1 {selectedPool.pairSymbols[1]} = {selectedPool.priceInverse}</p>
-			</div>
+			{#if depth === 'empty'}
+				<div class="rc-cap-note">
+					No liquidity yet. You are the first: your two amounts set the starting price.
+				</div>
+			{:else if depth === 'dust'}
+				<div class="rc-cap-note">
+					Less than 1 HBD is in this pool, so its price below means nothing. Type both amounts
+					yourself. The deposit goes through only if they match that price; if it is wrong, swap
+					a little in the pool first.
+				</div>
+			{/if}
+
+			{#if depth !== 'empty'}
+				<div class="rate-info">
+					<p>1 {selectedPool.pairSymbols[0]} = {selectedPool.priceRatio}</p>
+					<p>1 {selectedPool.pairSymbols[1]} = {selectedPool.priceInverse}</p>
+				</div>
+			{/if}
 		</div>
 	{/if}
 </div>

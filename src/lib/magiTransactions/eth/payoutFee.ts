@@ -5,25 +5,42 @@
  * bridge takes the Ethereum gas out of what it sends. The bridge reports the gas
  * a payout pays right now in its getInfo ("payout_gas_fee", account-mapping
  * PAYOUT-1: the expected cost, nothing refunded later), read here with a dry
- * run. A bridge from before PAYOUT-1 does not report it: it takes the most the
- * transaction can burn (for USDC at most half the minimum withdrawal) and
- * returns the unused part to the Magi account after the payout settles.
+ * run. It also reports that gas in wei ("payout_gas_wei", the unit a payout's
+ * max_fee is in) and, when it has no fresh Ethereum block, tells the fee of the
+ * newest one it has, marked "stale". A bridge from before PAYOUT-1 does not
+ * report it: it takes the most the transaction can burn (for USDC at most half
+ * the minimum withdrawal) and returns the unused part to the Magi account after
+ * the payout settles.
  */
 import { SimulateContractCallsStore } from '$houdini';
 import { queryOnce } from '$lib/queryOnce';
 import { ETH_CHAIN_ID, EVM_BRIDGE_CONTRACT_ID } from '$lib/constants';
+import { Coin } from '$lib/sendswap/utils/sendOptions';
 import { fetchActiveVaultAddress } from './bridgeDeposit';
+import { BRIDGE_GAS_TIP_WEI, fetchEthBaseFee } from './withdrawFee';
 
 export type EvmPayoutGas =
-	/** The gas the bridge takes now, in the asset's smallest units. */
-	| { status: 'priced'; fee: number }
+	/** The gas the bridge takes now, in the asset's smallest units, and in wei
+	 *  when the bridge says it. `stale`: from an older block; the payout waits for
+	 *  the next one and is priced from that. */
+	| { status: 'priced'; fee: number; wei?: string; stale?: true }
 	/** A bridge from before PAYOUT-1: worst case now, unused part refunded on Magi later. */
 	| { status: 'legacy' }
-	/** The bridge cannot price a payout now (no fresh Ethereum header): it waits and is sent later. */
-	| { status: 'unavailable' }
+	/** The bridge cannot price a payout now (no fresh Ethereum header): it waits
+	 *  and is sent later. `guess` (ETH): the most it would be at Ethereum's fee now,
+	 *  read from Ethereum itself, to set the swap's limit by. */
+	| { status: 'unavailable'; guess?: number }
 	/** Not read (the node did not answer). */
 	| { status: 'unknown' };
 
+/** The gas the fee limit is set by: the bridge's figure, else the guess. */
+export function gasForLimit(gas: EvmPayoutGas): { fee: number | null; gasWei?: string } {
+	if (gas.status === 'priced') return { fee: gas.fee, gasWei: gas.wei };
+	return { fee: gas.status === 'unavailable' ? (gas.guess ?? null) : null };
+}
+
+/** The bridge's gas limit for an ETH payout that names none (egl). */
+const BRIDGE_DEFAULT_ETH_GAS = 250_000;
 const CACHE_MS = 30_000;
 const cache = new Map<string, { at: number; value: EvmPayoutGas }>();
 
@@ -31,12 +48,23 @@ const cache = new Map<string, { at: number; value: EvmPayoutGas }>();
 export function parsePayoutGas(ret: string | null | undefined): EvmPayoutGas {
 	if (!ret) return { status: 'unknown' };
 	try {
-		const info = JSON.parse(ret) as { payout_gas_fee?: string };
+		const info = JSON.parse(ret) as {
+			payout_gas_fee?: string;
+			payout_gas_wei?: string;
+			stale?: string;
+		};
 		if (info.payout_gas_fee === undefined) return { status: 'legacy' };
 		if (info.payout_gas_fee === '' || !/^\d+$/.test(info.payout_gas_fee)) {
 			return { status: 'unavailable' };
 		}
-		return { status: 'priced', fee: Number(info.payout_gas_fee) };
+		return {
+			status: 'priced',
+			fee: Number(info.payout_gas_fee),
+			...(info.payout_gas_wei && /^\d+$/.test(info.payout_gas_wei)
+				? { wei: info.payout_gas_wei }
+				: {}),
+			...(info.stale === '1' ? { stale: true as const } : {})
+		};
 	} catch {
 		return { status: 'unknown' };
 	}
@@ -82,6 +110,16 @@ export async function fetchEvmPayoutGas(
 		});
 		const sim = res.data?.simulateContractCalls?.[0];
 		if (sim?.success) value = parsePayoutGas(sim.ret);
+		if (value.status === 'unavailable' && asset === Coin.eth.value) {
+			const base = await fetchEthBaseFee();
+			if (base !== null) {
+				const units = BigInt(gasLimit ?? BRIDGE_DEFAULT_ETH_GAS);
+				value = {
+					status: 'unavailable',
+					guess: Number(units * (2n * base + BRIDGE_GAS_TIP_WEI))
+				};
+			}
+		}
 	} catch (err) {
 		console.error('getInfo dry run failed', err);
 	}

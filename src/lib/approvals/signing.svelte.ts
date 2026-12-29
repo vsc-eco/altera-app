@@ -54,9 +54,20 @@ export class Signing<T> {
 		const timer = setInterval(async () => {
 			if (!this.flow.sent || this.flow.busy) return;
 			await this.flow.look();
-			if (!this.flow.sent) await this.of.done();
+			if (!this.flow.sent) await this.refresh();
 		}, 6000);
 		return () => clearInterval(timer);
+	}
+
+	/** The answer is in and the card still shows what was before it: nothing to sign yet. */
+	refreshing = $state(false);
+	private async refresh() {
+		this.refreshing = true;
+		try {
+			await this.of.done();
+		} finally {
+			this.refreshing = false;
+		}
 	}
 
 	/** What is with the other members, for what the card shows now. */
@@ -83,6 +94,6 @@ export class Signing<T> {
 				// this page still knows
 			}
 		});
-		await this.of.done();
+		await this.refresh();
 	}
 }

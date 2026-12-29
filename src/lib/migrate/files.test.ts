@@ -4,7 +4,7 @@ const env = vi.hoisted(() => ({}) as Record<string, string>);
 vi.mock('$env/dynamic/public', () => ({ env }));
 vi.mock('../../client', () => ({ isVscTestnet: () => false }));
 
-import { fetchPools, fetchSnapshot, filesOpen, iconUrl } from './files';
+import { fetchPaid, filesOpen, iconUrl } from './files';
 
 let asked: string[] = [];
 const say = (answer: (url: string) => Response | Error) =>
@@ -31,16 +31,16 @@ test('closed without an address', () => {
 test('the second machine is asked when the first is away or does not have it', async () => {
 	for (const first of [() => new Error('away'), () => new Response('', { status: 404 })]) {
 		asked = [];
-		say((u) => (u.startsWith('https://a.x') ? first() : Response.json({ fun: 'vsc1' })));
-		expect(await fetchPools()).toEqual({ fun: 'vsc1' });
-		expect(asked).toEqual(['https://a.x/files/pools.json', 'https://b.x/pools.json']);
+		say((u) =>
+			u.startsWith('https://a.x') ? first() : Response.json({ block: 7, deploys: { fun: 1 } })
+		);
+		expect(await fetchPaid()).toEqual({ block: 7, deploys: { fun: 1 } });
+		expect(asked).toEqual(['https://a.x/files/paid.json', 'https://b.x/paid.json']);
 	}
 	expect(iconUrl('fun')).toBe('https://a.x/files/icons/fun.png');
 });
 
-test('nobody has it: an error, and one file missing is one list missing', async () => {
+test('nobody has it: an error, and nothing that looks like an answer', async () => {
 	say(() => new Response('', { status: 404 }));
-	await expect(fetchPools()).rejects.toThrow('Could not read pools.json (404).');
-	say((u) => (u.includes('staking') ? new Error('away') : Response.json({})));
-	await expect(fetchSnapshot('fun', 5)).rejects.toThrow('away');
+	await expect(fetchPaid()).rejects.toThrow('Could not read paid.json (404).');
 });

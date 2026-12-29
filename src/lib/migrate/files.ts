@@ -37,9 +37,9 @@ export type Build = { code: string; proof: unknown };
 export const fetchBuilds = async (): Promise<{ epoch: number; builds: Record<Kind, Build> }> =>
 	(await get('builds.json')).json();
 
-/** Pools the fee account has deployed: name -> contract. */
-export const fetchPools = async (): Promise<Record<string, string>> =>
-	(await get('pools.json')).json();
+/** Contracts that are paid and not used, by name, as counted up to a Hive block. */
+export const fetchPaid = async (): Promise<{ block: number; deploys: Record<string, number> }> =>
+	(await get('paid.json')).json();
 
 /** Names with a logo at `iconUrl`, taken from Hive Engine (he-migration, cmd/icons). */
 export const fetchIconNames = async (): Promise<string[]> =>
@@ -65,16 +65,3 @@ export const fetchStatus = async (name: string): Promise<NameStatus | null> => {
 		return null;
 	}
 };
-
-export type Line = { account: string; amount: string; reason: string };
-
-/** The snapshot's files. The lists still have to pass `checkLists`. */
-export async function fetchSnapshot(name: string, block: number) {
-	const dir = `${name}/${block}`;
-	const [holders, staking, left] = await Promise.all([
-		get(`${dir}/holders.txt`, 'default').then((r) => r.text()),
-		get(`${dir}/staking.txt`, 'default').then((r) => r.text()),
-		get(`${dir}/excluded.json`, 'default').then((r) => r.json())
-	]);
-	return { holders, staking, excluded: (left.excluded ?? []) as Line[] };
-}

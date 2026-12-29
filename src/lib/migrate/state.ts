@@ -1,11 +1,12 @@
 /**
- * Where a Hive Engine token's migration stands. The page keeps no progress of
- * its own: every look reads the chain, so it can be closed at any point and
- * opened again on another computer.
+ * Where a Hive Engine token's migration stands. The issuer signs once, our program does the
+ * rest (he-migration, launch/mover.go). The page keeps no progress of its own: every look
+ * reads the chain, so it can be closed at any point and opened again on another computer.
  *
- * A deploy that was signed and has not shown up yet is looked up on Hive, because
- * offering the button again would cost the issuer a second 10 HBD. This browser keeps
- * it too, for the seconds until Hive's history has it.
+ * Also where a contract stands that an account makes itself, for a new token or its staking:
+ * a deploy that was signed and has not shown up yet is looked up on Hive, because offering
+ * the button again would cost a second 10 HBD. This browser keeps it too, for the seconds
+ * until Hive's history has it.
  */
 import { ContractsByStore, GetStateByKeysStore } from '$houdini';
 import { DHive } from '$lib/magiTransactions/dhive';
@@ -13,8 +14,8 @@ import { inTime } from '$lib/magiTransactions/inTime';
 import { queryOnce } from '$lib/queryOnce';
 import { DEX_ROUTER_CONTRACT_ID, vscNetworkId } from '../../client';
 import { listingKey, parseListing } from '$lib/pools/listing';
-import { contractIdOf, parseEntry, type Entry } from './lists';
-import { fetchBuilds, fetchPools, type Kind } from './files';
+import { contractIdOf } from './contractId';
+import { fetchBuilds, fetchPaid, type Kind } from './files';
 
 /** List contract `requestLife`: a click is good for a day. */
 export const REQUEST_LIFE = 28_800;
@@ -28,27 +29,21 @@ const LATELY = 28_800;
 const POOL_READY = 'mv';
 
 export type Step =
-	| 'closed' // listing is not open on the router
+	| 'closed' // listing is not open on the router, or nobody is named to carry it out
 	| 'taken' // Magi already has a token of this name
 	| 'unknown' // no such Hive Engine token on the DAO's list
 	| 'stays' // the name of a large coin, or a wrapped coin: never moves
 	| 'not_issuer'
 	| 'stopped' // the DAO stopped new migrations
-	| 'request'
-	| 'snapshot' // waits for the two services
-	| 'deploy_token'
-	| 'start' // init_migration
-	| 'deploy_stake'
-	| 'attach_stake' // init_stake
-	| 'token_batches'
-	| 'stake_batches'
-	| 'finalize'
+	| 'request' // the one signature
+	// From here on the mover does it (he-migration launch/mover.go), and the page looks on.
+	| 'snapshot' // the two services read Hive Engine
+	| 'contracts'
+	| 'copying'
 	| 'list_token'
 	| 'approval' // waits for the DAO, see `byApproval`
 	| 'declined' // the DAO said no, see `why`
-	| 'pool' // waits for the fee account's deploy
-	| 'init_pool'
-	| 'list_pool'
+	| 'pool'
 	| 'done';
 
 export type Migration = {
@@ -56,10 +51,11 @@ export type Migration = {
 	name: string;
 	symbol: string;
 	issuer?: string;
-	/** The list contract and the network id in its hash chain. */
+	/** The list contract. */
 	list: string;
-	network: string;
-	/** A large coin's name, or a token that stands for something elsewhere: vsc.dao
+	/** Who carries out what the issuer signed, and is paid for the contracts. */
+	mover?: string;
+	/** A large coin's name, or a token that stands for something elsewhere: magi.dao
 	 *  approves the listing. */
 	byApproval?: boolean;
 	/** Hive block of the open request. */
@@ -70,17 +66,11 @@ export type Migration = {
 	voided?: boolean;
 	/** What magi.dao wrote with its no. */
 	why?: string;
-	/** Not the issuer, and may send batches all the same. */
-	helper?: boolean;
-	/** For somebody else than the issuer: every balance is in. */
-	allIn?: boolean;
-	entry?: Entry | null;
 	token?: string;
-	stake?: string;
-	pool?: string;
-	/** The next batch, while batches go in. */
+	/** Batches that are in, and all there are. */
 	batch?: number;
-} & DeployState;
+	batches?: number;
+};
 
 export type DeployState = {
 	/** A deploy is on its way. */
@@ -141,7 +131,10 @@ type HistoryRow = [
 	{
 		trx_id: string;
 		block: number;
-		op: [string, { id?: string; json?: string; required_auths?: string[] }];
+		op: [
+			string,
+			{ id?: string; json?: string; required_auths?: string[]; to?: string; memo?: string }
+		];
 	}
 ];
 
@@ -186,12 +179,10 @@ export async function deployed(
 	name: string,
 	kind: Kind,
 	owner: string,
-	block: number,
-	notThese: string[] = []
+	block: number
 ): Promise<{ id?: string } & DeployState> {
 	const usedKey = { token: 'mig', new: 'isInit', stake: 'cfg', pool: POOL_READY }[kind];
-	const unused = async (id: string) =>
-		!notThese.includes(id) && !(await readState(id, [usedKey]))[usedKey];
+	const unused = async (id: string) => !(await readState(id, [usedKey]))[usedKey];
 	const { epoch: proofs, builds } = await fetchBuilds();
 	const code = builds[kind].code;
 
@@ -240,8 +231,7 @@ export async function hasStaking(token: string, owner: string): Promise<boolean>
 }
 
 /** Two looks with the same mark show the same thing to sign. */
-export const markOf = (m: Migration) =>
-	[m.step, m.batch, m.block, m.token, m.stake, m.pool, !!m.sent].join(' ');
+export const markOf = (m: Migration) => [m.step, m.batch, m.block, m.token, !!m.voided].join(' ');
 
 /** What came of asking magi.dao for a listing (dex-router-v2 listing.go). */
 export async function asked(name: string, token: string) {
@@ -250,9 +240,54 @@ export async function asked(name: string, token: string) {
 	return { pending: !!s[yes], declined: s[no] };
 }
 
+const nameOf = (symbol: string) => symbol.replaceAll('.', '').toLowerCase();
+/** Tokens in one question: a node answers for 100 keys at most (state_read.go). */
+const AT_ONCE = 33;
+
+/**
+ * Which of these Hive Engine tokens are this account's to sign for, and whether it has
+ * begun or is done. Null while moving is not open. Why one is missing, readMigration
+ * says, when somebody asks for it by name.
+ */
+export async function movable(
+	symbols: string[],
+	me: string
+): Promise<Record<string, { begun: boolean; done: boolean }> | null> {
+	const open = await readState(DEX_ROUTER_CONTRACT_ID, ['lst-open', 'lst-he']);
+	const list = open['lst-he'];
+	if (!list || !open['lst-open']) return null;
+	const can: Record<string, { begun: boolean; done: boolean }> = {};
+	const look = async (some: string[]) => {
+		const names = some.map(nameOf);
+		const [l, router] = await Promise.all([
+			readState(
+				list,
+				names.flatMap((n) => [`r|${n}`, `q|${n}`, `c|${n}`])
+			),
+			readState(
+				DEX_ROUTER_CONTRACT_ID,
+				names.flatMap((n) => [listingKey(n), `asset-${n}`])
+			)
+		]);
+		for (const [i, symbol] of some.entries()) {
+			const n = names[i];
+			// As the contract keeps it: the symbol stands behind the issuer when it has a dot.
+			const mine = l[`r|${n}`] === (symbol.includes('.') ? `${me}|${symbol}` : me);
+			const listing = parseListing(router[listingKey(n)]);
+			const [done, taken] = [!!listing?.pool, !listing && !!router[`asset-${n}`]];
+			if (mine && !taken) can[symbol] = { begun: !!(l[`q|${n}`] || l[`c|${n}`]), done };
+		}
+	};
+	const groups = Array.from({ length: Math.ceil(symbols.length / AT_ONCE) }, (_, i) =>
+		symbols.slice(i * AT_ONCE, (i + 1) * AT_ONCE)
+	);
+	await Promise.all(groups.map(look));
+	return can;
+}
+
 /** `me` is a Hive account name. */
 export async function readMigration(symbol: string, me: string): Promise<Migration> {
-	const name = symbol.replaceAll('.', '').toLowerCase();
+	const name = nameOf(symbol);
 	const owner = `hive:${me}`;
 	const [asset, blocked] = [`asset-${name}`, `lst-block-${name}`];
 	const router = await readState(DEX_ROUTER_CONTRACT_ID, [
@@ -263,17 +298,18 @@ export async function readMigration(symbol: string, me: string): Promise<Migrati
 		blocked
 	]);
 	const list = router['lst-he'] ?? '';
-	const m: Migration = { step: 'closed', name, symbol, list, network: '' };
+	const m: Migration = { step: 'closed', name, symbol, list };
 	if (!list || !router['lst-open']) return m;
 	const listing = parseListing(router[listingKey(name)]);
 	// The router would only say so at the last step, after every fee is paid.
 	if (router[asset] && !listing) return { ...m, step: 'taken' };
 
 	const l = await readState(list, [
-		'net',
+		'mv',
 		'stop',
 		...['r|', 'q|', 'e|', 'c|', 's|', 'sd|', 'f|', 'v|'].map((k) => k + name)
 	]);
+	if (!l['mv']) return m;
 	const at = (k: string) => l[`${k}|${name}`];
 	const [issuer, dotted] = (at('r') ?? '').split('|');
 	// A name stands for one Hive Engine symbol: A.B is not AB.
@@ -283,52 +319,59 @@ export async function readMigration(symbol: string, me: string): Promise<Migrati
 	}
 	Object.assign(m, {
 		issuer,
+		mover: l['mv'],
 		byApproval: !!router[blocked],
-		network: l['net'] ?? '',
 		block: at('q') ? Number(at('q')) : undefined,
 		voided: !!at('v'),
-		entry: parseEntry(at('e')),
-		token: at('f') ?? at('c'),
-		stake: at('s')
+		token: at('f') ?? at('c')
 	});
 	const go = (step: Step, more: Partial<Migration> = {}): Migration => ({ ...m, ...more, step });
 
-	if (listing?.pool) return go('done', { token: listing.token, pool: listing.pool });
-	const mine = issuer === me;
-	if (!mine && (!at('c') || at('f'))) return go('not_issuer');
-
-	if (listing) {
-		const pool = (await fetchPools())[name];
-		if (!pool) return go('pool');
-		const ready = (await readState(pool, [POOL_READY]))[POOL_READY];
-		return go(ready ? 'list_pool' : 'init_pool', { pool });
-	}
+	if (listing?.pool) return go('done');
+	if (issuer !== me) return go('not_issuer');
+	if (listing) return go('pool');
 	if (at('f')) {
 		const { pending, declined } = await asked(name, m.token!);
 		if (declined) return go('declined', { why: declined });
 		return go(pending ? 'approval' : 'list_token');
 	}
+	const entry = at('e')?.split('|'); // he-migration migrate.Entry, without the name
 	if (at('c')) {
-		const batch = (s: State) => Number((s['mig_cur'] ?? '0').split('|')[0]);
-		if (mine && m.entry?.stake && !m.stake) {
-			const { block } = await chainNow();
-			const d = await deployed(name, 'stake', owner, block);
-			return go(d.id ? 'attach_stake' : 'deploy_stake', { ...d, stake: d.id });
-		}
-		const t = await readState(m.token!, ['mig', 'mig_cur']);
-		const helper = !mine;
-		if (t['mig'] === 'run') return go('token_batches', { batch: batch(t), helper });
-		if (m.stake && !at('sd')) {
-			const { mig_cur } = await readState(m.stake, ['mig_cur']);
-			return go('stake_batches', { batch: batch({ mig_cur }), helper });
-		}
-		return mine ? go('finalize') : go('not_issuer', { allIn: !m.entry?.stake || !!m.stake });
+		const parts = await Promise.all(
+			[m.token, at('s')].map((c) => (c ? readState(c, ['mig', 'mig_cur']) : ({} as State)))
+		);
+		const [a, b] = [Number(entry?.[7] ?? 0), Number(entry?.[9]?.split('/')[5] ?? 0)];
+		const done = (s: State, all: number) =>
+			s['mig'] === 'run' ? Number((s['mig_cur'] ?? '0').split('|')[0]) : s['mig'] ? all : 0;
+		return go('copying', { batch: done(parts[0], a) + done(parts[1], b), batches: a + b });
 	}
 	if (l['stop']) return go('stopped');
 	if (!m.block) return go('request');
 	const { block } = await chainNow();
-	if (block > m.block + REQUEST_LIFE) return go('request', { lapsed: true, entry: null });
-	if (!m.entry) return go('snapshot');
-	const d = await deployed(name, 'token', owner, block);
-	return go(d.id ? 'start' : 'deploy_token', { ...d, token: d.id });
+	if (block > m.block + REQUEST_LIFE) return go('request', { lapsed: true });
+	return go(entry ? 'contracts' : 'snapshot');
+}
+
+/** What the payment for a move carries (he-migration magi.Memo). */
+export const memoFor = (name: string) => `Move ${name} to Magi`;
+
+/** The issuer's payments for this name, the newest first, from Hive itself. */
+export async function paymentsOnHive(me: string, m: Pick<Migration, 'name' | 'mover'>) {
+	const transfer = 1 << 2; // of the filter's first 64 operations
+	const history = DHive.call('condenser_api', 'get_account_history', [me, -1, 250, transfer, 0]);
+	const rows = (await inTime(history, 'Hive', 20_000)) as HistoryRow[];
+	return rows
+		.filter(([, { op }]) => op[1].to === m.mover && op[1].memo === memoFor(m.name))
+		.map(([, { trx_id, block }]) => ({ tx: trx_id, block }))
+		.reverse();
+}
+
+/**
+ * Contracts that are paid for this name and not used: a request can fail while its payment
+ * goes through, and then the next one takes nothing. Null while a payment is so new that
+ * the mover has not counted it.
+ */
+export async function unused(me: string, m: Migration): Promise<number | null> {
+	const [paid, [last]] = await Promise.all([fetchPaid(), paymentsOnHive(me, m)]);
+	return last && last.block > paid.block ? null : (paid.deploys[m.name] ?? 0);
 }

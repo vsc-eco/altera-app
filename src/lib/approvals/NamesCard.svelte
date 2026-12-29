@@ -54,7 +54,7 @@
 	let shown = $state('');
 	let mending = $state(false);
 	const flow = signing.flow;
-	const busy = $derived(!!flow.busy || !!flow.sent || mending);
+	const busy = $derived(!!flow.busy || !!flow.sent || signing.refreshing || mending);
 
 	async function sign() {
 		if (!next || !next.count) return;

@@ -3,8 +3,8 @@
  * on chain. The list that does comes from our own two nodes, at the block of the
  * issuer's click.
  */
-import { heRewards, type HeReward } from '$lib/staking/rewards';
-import { heFind, PAGE } from './heNodes';
+import { askedRewards, heRewards, type HeReward } from '$lib/staking/rewards';
+import { heAgreed, heFind, PAGE } from './heNodes';
 
 /** Page by page behind the last row: nodes refuse to skip more than 10,000. */
 async function all<T>(contract: string, table: string, query: object, ids = [0]): Promise<T[]> {
@@ -60,13 +60,6 @@ type Pool = { tokenPair: string; baseQuantity: string; quoteQuantity: string };
 const sum = (xs: Array<string | undefined>) => xs.reduce((n, x) => n + Number(x ?? 0), 0);
 const some = (x: string | undefined) => Number(x ?? 0) > 0;
 
-/** RC of a batch per holder or staking line, measured over 408 real tokens. */
-export const RC_PER_ROW = 27;
-/** RC of all other steps together, measured on testnet with a token that has staking. */
-export const RC_STEPS = 4_500;
-/** Rows in a batch (he-migration migrate.Build). */
-const [HOLDERS_A_BATCH, LINES_A_BATCH] = [100, 60];
-
 export type Preview = {
 	holders: number;
 	stakers: number;
@@ -76,24 +69,31 @@ export type Preview = {
 	/** Held by other Hive Engine contracts: does not move, and cannot be minted here. */
 	inContracts: number;
 	contracts: string[];
-	/** What stakers earn there, in this token or with this one staked. */
-	earn: HeReward[];
+	/** What stakers earn there, in this token or with this one staked, and go on earning. */
+	starts: HeReward[];
+	/** The same between tokens of two issuers: no single signature can move that. */
+	others: HeReward[];
+	/** `starts` as it is signed. */
+	asks: string;
 	/** Hive Engine pays out new tokens for these too, and that does not come over. */
 	rewards: Array<'posts and votes' | 'NFTs or pool shares'>;
-	/** About how many batches, and what all steps need. */
-	batches: number;
-	rc: number;
 };
 
-export async function preview(symbol: string): Promise<Preview> {
-	const [balances, orders, pools, held, tribes, mining] = await Promise.all([
+/** For the issuer `me`. `list`: the list contract, which knows the issuers. */
+export async function preview(symbol: string, list: string, me: string): Promise<Preview> {
+	const [token, balances, orders, pools, held, tribes, mining] = await Promise.all([
+		tokenNamed(symbol),
 		balancesOf(symbol),
 		all<{ quantity: string }>('market', 'sellBook', { symbol }),
 		all<Pool>('marketpools', 'pools', {}),
 		all<Balance>('tokens', 'contractsBalances', { symbol }),
 		heFind<object>('comments', 'rewardPools', { symbol, active: true }),
-		heRewards(symbol)
+		heAgreed((find) => heRewards(symbol, find)) // what the issuer signs
 	]);
+	// A node that lost these rows says so with none. The price hangs on who stakes.
+	if (some(token?.supply) && !balances.length && !held.length)
+		throw new Error('Hive Engine did not answer (no holders).');
+	const earn = await askedRewards(list, me, mining.stakers);
 	// Those two give what they hold back to its owners (the rows above).
 	const kept = held.filter(
 		(b) => !['market', 'marketpools'].includes(b.account) && some(b.balance)
@@ -120,8 +120,8 @@ export async function preview(symbol: string): Promise<Preview> {
 			...(tribes.length ? (['posts and votes'] as const) : []),
 			...(mining.other ? (['NFTs or pool shares'] as const) : [])
 		],
-		earn: mining.stakers,
-		batches: Math.ceil(liquid.length / HOLDERS_A_BATCH) + Math.ceil(staked.length / LINES_A_BATCH),
-		rc: (liquid.length + staked.length) * RC_PER_ROW + RC_STEPS
+		starts: earn.starts,
+		others: earn.others,
+		asks: earn.text
 	};
 }

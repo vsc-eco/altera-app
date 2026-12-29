@@ -19,6 +19,7 @@
 	import ProblemNotice from '$lib/magiTransactions/ProblemNotice.svelte';
 	import { canMend } from '$lib/magiTransactions/mend';
 	import { DEPLOY_FEE, deployBuild } from '$lib/migrate/calls';
+	import { oneTab } from '$lib/migrate/oneTab';
 	import { filesOpen } from '$lib/migrate/files';
 	import LongWait from '$lib/migrate/LongWait.svelte';
 	import { chainNow, deployed, hasStaking, type DeployState } from '$lib/migrate/state';
@@ -34,6 +35,7 @@
 		claimCalls,
 		delegateCalls,
 		duration,
+		enableDelegationCalls,
 		fetchLiquid,
 		fetchStake,
 		fetchStaking,
@@ -43,6 +45,8 @@
 		toUnits,
 		undelegateCalls,
 		unstakeCalls,
+		goodRules,
+		RULES,
 		type Stake,
 		type Staking
 	} from './staking';
@@ -70,6 +74,8 @@
 	/** The owner's own staking contract, deployed and not open yet. */
 	let fresh = $state<{ id?: string; on?: boolean } & DeployState>({});
 	let loaded = $state(false);
+	/** One click switches staking on: its contract first, and the rest once that is there. */
+	let opening = $state(false);
 
 	let mode = $state<'stake' | 'unstake' | 'delegate'>('stake');
 	let text = $state('');
@@ -119,7 +125,6 @@
 	const units = $derived(token ? toUnits(text, token.decimals) : null);
 	const okAmount = $derived(units !== null && units > 0n && units <= most);
 	const mine = $derived(!!did && owner === did && !!auth.value?.aioha);
-	const whole = (t: string) => (/^\d{1,5}$/.test(t) && +t >= 1 && +t <= 18_250 ? +t : null);
 	const payUnits = $derived(token ? toUnits(pay, token.decimals) : null);
 	const okPay = $derived(
 		payUnits !== null && /^\d{1,3}$/.test(hours) && +hours >= 1 && +hours <= 720
@@ -128,8 +133,10 @@
 	/** "3,200 NEOXAG every 24 hours, 1.6% a year" */
 	const rate = (r: Reward) =>
 		`${formatUnits(r.units, r.decimals)} ${r.label} every ${r.hours === 1 ? 'hour' : `${r.hours} hours`}` +
-		(r.yearly === null ? '' : `, ${r.yearly.toFixed(r.yearly < 10 ? 1 : 0)}% a year now`);
-	const okRules = $derived(whole(days) !== null && whole(parts) !== null);
+		(r.yearly === null
+			? ''
+			: `, ${r.yearly.toLocaleString('en-US', { maximumFractionDigits: r.yearly < 10 ? 1 : 0 })}% a year now`);
+	const okRules = $derived(goodRules(days, parts));
 	const now = () => Date.now() / 1000;
 	/** Our payouts program collects for everybody, but not from a contract with other code. */
 	const dueNow = $derived(staking?.otherCode ? 'Ready to collect' : 'Due now, arrives by itself');
@@ -170,7 +177,7 @@
 		[staking, stake, liquid, owner, fresh, loaded] = [null, null, 0n, '', {}, false];
 		[mode, text, busy, problem, trouble, late, done] = ['stake', '', '', null, null, null, ''];
 		sent = untrack(() => kept(token!.contractId));
-		[rewards, to, pay, hours, again] = [[], '', '', '24', undefined];
+		[rewards, to, pay, hours, again, opening] = [[], '', '', '24', undefined, false];
 		dialog?.showModal();
 		load();
 		const timer = setInterval(async () => {
@@ -247,18 +254,28 @@
 	function open() {
 		const t = token;
 		if (!t || !okRules) return;
+		opening = !fresh.id;
 		if (fresh.id) send('open', [openCall(fresh.id, t.contractId, +days, +parts)], 'Staking is on.');
 		else
 			run(
 				'open',
 				() =>
-					deployBuild(auth.value!.aioha!, auth.value!.username!, 'stake', t.contractId, {
-						name: `${t.label} staking`,
-						description: `Staking of ${t.label}`
+					oneTab(auth.value!.username!, async () => {
+						await load(); // another tab can have paid for it since the last look
+						if (fresh.id || fresh.sent || staking) return;
+						await deployBuild(auth.value!.aioha!, auth.value!.username!, 'stake', t.contractId, {
+							name: `${t.label} staking`,
+							description: `Staking of ${t.label}`
+						});
 					}),
 				''
 			);
 	}
+	$effect(() => {
+		if (!opening) return;
+		if (problem) opening = false;
+		else if (fresh.id && !blocked) untrack(open);
+	});
 </script>
 
 <dialog
@@ -298,7 +315,7 @@
 					{#each rewards.filter((r) => r.units > 0n) as r (r.token)}
 						<StatRow
 							label="All stakers earn"
-							hint="New tokens, shared by stake all the time. What is delegated to you counts for you, what you delegate counts for whoever has it. The token's owner sets it and can change it."
+							hint="New tokens, shared by stake all the time. What is delegated to you counts for you, what you delegate counts for whoever has it. What you collect goes into your normal balance. The token's owner sets it and can change it."
 							value={rate(r)}
 						/>
 					{/each}
@@ -309,8 +326,8 @@
 						<div>
 							<strong>{formatUnits(r.owed, r.decimals)} {r.label}</strong>
 							<span class="note">
-								earned{r.units > 0n && r.share > 0
-									? `, you get ${(r.share * 100).toFixed(r.share < 0.1 ? 2 : 1)}% of it`
+								earned so far.{r.units > 0n && r.share > 0
+									? ` ${(r.share * 100).toFixed(r.share < 0.1 ? 2 : 1)}% of all rewards are yours.`
 									: ''}
 							</span>
 						</div>
@@ -368,15 +385,13 @@
 					</p>
 				{/if}
 				<p class="note">
-					Unstaking takes {duration(staking.cooldown)}, paid out{staking.otherCode
-						? ''
-						: ' by itself'}{staking.installments > 1
-						? ` in ${staking.installments} equal parts`
-						: ''}, as the token's owner set it for good.{mode === 'delegate'
-						? ' What you delegate stays yours. Whoever has it gets its rewards.'
+					Unstaking takes {duration(staking.cooldown)}{staking.installments > 1
+						? `, in ${staking.installments} equal parts`
+						: ''}{staking.otherCode ? '' : ', and is paid out by itself'}.{mode === 'delegate'
+						? ` What you delegate stays yours. Whoever has it gets its rewards. Taken back, it is in your stake again after ${duration(staking.undelegation)}.`
 						: ''}
 					{rewards.some((r) => r.units > 0n) ? '' : 'Nothing is paid for staking this token now.'} The
-					staking contract belongs to the token's owner, who can give it other code with 48 hours' notice.
+					token's owner can change the staking contract, with 48 hours' notice.
 				</p>
 				<Button
 					variant={canMend(problem?.fix) ? 'secondary' : 'primary'}
@@ -469,6 +484,27 @@
 				{/if}
 
 				{#if mine && !staking.otherCode}
+					{#if !staking.delegation}
+						<div class="line">
+							<div>
+								<span class="note">
+									Delegation is off. With it, stakers can lend their stake to others, who then earn
+									its rewards. Once on, it stays on.
+								</span>
+							</div>
+							<Button
+								variant="soft"
+								loading={busy === 'lend'}
+								disabled={blocked}
+								onclick={() =>
+									send(
+										'lend',
+										enableDelegationCalls(staking!),
+										'Delegation is on for all stakers.'
+									)}>Turn on delegation</Button
+							>
+						</div>
+					{/if}
 					<details>
 						<summary>What stakers earn (you own this token)</summary>
 						<p class="note">
@@ -535,7 +571,7 @@
 				<p class="note">
 					{okRules
 						? `An unstake pays one part every ${duration((+days * 86_400) / +parts)}.`
-						: 'Both must be whole numbers from 1 to 18,250.'}
+						: RULES}
 					What stakers earn you can set once staking is on, and change later.
 				</p>
 				{#if fresh.failed === 'refused' && !fresh.sent}
@@ -561,21 +597,15 @@
 						full
 						loading={busy === 'open'}
 						disabled={blocked || !okRules}
-						onclick={open}
-						>{fresh.id
-							? 'Switch staking on'
-							: `Create the staking contract, ${DEPLOY_FEE} ${hbd}`}</Button
+						onclick={open}>Switch staking on{fresh.id ? '' : ` (${DEPLOY_FEE} ${hbd})`}</Button
 					>
-					<p class="note">
-						{fresh.id ? 'Last step.' : 'Step 1 of 2. The second one costs nothing.'}
-					</p>
 				{/if}
+			{:else if owner && owner !== did}
+				<Notice tone="warn" title={`You are not the issuer of ${token.label}.`}>
+					Only the issuer, {owner.replace(/^hive:/, '@')}, can activate staking.
+				</Notice>
 			{:else}
-				<p class="text">
-					This token has no staking. Only its owner{owner
-						? `, ${owner.replace(/^hive:/, '@')},`
-						: ''} can switch it on.
-				</p>
+				<p class="text">This token has no staking.</p>
 			{/if}
 
 			{#if problem}<ProblemNotice {problem} onretry={again} bind:busy={mending} />{/if}

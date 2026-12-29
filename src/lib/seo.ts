@@ -124,7 +124,7 @@ const CARDS: Record<string, SocialCard> = {
 		image: 'og/custom-tokens.png'
 	},
 	'/migrate': {
-		title: 'Move a Hive Engine token to Magi · OsaSwap',
+		title: 'Migrate from Hive Engine to Magi · OsaSwap',
 		description: 'Everybody who holds it gets the same balance on Magi, and it gets a pool.',
 		image: 'og/migrate.png'
 	},

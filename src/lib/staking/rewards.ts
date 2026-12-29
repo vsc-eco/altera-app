@@ -185,37 +185,30 @@ export async function heRewards(
 const magiName = (symbol: string) => symbol.toLowerCase().replaceAll('.', '');
 
 /**
- * What goes with the last signature of a migration, so that rewards run on without a
- * break in what stakers see. Of two tokens in one pool the one that comes over second
- * starts it. Both calls need the owner of the token they go to, so a pool of two
- * issuers is left out: `later` says which.
+ * What the issuer signs with the request, so that stakers go on earning: the text the list
+ * contract reads (he-migration, checkRewards). Of two tokens in one pool the one that comes
+ * over second starts it. A pool of two issuers is left out: `others` says which.
  */
-export async function rewardCalls(
-	m: { list: string; symbol: string; token?: string; stake?: string },
+export async function askedRewards(
+	list: string,
 	me: string,
 	rewards: HeReward[]
-): Promise<{ calls: Call[]; starts: HeReward[]; later: HeReward[] }> {
-	const out = { calls: [] as Call[], starts: [] as HeReward[], later: [] as HeReward[] };
-	const ours = { token: m.token, stake: m.stake };
-	for (const r of rewards) {
-		const at = async (symbol: string): Promise<{ token?: string; stake?: string }> => {
-			if (symbol === m.symbol) return ours;
-			const n = magiName(symbol);
-			const row = await readState(m.list, [`f|${n}`, `s|${n}`]);
-			const token = row[`f|${n}`];
-			if (!token || (await readState(token, ['owner'])).owner !== `hive:${me}`) return {};
-			return { token, stake: row[`s|${n}`] };
-		};
-		const [payer, held] = await Promise.all([at(r.pays), at(r.staked)]);
-		if (!payer.token || !held.stake) {
-			out.later.push(r);
-			continue;
-		}
-		out.calls.push(
-			setCall(payer.token, held.stake, r),
-			addCall(held.stake, r.pays === r.staked ? '' : magiName(r.pays))
-		);
-		out.starts.push(r);
-	}
-	return out;
+): Promise<{ text: string; starts: HeReward[]; others: HeReward[] }> {
+	const symbols = [...new Set(rewards.flatMap((r) => [r.pays, r.staked]))];
+	const issuers = symbols.length
+		? await readState(
+				list,
+				symbols.map((s) => `r|${magiName(s)}`)
+			)
+		: {};
+	const ours = (s: string) => issuers[`r|${magiName(s)}`] === (s.includes('.') ? `${me}|${s}` : me);
+	const all = rewards.filter((r) => r.units > 0n);
+	const starts = all.filter((r) => ours(r.pays) && ours(r.staked));
+	return {
+		text: starts
+			.map((r) => [magiName(r.pays), magiName(r.staked), r.units, r.hours].join(':'))
+			.join(','),
+		starts,
+		others: all.filter((r) => !starts.includes(r))
+	};
 }

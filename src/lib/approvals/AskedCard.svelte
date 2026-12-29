@@ -47,7 +47,7 @@
 	onMount(() => signing.start());
 	const flow = signing.flow;
 	let mending = $state(false);
-	const busy = $derived(!!flow.busy || !!flow.sent || mending);
+	const busy = $derived(!!flow.busy || !!flow.sent || signing.refreshing || mending);
 	const waits = $derived(signing.waits(a));
 	const sign = (what: string, call: Call) => signing.sign(what, a, call);
 </script>

@@ -8,7 +8,7 @@
  */
 import { DEX_ROUTER_CONTRACT_ID } from '../../client';
 import type { Call } from '$lib/magiTransactions/contractCalls';
-import { fetchBuilds, fetchPools } from '$lib/migrate/files';
+import { fetchBuilds } from '$lib/migrate/files';
 import {
 	asked,
 	chainNow,
@@ -18,12 +18,14 @@ import {
 	type DeployState
 } from '$lib/migrate/state';
 import { listingKey, parseListing } from '$lib/pools/listing';
-import { toUnits } from '$lib/staking/staking';
+import { callFor } from '$lib/migrate/calls';
+import { goodRules, openCall, RULES, toUnits } from '$lib/staking/staking';
 
 export type Step =
 	| 'closed'
 	| 'refused' // see `why`
 	| 'deploy_token'
+	| 'deploy_stake' // only when the form says yes to staking
 	| 'init_token'
 	| 'list_token'
 	| 'approval'
@@ -38,12 +40,13 @@ export type NewToken = {
 	/** As on Magi: the symbol in lowercase. */
 	name: string;
 	token?: string;
+	stake?: string;
 	pool?: string;
 	why?: string;
 } & DeployState;
 
 /** Two looks with the same mark show the same thing to sign. */
-export const markOf = (t: NewToken) => [t.step, t.token, t.pool, !!t.sent].join(' ');
+export const markOf = (t: NewToken) => [t.step, t.token, t.stake, t.pool, !!t.sent].join(' ');
 
 /** The key a deploy is remembered by. One new token at a time. */
 export const NEW = 'new-token';
@@ -102,12 +105,24 @@ async function ownContracts(code: string, owner: string): Promise<string[]> {
 	}
 }
 
-/** `own`: one of `ownTokens`, or null for a token that is still to be made. */
-export async function readNewToken(own: Own | null, owner: string): Promise<NewToken> {
+/**
+ * `own`: one of `ownTokens`, or null for a token that is still to be made. `staking`: the form
+ * says yes to it. Its contract comes before the set-up, which then does all the rest at once.
+ */
+export async function readNewToken(
+	own: Own | null,
+	owner: string,
+	staking = false
+): Promise<NewToken> {
 	if (!own) {
 		if (!(await routerOf('')).open) return { step: 'closed', name: '' };
-		const d = await deployed(NEW, 'new', owner, (await chainNow()).block);
-		return { ...d, step: d.id ? 'init_token' : 'deploy_token', name: '', token: d.id };
+		const { block } = await chainNow();
+		const d = await deployed(NEW, 'new', owner, block);
+		if (!d.id) return { ...d, step: 'deploy_token', name: '' };
+		const made = { ...d, name: '', token: d.id };
+		if (!staking) return { ...made, step: 'init_token' };
+		const s = await deployed(d.id, 'stake', owner, block);
+		return { ...made, ...s, step: s.id ? 'init_token' : 'deploy_stake', stake: s.id };
 	}
 	const name = own.symbol.toLowerCase();
 	const t: NewToken = { step: 'closed', name, token: own.id };
@@ -129,16 +144,29 @@ export async function readNewToken(own: Own | null, owner: string): Promise<NewT
 		if (p['rtr'] === DEX_ROUTER_CONTRACT_ID && [p['a0m'], p['a1m']].includes(own.id))
 			return { ...t, step: 'list_pool', pool };
 	}
-	// A pool the fee account made for a migrated token of this account is not ours to take.
-	const others = Object.values(await fetchPools().catch(() => ({})));
-	const d = await deployed(name, 'pool', owner, (await chainNow()).block, others);
+	const d = await deployed(name, 'pool', owner, (await chainNow()).block);
 	return { ...t, ...d, step: d.id ? 'init_pool' : 'deploy_pool', pool: d.id };
 }
 
-export type Form = { symbol: string; name: string; decimals: string; max: string; now: string };
+export type Form = {
+	symbol: string;
+	name: string;
+	decimals: string;
+	max: string;
+	now: string;
+	staking: 'no' | 'yes';
+	/** Until an unstake is paid out, and in how many parts. Only with staking. */
+	days: string;
+	parts: string;
+};
 
-/** What is wrong with the form, or the two calls that set the token up. */
-export function setUp(f: Form): { problem: string } | { calls: (token: string) => Call[] } {
+/**
+ * What is wrong with the form, or all it takes in one signature: name and numbers, the first
+ * supply, staking, and the question to magi.dao.
+ */
+export function setUp(
+	f: Form
+): { problem: string } | { calls: (token: string, stake?: string) => Call[] } {
 	if (!/^[A-Z0-9]{2,16}$/.test(f.symbol))
 		return { problem: 'The symbol needs 2 to 16 letters A to Z or digits.' };
 	const name = f.name.trim();
@@ -153,20 +181,23 @@ export function setUp(f: Form): { problem: string } | { calls: (token: string) =
 	if (max >= 10n ** 30n)
 		return { problem: 'That is too many. Take a smaller number, or fewer decimals.' };
 	if (now > max) return { problem: 'You cannot make more now than there can ever be.' };
+	if (f.staking === 'yes' && !goodRules(f.days, f.parts)) return { problem: RULES };
 	const call = (contract: string, action: string, payload: object): Call => ({
 		contract,
 		action,
 		payload: JSON.stringify(payload)
 	});
 	return {
-		calls: (token) => [
+		calls: (token, stake) => [
 			call(token, 'init', {
 				name,
 				symbol: f.symbol,
 				decimals: +f.decimals,
 				maxSupply: max.toString()
 			}),
-			...(now ? [call(token, 'mint', { amount: now.toString() })] : [])
+			...(now ? [call(token, 'mint', { amount: now.toString() })] : []),
+			...(stake ? [openCall(stake, token, +f.days, +f.parts)] : []),
+			callFor('list_token', { name: f.symbol.toLowerCase(), token })
 		]
 	};
 }

@@ -209,9 +209,15 @@ export async function enoughRc(did: string, need: number[], have: number, all = 
 
 /**
  * A fee is paid from the Hive wallet, and people often have their HBD on Magi. Hive that
- * does not answer stops nobody: the wallet would say it as well.
+ * does not answer stops nobody: the wallet would say it as well. `next`: the RC that what
+ * comes after may take. Below that it is said that HBD that leaves Magi takes RC along.
  */
-export async function enoughHbd(me: string, need: number, what: string): Promise<void> {
+export async function enoughHbd(
+	me: string,
+	need: number,
+	what: string,
+	next = 3000
+): Promise<void> {
 	const did = `hive:${me}`;
 	const wallet = await hiveWallet(me).catch(() => null);
 	if (!wallet || wallet.hbd >= need) return;
@@ -232,7 +238,7 @@ export async function enoughHbd(me: string, need: number, what: string): Promise
 		title,
 		`Nothing was sent. You have ${funds.magiHbd.toFixed(3)} ${hbd} on Magi, but the fee is paid from the Hive wallet. ` +
 			`One click brings ${short.toFixed(3)} ${hbd} over, which takes some minutes.` +
-			(left < 3000
+			(left < next
 				? ` Careful: their RC go with them, and ${n(left)} are left for the next steps. The rest comes back within 5 days.`
 				: ''),
 		{ kind: 'toHive', hbd: short, needHbd: need }

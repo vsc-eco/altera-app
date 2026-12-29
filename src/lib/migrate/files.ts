@@ -37,9 +37,15 @@ export type Build = { code: string; proof: unknown };
 export const fetchBuilds = async (): Promise<{ epoch: number; builds: Record<Kind, Build> }> =>
 	(await get('builds.json')).json();
 
-/** Contracts that are paid and not used, by name, as counted up to a Hive block. */
-export const fetchPaid = async (): Promise<{ block: number; deploys: Record<string, number> }> =>
-	(await get('paid.json')).json();
+/**
+ * As counted up to a Hive block: contracts that are paid and not used, by name, and what
+ * lies there for new tokens, in thousandths by the payment's memo.
+ */
+export const fetchPaid = async (): Promise<{
+	block: number;
+	deploys: Record<string, number>;
+	orders?: Record<string, number>;
+}> => (await get('paid.json')).json();
 
 /** Names with a logo at `iconUrl`, taken from Hive Engine (he-migration, cmd/icons). */
 export const fetchIconNames = async (): Promise<string[]> =>

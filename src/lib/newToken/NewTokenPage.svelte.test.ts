@@ -1,28 +1,24 @@
-/** The form behind "Deploy": staking yes or no, and what each choice costs (owner 28.12). */
+/**
+ * "Make a new token": one form, one price, one signature, and then where it stands. All of
+ * the money is paid at once and all of it comes back after a no (owner, 29.12).
+ */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { Order } from './ask';
 
 const h = vi.hoisted(() => ({
-	own: [] as { id: string; symbol: string }[],
-	step: 'deploy_token',
-	stake: undefined as string | undefined,
-	/** Who signs, and what: the chain moves on with each. */
-	log: [] as string[],
-	no: '',
-	deploy: vi.fn(async (_w: unknown, _me: string, kind: string, ..._rest: unknown[]) => {
-		if (h.no === kind) throw new Error('user rejected');
-		h.log.push(`deploy ${kind}`);
-		if (kind === 'new') h.step = 'init_token';
-		if (kind === 'stake') h.stake = 'vscS';
-		if (kind === 'pool') h.step = 'init_pool';
-	}),
-	sent: vi.fn(async (_auth: unknown, calls: { action: string }[]) => {
-		h.log.push(calls.map((c) => c.action).join('+'));
-		if (h.step === 'init_token') {
-			h.own = [{ id: 'vscT', symbol: 'MYCOIN' }, ...h.own];
-			h.step = 'approval';
-		} else h.step = h.step === 'init_pool' ? 'done' : 'approval';
-	})
+	/** Where each order stands, by its line. */
+	at: {} as Record<string, { step: string; why?: string }>,
+	mine: [] as { name: string; ask: string; since: number }[],
+	held: null as number | null,
+	mover: 'mover',
+	nameNo: '',
+	no: false,
+	tries: 0,
+	late: false,
+	/** What was signed. */
+	paid: vi.fn(),
+	back: vi.fn()
 }));
 vi.mock('$app/state', () => ({ page: { url: new URL('https://osaswap.com/custom-tokens?new') } }));
 vi.mock('$lib/auth/store', async (importOriginal) => ({
@@ -36,147 +32,196 @@ vi.mock('$lib/migrate/files', async (importOriginal) => ({
 	...(await importOriginal<typeof import('$lib/migrate/files')>()),
 	filesOpen: () => true
 }));
+vi.mock('$lib/magiTransactions/l2Result', () => ({
+	awaitL2Result: async () => ({ state: 'pending' })
+}));
 vi.mock('$lib/migrate/calls', async (importOriginal) => ({
 	...(await importOriginal<typeof import('$lib/migrate/calls')>()),
-	deployBuild: h.deploy
-}));
-vi.mock('$lib/magiTransactions/contractCalls', async (importOriginal) => ({
-	...(await importOriginal<typeof import('$lib/magiTransactions/contractCalls')>()),
-	sendCalls: h.sent
+	askToMake: async (_w: unknown, me: string, o: Order, amount: number, to: string, logo = '') => {
+		h.tries++;
+		if (h.no) throw new Error('user rejected');
+		h.paid(me, o, amount, to, logo);
+		if (!h.late) h.at[o.ask] = { step: 'approval' };
+		return 'tx1';
+	},
+	send: async (_w: unknown, me: string, c: { payload: string }) => {
+		const p = JSON.parse(c.payload);
+		h.back(me, p);
+		h.at[p.contract] = { step: 'declined', why: p.reason };
+		return 'tx2';
+	}
 }));
 vi.mock('./state', async (importOriginal) => ({
 	...(await importOriginal<typeof import('./state')>()),
-	nameProblem: async () => '',
-	ownTokens: async () => h.own,
-	readNewToken: async (own: { id: string } | null, _: string, staking = false) => {
-		if (own) return { step: h.step, name: 'mycoin', token: own.id, pool: 'vscP' };
-		if (h.step !== 'init_token') return { step: 'deploy_token', name: '' };
-		const needs = staking && !h.stake;
-		return { step: needs ? 'deploy_stake' : h.step, name: '', token: 'vscT', stake: h.stake };
-	}
+	moverOf: async () => h.mover,
+	nameProblem: async () => h.nameNo,
+	ordersOf: async () => h.mine,
+	heldFor: async () => h.held,
+	readNewToken: async (o: Order) => h.at[o.ask] ?? { step: 'none' }
 }));
 
 const { default: NewTokenPage } = await import('./NewTokenPage.svelte');
+const ASK = 'hive:alice:3:1000000:0:0:0:My coin';
+const STAKED = 'hive:alice:3:1000000:0:28:4:My coin';
 
 beforeEach(() => {
 	(window as unknown as { HTMLDialogElement: { prototype: object } }).HTMLDialogElement ??=
 		class {} as never;
 	localStorage.clear();
-	Object.assign(h, { own: [], step: 'deploy_token', stake: undefined, log: [], no: '' });
-	for (const f of [h.deploy, h.sent]) f.mockClear();
+	Object.assign(h, { at: {}, mine: [], held: null, mover: 'mover', nameNo: '', no: false });
+	[h.late, h.tries] = [false, 0];
+	h.paid.mockClear();
+	h.back.mockClear();
 });
 afterEach(cleanup);
 
-const paid = (label: string) =>
-	[...document.querySelectorAll('.row')]
-		.find((r) => r.querySelector('.label')?.textContent?.trim().startsWith(label))
-		?.querySelector('.value')
-		?.textContent?.trim();
+const prices = () =>
+	[...document.querySelectorAll('.row .value')].map((v) => parseFloat(v.textContent ?? ''));
 const type = (label: RegExp, value: string) =>
 	fireEvent.input(screen.getByLabelText(label), { target: { value } });
 async function fill(staking = false) {
 	await waitFor(() => expect(screen.getByLabelText(/^Symbol/)).toBeTruthy());
-	await type(/^Symbol/, 'MYCOIN');
+	await type(/^Symbol/, 'mycoin');
 	await type(/^Name/, 'My coin');
 	await type(/^Maximum supply/, '1000');
 	if (staking) await fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
 }
-/** The buttons of the card, without staking yes or no. */
+const says = () => document.body.textContent?.replace(/\s+/g, ' ');
 const buttons = () => screen.queryAllByRole('button').map((b) => b.textContent?.trim());
+const create = () => fireEvent.click(screen.getByRole('button', { name: /^Create MYCOIN/ }));
 
-it('names every fee before the first signature, 10 more with staking', async () => {
+it('has the sum of the rows on the button', async () => {
 	render(NewTokenPage);
 	await fill();
-	expect([paid('Token contract'), paid('Staking contract')]).toEqual(['10.000 HBD', undefined]);
-	expect(paid('Pool, once magi.dao')).toBe('10.000 HBD');
-	expect(screen.getByRole('button', { name: 'Create MYCOIN (10.000 HBD)' })).toBeTruthy();
-	await fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
-	expect([paid('Token contract'), paid('Staking contract')]).toEqual(['10.000 HBD', '10.000 HBD']);
+	expect(prices()).toEqual([10, 10]);
 	expect(screen.getByRole('button', { name: 'Create MYCOIN (20.000 HBD)' })).toBeTruthy();
-	expect(screen.getByLabelText(/^Days to unstake/)).toBeTruthy();
+	expect(says()).toContain('all 20.000 HBD come back');
+	await fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+	expect(prices()).toEqual([10, 10, 10]);
+	expect(screen.getByRole('button', { name: 'Create MYCOIN (30.000 HBD)' })).toBeTruthy();
+	expect(says()).toContain('all 30.000 HBD come back');
 });
 
 it.each([
-	[false, 1, ['deploy new', 'init+list_token']],
-	[true, 2, ['deploy new', 'deploy stake', 'init+open_stake+list_token']]
-])('takes one click up to the question to magi.dao (staking: %s)', async (staking, fees, all) => {
-	render(NewTokenPage);
-	await fill(staking);
-	await fireEvent.click(screen.getByRole('button', { name: /^Create MYCOIN/ }));
-	await waitFor(() => expect(screen.getByText('MYCOIN is made')).toBeTruthy());
-	expect(h.log).toEqual(all);
-	// The money for both is looked for before the first is paid.
-	expect(h.deploy.mock.calls[0].at(-1)).toBe(fees);
-	expect(buttons()).toEqual([]);
-});
+	[false, ASK, 20_000],
+	[true, STAKED, 30_000]
+])(
+	'takes one click and one signature (staking: %s)',
+	async (staking, ask, amount) => {
+		const LOGO = 'data:image/png;base64,QUJD';
+		localStorage.setItem(
+			`new-token-form:${(await import('../../client')).vscNetworkId}:alice`,
+			JSON.stringify({ logo: LOGO })
+		);
+		render(NewTokenPage);
+		await fill(staking);
+		await create();
+		await waitFor(() => expect(screen.getByText('MYCOIN waits for magi.dao')).toBeTruthy(), {
+			timeout: 8000
+		});
+		expect(h.paid.mock.calls).toEqual([['alice', { name: 'mycoin', ask }, amount, 'mover', LOGO]]);
+		expect(buttons()).toEqual(['Take it back', 'Make another token']);
+		// The next one starts empty.
+		await fireEvent.click(screen.getByRole('button', { name: 'Make another token' }));
+		expect((screen.getByLabelText(/^Symbol/) as HTMLInputElement).value).toBe('');
+		expect(document.querySelector('.round img')).toBeNull();
+	},
+	12_000
+);
 
-it('sends the logo along with the last signature, and none without one', async () => {
-	const LOGO = 'data:image/png;base64,QUJD';
-	localStorage.setItem(
-		`new-token-form:${(await import('../../client')).vscNetworkId}:alice`,
-		JSON.stringify({ logo: LOGO })
-	);
+it('keeps the form after a no in the wallet, and signs nothing for a name that is gone', async () => {
+	h.no = true;
 	render(NewTokenPage);
 	await fill();
-	expect(document.querySelector('.round img')?.getAttribute('src')).toBe(LOGO);
-	await fireEvent.click(screen.getByRole('button', { name: /^Create MYCOIN/ }));
-	await waitFor(() => expect(screen.getByText('MYCOIN is made')).toBeTruthy());
-	expect(h.log).toEqual(['deploy new', 'init+list_token']);
-	const more = (h.sent.mock.calls[0] as unknown[])[2] as [string, { json: string }][];
-	expect(more).toHaveLength(1);
-	expect(JSON.parse(more[0][1].json)).toMatchObject({ token: 'vscT', image: 'QUJD' });
+	await create();
+	await waitFor(() => expect(h.tries).toBe(1));
+	await waitFor(() => expect(buttons()).toContain('Create MYCOIN (20.000 HBD)'));
+	expect((screen.getByLabelText(/^Symbol/) as HTMLInputElement).value).toBe('MYCOIN');
+	[h.no, h.nameNo] = [false, 'Magi already has a token called MYCOIN.'];
+	await create();
+	await screen.findByText('Magi already has a token called MYCOIN.');
+	expect(h.paid).not.toHaveBeenCalled();
+});
+
+it('pays nothing twice: asked for from another tab, or signed before a reload', async () => {
+	render(NewTokenPage);
+	await fill();
+	h.at[ASK] = { step: 'approval' };
+	await create();
+	await screen.findByText('MYCOIN waits for magi.dao');
+	expect(h.paid).not.toHaveBeenCalled();
 	cleanup();
 
-	Object.assign(h, { own: [], step: 'deploy_token', log: [] });
-	h.sent.mockClear();
+	[h.at, h.late] = [{}, true];
 	render(NewTokenPage);
 	await fill();
-	expect(document.querySelector('.round img')).toBeNull(); // the next token starts without
-	await fireEvent.click(screen.getByRole('button', { name: /^Create MYCOIN/ }));
-	await waitFor(() => expect(h.sent).toHaveBeenCalled());
-	expect((h.sent.mock.calls[0] as unknown[])[2]).toEqual([]);
-});
-
-it('begins no second token by itself, and opens the pool with one click', async () => {
-	h.own = [{ id: 'vscT', symbol: 'MYCOIN' }];
-	h.step = 'deploy_pool';
+	await create();
+	await waitFor(() => expect(h.paid).toHaveBeenCalledTimes(1));
+	await screen.findByText('Creating MYCOIN');
+	cleanup();
 	render(NewTokenPage);
-	await fireEvent.click(await screen.findByRole('button', { name: 'Continue with MYCOIN' }));
-	await fireEvent.click(await screen.findByRole('button', { name: 'Open the pool (10.000 HBD)' }));
-	await waitFor(() => expect(screen.getByText('MYCOIN is on OsaSwap')).toBeTruthy());
-	expect(h.log).toEqual(['deploy pool', 'init+list_pool']);
-});
+	await screen.findByText('Creating MYCOIN');
+	expect(buttons()).toEqual([]);
+	h.at[ASK] = { step: 'approval' };
+	await waitFor(() => expect(screen.getByText('MYCOIN waits for magi.dao')).toBeTruthy(), {
+		timeout: 8000
+	});
+	expect(h.paid).toHaveBeenCalledTimes(1);
+}, 20_000);
 
-it('stops at a no in the wallet, and staking can be left out then', async () => {
-	h.no = 'stake';
+it('is taken back with one click, and says where the money is', async () => {
+	h.mine = [{ name: 'mycoin', ask: STAKED, since: 5 }];
+	h.at[STAKED] = { step: 'approval' };
+	h.held = 30_000;
 	render(NewTokenPage);
-	await fill(true);
-	await fireEvent.click(screen.getByRole('button', { name: 'Create MYCOIN (20.000 HBD)' }));
-	const on = await screen.findByRole('button', { name: 'Continue (10.000 HBD)' });
-	expect([h.log, paid('Token contract'), paid('Staking contract')]).toEqual([
-		['deploy new'],
-		undefined,
-		'10.000 HBD'
+	await fireEvent.click(await screen.findByRole('button', { name: 'Take it back' }));
+	await waitFor(() => expect(screen.getByText('You took MYCOIN back')).toBeTruthy(), {
+		timeout: 8000
+	});
+	expect(h.back.mock.calls).toEqual([
+		['alice', { name: 'mycoin', contract: STAKED, reason: 'Taken back by its owner.' }]
 	]);
-	await new Promise((r) => setTimeout(r, 1500));
-	expect(h.log).toEqual(['deploy new']);
-	expect(on.hasAttribute('disabled')).toBe(false);
-	await fireEvent.click(screen.getByRole('radio', { name: 'No' }));
-	await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-	await waitFor(() => expect(h.log).toEqual(['deploy new', 'init+list_token']));
+	expect(says()).toContain('30.000 HBD are on their way back');
+}, 12_000);
+
+it('says why magi.dao said no, and fills the form in for another try', async () => {
+	h.mine = [{ name: 'mycoin', ask: STAKED, since: 5 }];
+	h.at[STAKED] = { step: 'declined', why: 'No website.' };
+	h.held = 0;
+	render(NewTokenPage);
+	await screen.findByText('magi.dao said no to MYCOIN');
+	expect(says()).toContain('"No website." Everything you paid is back in your Hive wallet.');
+	await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+	expect(buttons()).toContain('Create MYCOIN (30.000 HBD)');
+	expect((screen.getByLabelText(/^Maximum supply/) as HTMLInputElement).value).toBe('1000');
+	await create();
+	await waitFor(() => expect(h.paid).toHaveBeenCalledTimes(1));
+	expect(h.paid.mock.calls[0][1]).toEqual({ name: 'mycoin', ask: STAKED });
 });
 
-it('opens with the empty form and offers older tokens that are not finished', async () => {
-	h.own = [
-		{ id: 'vscO', symbol: 'OLD' }, // the node answers newest first
-		{ id: 'vscP', symbol: 'OLDER' }
+it('shows two with the same numbers, and the one step that is left', async () => {
+	h.mine = [
+		{ name: 'aaa', ask: ASK, since: 5 },
+		{ name: 'bbb', ask: ASK, since: 4 }
 	];
-	h.step = 'approval';
+	h.at[ASK] = { step: 'done' };
 	render(NewTokenPage);
-	await waitFor(() =>
-		expect(
-			screen.getAllByRole('button', { name: /^Continue with/ }).map((b) => b.textContent?.trim())
-		).toEqual(['Continue with OLD', 'Continue with OLDER'])
-	);
-	expect(screen.getByLabelText(/^Symbol/)).toBeTruthy();
+	await screen.findByText('AAA is on OsaSwap');
+	const links = screen.getAllByRole('link', { name: 'Add the first liquidity' });
+	expect(links.map((l) => l.getAttribute('href'))).toEqual([
+		'/pools?kind=custom&add=aaa',
+		'/pools?kind=custom&add=bbb'
+	]);
+	cleanup();
+	h.at[ASK] = { step: 'over' }; // traded: nothing left to say, the form is there at once
+	render(NewTokenPage);
+	await screen.findByLabelText(/^Symbol/);
+	expect(buttons()).not.toContain('Make another token');
+});
+
+it('is closed until the DAO opened it', async () => {
+	h.mover = '';
+	render(NewTokenPage);
+	await screen.findByText('Listing new tokens is not open yet.');
+	expect(buttons()).toEqual([]);
 });

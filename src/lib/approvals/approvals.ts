@@ -18,7 +18,9 @@ import { DHive } from '$lib/magiTransactions/dhive';
 import { inTime } from '$lib/magiTransactions/inTime';
 import { enoughHiveRoom, enoughRc, nodeIsCurrent } from '$lib/magiTransactions/needs';
 import { Problem } from '$lib/magiTransactions/problem';
+import { fetchPaid } from '$lib/migrate/files';
 import { contracts, readState } from '$lib/migrate/state';
+import { isAsk, orderMemo, priceOf, readAsk, type Wanted } from '$lib/newToken/ask';
 import { fetchTokenFacts, listingKey, parseListing, type TokenFacts } from '$lib/pools/listing';
 import { DEX_ROUTER_CONTRACT_ID } from '../../client';
 
@@ -54,8 +56,8 @@ export async function deskOf(me: string | undefined): Promise<Desk> {
 export type Asked = {
 	name: string;
 	token: string;
-	/** `taken`: another token has the name by now. */
-	state: 'pending' | 'declined' | 'live' | 'suspended' | 'taken';
+	/** `making`: after a yes to a new token. `taken`: another token has the name by now. */
+	state: 'pending' | 'declined' | 'making' | 'live' | 'suspended' | 'taken';
 	/** Of an earlier no. */
 	reason?: string;
 	/** Of the token contract: what it calls itself. */
@@ -65,6 +67,13 @@ export type Asked = {
 	/** The name of a large coin, or of a wrapped one. */
 	bigCoin: boolean;
 	facts: TokenFacts | null;
+	/** A new token that is made only after a yes: then `token` says what it should be. */
+	wish?: {
+		/** Null when nobody can make it like that. */
+		wanted: Wanted | null;
+		/** What its owner paid for that, in thousandths, or null when we cannot tell. */
+		paid: number | null;
+	};
 };
 
 type Row = { name: string; token_contract_id: string; state: string };
@@ -89,8 +98,14 @@ export async function fetchAsked(part = ''): Promise<{ rows: Asked[]; more: numb
 	const found = data.dex_listings
 		.filter((r) => r.name.includes(part.trim().toLowerCase()))
 		.sort((a, b) => Number(waits(b)) - Number(waits(a)));
+	const some = found.slice(0, SHOWN);
+	const paid = some.some((r) => isAsk(r.token_contract_id)) ? await paidNow() : null;
 	const rows = await Promise.all(
-		found.slice(0, SHOWN).map((r) => fetchOne(r.name, r.token_contract_id))
+		some.map((r) =>
+			isAsk(r.token_contract_id)
+				? fetchWish(r.name, r.token_contract_id, paid)
+				: fetchToken(r.name, r.token_contract_id)
+		)
 	);
 	return {
 		rows: rows.filter((r) => r.state !== 'taken'),
@@ -98,7 +113,55 @@ export async function fetchAsked(part = ''): Promise<{ rows: Asked[]; more: numb
 	};
 }
 
-export async function fetchOne(name: string, token: string): Promise<Asked> {
+export const fetchOne = async (name: string, token: string): Promise<Asked> =>
+	isAsk(token) ? fetchWish(name, token, await paidNow()) : fetchToken(name, token);
+
+const paidNow = () => fetchPaid().catch(() => null);
+
+/** A new token somebody wants: nothing of it is there yet but the money, with our mover. */
+async function fetchWish(
+	name: string,
+	token: string,
+	paid: Awaited<ReturnType<typeof paidNow>>
+): Promise<Asked> {
+	const keys = ['lst-pend', 'lst-no', 'lst-yes', 'lst-block'];
+	const [yes, no, going, big] = keys.map((k) => `${k}-${name}`);
+	const [pending, declined] = [`${yes}-${token}`, `${no}-${token}`];
+	const ask = [pending, declined, going, big, listingKey(name)];
+	const r = await readState(DEX_ROUTER_CONTRACT_ID, ask);
+	const wanted = readAsk({ name, ask: token });
+	const open = r[pending] ? 'pending' : r[declined] ? 'declined' : 'taken';
+	return {
+		name,
+		token,
+		state: r[going] === token ? 'making' : r[going] || r[listingKey(name)] ? 'taken' : open,
+		reason: r[declined],
+		title: wanted?.title,
+		bigCoin: !!r[big],
+		facts: wanted && {
+			owner: wanted.owner,
+			migrated: false,
+			supply: wanted.now,
+			mintable: wanted.max - wanted.now,
+			decimals: wanted.decimals
+		},
+		wish: { wanted, paid: paid && (paid.orders?.[orderMemo({ name, ask: token })] ?? 0) }
+	};
+}
+
+/** Why a new token cannot be made yet, '' when a yes makes it. */
+export function notYet({ wish }: Asked): string {
+	if (!wish) return '';
+	if (!wish.wanted)
+		return 'It cannot be made as it was asked for. Decline it, and the money goes back.';
+	if (wish.paid === null)
+		return 'Whether it is paid cannot be read right now. It is asked again by itself.';
+	if (wish.paid < priceOf(wish.wanted))
+		return 'It is not paid yet. A payment counts a few minutes after it was made.';
+	return '';
+}
+
+async function fetchToken(name: string, token: string): Promise<Asked> {
 	const [yes, no, big] = [
 		`lst-pend-${name}-${token}`,
 		`lst-no-${name}-${token}`,

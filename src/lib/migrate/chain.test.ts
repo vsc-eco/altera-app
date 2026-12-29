@@ -79,7 +79,7 @@ vi.mock('./files', async () => {
 vi.mock('$lib/magiTransactions/dhive', () => ({ DHive: { call: async () => [] } }));
 
 const { hasStaking, readMigration } = await import('./state');
-const { ownTokens, readNewToken } = await import('$lib/newToken/state');
+const { readNewToken } = await import('$lib/newToken/state');
 const { fetchListingStates, fetchTokenFacts, parseListing } = await import('$lib/pools/listing');
 const { fetchLiquid, parseStake, totalStaked } = await import('$lib/staking/staking');
 const { fetchRewards } = await import('$lib/staking/rewards');
@@ -111,9 +111,7 @@ describe('the migration page', () => {
 describe('the new-token page', () => {
 	it.each(chain.newcoin as unknown as Stage[])('is at $step when the contracts are', async (s) => {
 		now = s;
-		const [own] = await ownTokens('hive:leo.tokens');
-		if (own) expect(own).toEqual({ id: chain.token, symbol: 'NEWCOIN' });
-		const t = await readNewToken(own ?? null, 'hive:leo.tokens');
+		const t = await readNewToken({ name: 'newcoin', ask: chain.ask }, 'leo.tokens');
 		expect(t.step).toBe(s.step);
 		expect(t.why).toBe(s.step === 'declined' ? 'No website.' : undefined);
 	});

@@ -75,7 +75,7 @@ vi.mock('./files', () => ({
 }));
 
 const { deployed, movable, readMigration, rememberDeploy, unused } = await import('./state');
-const { askToMove, callFor, deployBuild, send } = await import('./calls');
+const { askToMake, askToMove, deployBuild, send } = await import('./calls');
 const { contractIdOf } = await import('./contractId');
 
 type Rows = Record<string, string>;
@@ -496,20 +496,44 @@ describe('what is signed', () => {
 		expect(await past(go())).toMatchObject({ unsure: true });
 	});
 
-	it('ties the pool to the token, HBD first or second', () => {
-		const at = { name: 'leo', token: 'tok', pool: 'pool' };
-		expect(JSON.parse(callFor('init_pool', at).payload)).toEqual({
-			asset0: 'hbd',
-			asset1: 'leo',
-			asset1_mapping_contract: 'tok',
-			fee_bps: 8,
-			router_contract: 'router'
+	it('asks for a new token and pays for all of it in one signature', async () => {
+		hive.hbd = '30.000 HBD';
+		const order = { name: 'mycoin', ask: 'hive:leofinance:3:9:0:28:4:My "coin"' };
+		await askToMake(wallet, 'leofinance', order, 30_000, 'mover', 'data:image/png;base64,QUJD');
+		const [[, asks], [kind, pays], [, picture]] = ops();
+		expect(JSON.parse(asks.json)).toMatchObject({ contract_id: 'router', action: 'list_token' });
+		expect(JSON.parse(JSON.parse(asks.json).payload)).toEqual({
+			name: 'mycoin',
+			contract: order.ask
 		});
-		expect(JSON.parse(callFor('init_pool', { ...at, name: 'abc' }).payload)).toMatchObject({
-			asset0: 'abc',
-			asset1: 'hbd',
-			asset0_mapping_contract: 'tok'
+		expect([kind, pays]).toEqual([
+			'transfer',
+			{
+				from: 'leofinance',
+				to: 'mover',
+				amount: '30.000 HBD',
+				memo: 'New token mycoin hive:leofinance:3:9:0:28:4:My "coin"'
+			}
+		]);
+		expect(asks.required_auths).toEqual(['leofinance']);
+		expect(JSON.parse(picture.json)).toMatchObject({
+			token: 'mycoin',
+			ask: order.ask,
+			image: 'QUJD'
 		});
+		await askToMake(wallet, 'leofinance', order, 20_000, 'mover');
+		expect(ops()).toHaveLength(2);
+		// A wallet that is unsure: Hive has the payment, and it is not asked for twice.
+		signed.mockResolvedValueOnce({ success: false, error: 'Timed out' } as never);
+		hive.history = [
+			[0, { trx_id: 'took', block: 1001, op: ['transfer', { to: 'mover', memo: pays.memo }] }]
+		];
+		vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1000 });
+		const tx = askToMake(wallet, 'leofinance', order, 30_000, 'mover');
+		tx.catch(() => {});
+		await vi.advanceTimersByTimeAsync(20_000);
+		vi.useRealTimers();
+		expect(await tx).toBe('took');
 	});
 
 	it('signs nothing the RC do not reach for', async () => {

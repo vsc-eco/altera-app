@@ -15,7 +15,7 @@
 	import LogoField from '$lib/tokens/LogoField.svelte';
 	import { heLogo } from '$lib/tokens/migratedIcons';
 	import { getHbdAssetName } from '../../client';
-	import { askToMove, callFor, DEPLOY_FEE, send } from './calls';
+	import { askToMove, DEPLOY_FEE, listToken, send } from './calls';
 	import { fetchStatus, filesOpen, type NameStatus } from './files';
 	import { Flow } from './flow.svelte';
 	import { preview, tokenNamed, tokensOf, type HeToken, type Preview } from './hiveEngine';
@@ -117,7 +117,8 @@
 		if (!wallet || !account || !shown) return;
 		return flow.act('sign', shown, () =>
 			oneTab(account, async () => {
-				if (shown.step === 'declined') return send(wallet, account, callFor('list_token', shown));
+				if (shown.step === 'declined')
+					return send(wallet, account, listToken(shown.name, shown.token!));
 				// Paid from another browser a moment ago: then the page shows that, and nothing is signed.
 				const [before, now] = [free, await unused(account, shown)];
 				free = now;

@@ -359,13 +359,13 @@ export async function readMigration(symbol: string, me: string): Promise<Migrati
 /** What the payment for a move carries (he-migration magi.Memo). */
 export const memoFor = (name: string) => `Move ${name} to Magi`;
 
-/** The issuer's payments for this name, the newest first, from Hive itself. */
-export async function paymentsOnHive(me: string, m: Pick<Migration, 'name' | 'mover'>) {
+/** What this account paid the mover with this memo, the newest first, from Hive itself. */
+export async function paymentsOnHive(me: string, mover: string, memo: string) {
 	const transfer = 1 << 2; // of the filter's first 64 operations
 	const history = DHive.call('condenser_api', 'get_account_history', [me, -1, 250, transfer, 0]);
 	const rows = (await inTime(history, 'Hive', 20_000)) as HistoryRow[];
 	return rows
-		.filter(([, { op }]) => op[1].to === m.mover && op[1].memo === memoFor(m.name))
+		.filter(([, { op }]) => op[1].to === mover && op[1].memo === memo)
 		.map(([, { trx_id, block }]) => ({ tx: trx_id, block }))
 		.reverse();
 }
@@ -376,6 +376,7 @@ export async function paymentsOnHive(me: string, m: Pick<Migration, 'name' | 'mo
  * the mover has not counted it.
  */
 export async function unused(me: string, m: Migration): Promise<number | null> {
-	const [paid, [last]] = await Promise.all([fetchPaid(), paymentsOnHive(me, m)]);
+	const payments = paymentsOnHive(me, m.mover ?? '', memoFor(m.name));
+	const [paid, [last]] = await Promise.all([fetchPaid(), payments]);
 	return last && last.block > paid.block ? null : (paid.deploys[m.name] ?? 0);
 }

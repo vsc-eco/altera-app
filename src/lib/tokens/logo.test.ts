@@ -29,7 +29,12 @@ it('signs with the key that owns the token, and names the token', () => {
 		token: 'vscT',
 		image: 'QUJD'
 	});
-	// Hive takes 8,192.
-	const longest = signed('v'.repeat(38), 'A'.repeat(7900));
-	expect(longest[1].json.length).toBeLessThan(8192);
+	// Hive takes 8,192, also with the longest wish for a new token, every quote written as two.
+	const most = `hive:${'a'.repeat(16)}:18:${'9'.repeat(30)}:${'9'.repeat(30)}:365:365:${'"'.repeat(64)}`;
+	const [, longest] = logoOp('alice', 'a'.repeat(16), `x,${'A'.repeat(7700)}`, most) as never as [
+		string,
+		{ json: string }
+	];
+	expect(JSON.parse(longest.json).ask).toBe(most);
+	expect(longest.json.length).toBeLessThan(8192);
 });

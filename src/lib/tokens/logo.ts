@@ -9,8 +9,8 @@ import { vscNetworkId } from '../../client';
 
 /** The side in pixels of what is published (he-migration, icons.Size). */
 const SIDE = 96;
-/** Hive takes 8,192 characters in one operation. The rest of it is some 100. */
-const MOST = 7_900;
+/** Hive takes 8,192 characters in one operation. The rest of it is 480 at most. */
+const MOST = 7_700;
 
 const NOT_A_PICTURE = 'This file is not a picture we can read. Take a PNG, JPG, WebP or SVG.';
 
@@ -79,13 +79,16 @@ export async function makeLogo(file: Blob): Promise<string> {
 	return jpeg;
 }
 
-/** `token`: its contract, or the name of one that is moving over. */
-export const logoOp = (me: string, token: string, logo: string): Operation => [
+/**
+ * `token`: its contract, or the name of one that is moving over, or of a new one that is
+ * asked for with `ask`.
+ */
+export const logoOp = (me: string, token: string, logo: string, ask?: string): Operation => [
 	'custom_json',
 	{
 		required_auths: [me],
 		required_posting_auths: [],
 		id: 'magi.token_logo',
-		json: JSON.stringify({ net_id: vscNetworkId, token, image: logo.split(',')[1] })
+		json: JSON.stringify({ net_id: vscNetworkId, token, ask, image: logo.split(',')[1] })
 	}
 ];

@@ -332,6 +332,20 @@ describe('a deploy', () => {
 		expect((await mine()).sent).toBeUndefined();
 	});
 
+	it('a browser that blocks its storage: the page reads the chain without it', async () => {
+		vi.stubGlobal('localStorage', {
+			getItem: () => {
+				throw new DOMException('blocked', 'SecurityError');
+			},
+			setItem: () => {
+				throw new DOMException('blocked', 'SecurityError');
+			}
+		});
+		rememberDeploy('leo', 'token', 'x', 1000);
+		const { deployed } = await import('./state');
+		expect(await deployed('leo', 'token', 'hive:leofinance', 1000)).toEqual({ renewing: false });
+	});
+
 	const paid = (tx: string, at: number, more = {}, by = 'leofinance') => [
 		hive.history.length,
 		{

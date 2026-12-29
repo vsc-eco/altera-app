@@ -30,6 +30,9 @@ let routerOnPage: Mode = 'ok';
 /** The other nodes (fetch through the proxy); unset = 'fail'. */
 const others = new Map<string, Mode>();
 const asked: string[] = [];
+/** The Hive head, and how far each node is behind it. */
+let hiveHead: number | null = 1000;
+const behind = new Map<string, number>();
 
 const stateFor = (contractId: string, keys: string[], mode: Mode) =>
 	mode === 'empty'
@@ -65,7 +68,10 @@ vi.mock('../../client', () => ({
 	}),
 	currentGqlUrl: OKI
 }));
-vi.mock('$lib/nodeSelection/agreedRead', () => ({ agreementNodes: () => [OKI, TCX, MILO] }));
+vi.mock('$lib/nodeSelection/agreedRead', () => ({
+	agreementNodes: () => [OKI, TCX, MILO],
+	hiveHeadBlock: async () => hiveHead
+}));
 vi.mock('./poolsData', () => ({
 	// A pool_init row for the pair listed before the routed one
 	// (INDEXER-REGISTRY-FIRSTMATCH-1).
@@ -92,7 +98,10 @@ function otherNode(
 	const reply = () =>
 		new Response(
 			JSON.stringify({
-				data: { getStateByKeys: stateFor(variables.contractId, variables.keys, mode) }
+				data: {
+					getStateByKeys: stateFor(variables.contractId, variables.keys, mode),
+					localNodeInfo: { last_processed_block: 1000 - (behind.get(node) ?? 0) }
+				}
 			})
 		);
 	if (mode === 'ok' || mode === 'empty') return Promise.resolve(reply());
@@ -106,6 +115,8 @@ beforeEach(() => {
 	page = 'ok';
 	routerOnPage = 'ok';
 	others.clear();
+	behind.clear();
+	hiveHead = 1000;
 	asked.length = 0;
 	registryOpts.length = 0;
 	vi.stubGlobal('fetch', vi.fn(otherNode));
@@ -258,5 +269,24 @@ describe('a swap is priced on chain reserves from any listed node', () => {
 		page = 'fail';
 		const d = await fetchTypedPoolDepths('BTC', 'HBD', { indexerFallback: true });
 		expect(d?.reserve1).toBe(1n);
+	});
+
+	it('a node far behind Hive gives no price; a few blocks behind is current', async () => {
+		page = 'fail';
+		others.set(TCX, 'ok');
+		others.set(MILO, 'ok');
+		behind.set(TCX, 21);
+		behind.set(MILO, 21);
+		expect(await fetchTypedPoolDepths('BTC', 'HBD')).toBeNull();
+		behind.set(MILO, 20);
+		expect((await fetchTypedPoolDepths('BTC', 'HBD'))?.reserve0).toBe(BigInt(R0));
+	});
+
+	it('without a Hive head every node counts, as before', async () => {
+		page = 'fail';
+		others.set(TCX, 'ok');
+		behind.set(TCX, 500);
+		hiveHead = null;
+		expect((await fetchTypedPoolDepths('BTC', 'HBD'))?.reserve0).toBe(BigInt(R0));
 	});
 });

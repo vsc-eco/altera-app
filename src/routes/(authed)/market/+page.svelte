@@ -61,7 +61,8 @@
 			import('react'),
 			import('react-dom/client'),
 			import('@vsc.eco/market-widget'),
-			fetchTokenRegistry() // knows the logos; never throws
+			// Knows the logos; never throws. The market never waits long for them.
+			Promise.race([fetchTokenRegistry(), new Promise((done) => setTimeout(done, 3_000))])
 		]);
 		if (!host) return;
 		createElement = react.createElement as unknown as typeof createElement;

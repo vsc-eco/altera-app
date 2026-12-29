@@ -13,7 +13,8 @@
  */
 import { TimeoutError, withinMs } from '$lib/withinMs';
 import { GQL_PROXY_VSC, currentGqlUrl, gqlUpstreamHeaders } from '../../client';
-import { agreementNodes } from '$lib/nodeSelection/agreedRead';
+import { agreementNodes, hiveHeadBlock } from '$lib/nodeSelection/agreedRead';
+import { FRESHNESS_TOLERANCE } from '$lib/nodeSelection/probes';
 
 /** How long the page node has before the others are asked too (mainnet
  *  25.12: about 1 s at worst on each node, outside a network stall). */
@@ -25,15 +26,18 @@ export const NODE_READ_CAP_MS = 60_000;
 
 const STATE_QUERY = `query GetStateByKeys($contractId: String!, $keys: [String!]!, $encoding: String) {
 	getStateByKeys(contractId: $contractId, keys: $keys, encoding: $encoding)
+	localNodeInfo { last_processed_block }
 }`;
 
-/** getStateByKeys from one node; throws when it has no state or does not
- *  answer within NODE_READ_CAP_MS. */
+/** getStateByKeys from one node; throws when it has no state, does not answer
+ *  within NODE_READ_CAP_MS, or is behind Hive (a node that catches up answers
+ *  with old prices). With no Hive head readable, every answer counts. */
 export async function stateFromNode(
 	node: string,
 	contractId: string,
 	keys: string[],
-	encoding?: string
+	encoding: string | undefined,
+	hiveHead: Promise<number | null>
 ): Promise<Record<string, unknown>> {
 	const res = await fetch(GQL_PROXY_VSC, {
 		method: 'POST',
@@ -45,10 +49,17 @@ export async function stateFromNode(
 		signal: AbortSignal.timeout(NODE_READ_CAP_MS)
 	});
 	const json = (await res.json()) as {
-		data?: { getStateByKeys?: Record<string, unknown> | null };
+		data?: {
+			getStateByKeys?: Record<string, unknown> | null;
+			localNodeInfo?: { last_processed_block?: number } | null;
+		};
 	};
 	const state = json?.data?.getStateByKeys;
 	if (!state || typeof state !== 'object') throw new Error(`${node}: no state`);
+	const block = Number(json.data?.localNodeInfo?.last_processed_block ?? 0);
+	const head = await hiveHead;
+	if (head !== null && block < head - FRESHNESS_TOLERANCE.vsc)
+		throw new Error(`${node}: at block ${block}, Hive is at ${head}`);
 	return state;
 }
 
@@ -70,8 +81,9 @@ export async function firstFromOtherNodes<T>(
 ): Promise<T> {
 	const nodes = otherNodes();
 	if (nodes.length === 0) throw new Error('no other node is listed');
+	const head = hiveHeadBlock();
 	return Promise.any(
-		nodes.map(async (node) => pick(await stateFromNode(node, contractId, keys, encoding)))
+		nodes.map(async (node) => pick(await stateFromNode(node, contractId, keys, encoding, head)))
 	);
 }
 

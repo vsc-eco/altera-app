@@ -64,7 +64,7 @@ beforeEach(() => {
 	Object.assign(at, { refused: '', have: 5000, result: { state: 'confirmed' } });
 });
 
-it('tries a call first and signs it with the RC it needs', async () => {
+it('tries a call first and signs it with the RC it needs and the spare our own pages add', async () => {
 	const w = carefulWallet(aioha, 'alice', async () => false);
 	const res = await w.vscCallContract(
 		'vsc1T',
@@ -77,7 +77,7 @@ it('tries a call first and signs it with the RC it needs', async () => {
 	expect(res).toMatchObject({ success: true, result: 'tx' });
 	expect(at.tried).toEqual([transfer]);
 	const [ops, key] = signed[0] as [unknown[], string];
-	expect([rcOf(ops[0]), key]).toEqual([261, KeyTypes.Active]);
+	expect([rcOf(ops[0]), key]).toEqual([261 + 1500, KeyTypes.Active]);
 	// Everything else is the wallet itself.
 	expect(w.getCurrentUser()).toBe('x');
 });

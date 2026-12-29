@@ -5,7 +5,7 @@
  */
 import { KeyTypes, type Aioha } from '@aioha/aioha';
 import type { Operation } from '@hiveio/dhive';
-import { assertAccepted, callOp, tryOut, type Call } from './contractCalls';
+import { assertAccepted, callOp, limits, tryOut, type Call } from './contractCalls';
 import { canMend } from './mend';
 import { awaitL2Result } from './l2Result';
 import { enoughHiveRoom, enoughRc, nodeIsCurrent } from './needs';
@@ -44,7 +44,8 @@ export function carefulWallet(
 		await nodeIsCurrent(block);
 		assertAccepted(refused);
 		await enoughRc(did, need, have);
-		const ops = calls.map((c, i) => callOp(me, c, need[i], active));
+		const may = limits(need, have);
+		const ops = calls.map((c, i) => callOp(me, c, may[i], active));
 		await enoughHiveRoom(me, ops);
 		return ops;
 	}

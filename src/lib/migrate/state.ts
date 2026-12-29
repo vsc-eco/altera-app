@@ -189,8 +189,12 @@ export async function deployed(
 	const onHive = (await deploysOnHive(owner.replace(/^hive:/, ''), code)).filter(
 		(d) => d.block > block - LATELY
 	);
-	const saved = localStorage.getItem(savedKey(name, kind));
-	const mine = saved ? (JSON.parse(saved) as Sent) : null;
+	let mine: Sent | null = null;
+	try {
+		mine = JSON.parse(localStorage.getItem(savedKey(name, kind)) ?? 'null');
+	} catch {
+		// as in rememberDeploy
+	}
 	const here = mine && mine.block > block - LATELY ? mine : null;
 	const known = !!here && onHive.some((d) => d.tx === here.tx);
 	const tries = here && !known ? [here, ...onHive] : onHive;

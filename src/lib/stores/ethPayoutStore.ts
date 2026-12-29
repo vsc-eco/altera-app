@@ -65,7 +65,8 @@ export const PAYOUT_REFRESH_MS = 20 * 1000;
 
 /**
  * How far back the vault is read. A payout that has not landed in two days is
- * not landing on its own, and reading further costs a node page per day.
+ * not landing on its own, and reading further costs a node page per day. An older
+ * row this browser did not see land can have been paid, so nothing is said about it.
  */
 export const PAYOUT_LOOKBACK_MS = 48 * 60 * 60 * 1000;
 
@@ -116,7 +117,9 @@ export async function refreshEthPayouts(
 	const now = opts.now ?? Date.now();
 	const held = { ...readPayoutCache(), ...get(ethPayoutStore) };
 	// Only rows whose payout has not been seen to land can change.
-	const waiting = targets.filter((t) => held[payoutKey(t)]?.state !== 'sent');
+	const waiting = targets.filter(
+		(t) => held[payoutKey(t)]?.state !== 'sent' && t.timestampMs > now - PAYOUT_LOOKBACK_MS
+	);
 	if (waiting.length === 0) {
 		// Still publish what the cache knows, so a reload shows it at once.
 		const known = Object.fromEntries(
@@ -137,7 +140,7 @@ export async function refreshEthPayouts(
 		const next: Record<string, EthPayout> = { ...held };
 		// Oldest target first, so when two withdrawals went to the same address
 		// the first one takes the first payout.
-		const inOrder = [...targets].sort((a, b) => a.timestampMs - b.timestampMs);
+		const inOrder = [...waiting].sort((a, b) => a.timestampMs - b.timestampMs);
 		// A payout already given to one row is off the table for every other.
 		const taken = new Set<string>(
 			Object.values(held)
@@ -145,7 +148,6 @@ export async function refreshEthPayouts(
 				.filter((k): k is string => !!k)
 		);
 		for (const target of inOrder) {
-			if (held[payoutKey(target)]?.state === 'sent') continue;
 			const spend: VaultSpend | null = spendFor(target, spends, taken);
 			if (spend) taken.add(spendKey(spend));
 			const derived = derivePayoutState({ target, spend, now });

@@ -50,7 +50,11 @@
 		type PayoutNetworkFee
 	} from '$lib/sendswap/utils/swapFeeRows';
 	import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
-	import { depositSwapInput } from '$lib/magiTransactions/eth/depositProofFee';
+	import {
+		depositProofFee,
+		depositSwapInput,
+		paysDepositProofFee
+	} from '$lib/magiTransactions/eth/depositProofFee';
 	import HiveSourceConnectNotice from '$lib/sendswap/components/HiveSourceConnectNotice.svelte';
 	import WalletSourceConnectNotice from '$lib/sendswap/components/WalletSourceConnectNotice.svelte';
 	import {
@@ -1981,6 +1985,10 @@
 		const route = swapRoute;
 		const typed = buyTyped;
 		if (!from || !to || !route || typed.coin.value !== to.coin.value) return;
+		// Paid from Ethereum, the bridge keeps this much before it swaps the rest.
+		const proofFee = paysDepositProofFee(from.coin.value, from.network.value)
+			? depositProofFee(from.coin.value, $evmProofFee)
+			: 0;
 		untrack(() => {
 			const feeOn = swapPaysAlteraFee();
 			const out = (x: bigint) => {
@@ -1990,7 +1998,7 @@
 			const x = minInputFor(BigInt(Math.round(typed.amount)), out, route);
 			buyUnreachable = x === null;
 			if (x === null) return;
-			const next = new CoinAmount(Number(x), from.coin, true);
+			const next = new CoinAmount(Number(x) + (x > 0n ? proofFee : 0), from.coin, true);
 			if (
 				inputAmount.coin.value === from.coin.value &&
 				inputAmount.toAmountString() === next.toAmountString()

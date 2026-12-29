@@ -152,4 +152,24 @@ describe('the swap card quotes what the bridge will actually swap', () => {
 		const q = await quote('15', Network.ethMainnet);
 		expect(q.fromNetwork).toBe(Network.ethMainnet.value);
 	}, 30_000);
+
+	it('the amount to receive typed: the input covers the proving fee as well', async () => {
+		const receive = async () => {
+			await quote('15', Network.ethMainnet);
+			const st = h.state as InstanceType<typeof SwapTxState>;
+			const buy = document.querySelectorAll('.swap-section')[1].querySelector('input')!;
+			buy.focus();
+			await fireEvent.input(buy, { target: { value: '100' } });
+			await until(() => !!st.fromAmount && st.fromAmount !== '15');
+			await new Promise((r) => setTimeout(r, 300));
+			return { pays: Number(st.fromAmount), gets: st.expectedOutput };
+		};
+		const free = await receive();
+		cleanup();
+		h.feeActive = true;
+		evmProofFee.set({ eth: 50_000_000_000_000, usdc: 150_000 });
+		const charged = await receive();
+		expect(charged.gets).toBe(free.gets);
+		expect(charged.pays).toBeCloseTo(free.pays + 0.15, 6);
+	}, 30_000);
 });

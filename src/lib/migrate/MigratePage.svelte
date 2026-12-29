@@ -12,15 +12,17 @@
 	import Notice from '$lib/ui/Notice.svelte';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
 	import Spinner from '$lib/ui/Spinner.svelte';
+	import LogoField from '$lib/tokens/LogoField.svelte';
+	import { heLogo } from '$lib/tokens/migratedIcons';
 	import { getHbdAssetName } from '../../client';
-	import { askToMove, callFor, DEPLOY_FEE, send } from './calls';
+	import { askToMove, DEPLOY_FEE, listToken, send } from './calls';
 	import { fetchStatus, filesOpen, type NameStatus } from './files';
 	import { Flow } from './flow.svelte';
 	import { preview, tokenNamed, tokensOf, type HeToken, type Preview } from './hiveEngine';
 	import LongWait from './LongWait.svelte';
 	import { oneTab } from './oneTab';
 	import PreviewCard from './PreviewCard.svelte';
-	import { markOf, movable, readMigration, unused, type Migration } from './state';
+	import { markOf, movable, nameOf, readMigration, unused, type Migration } from './state';
 	import { delay, DOING, text, unanswered } from './words';
 
 	const auth = $derived(getAuth()());
@@ -41,6 +43,9 @@
 	let finding = $state(false);
 	let refused = $state.raw<{ title: string; why?: string; help?: boolean } | null>(null);
 	let seen = $state.raw<Preview | null>(null);
+	/** The logo it brings along from Hive Engine, '' for none. Only then one can be picked. */
+	let logo = $state('');
+	let hasLogo = $state<string>();
 	/** Of the services, until the list is there. */
 	let status = $state.raw<NameStatus | null>(null);
 	/** Contracts that are paid and not used. Null while a payment is still to be counted. */
@@ -97,6 +102,10 @@
 	async function pick(t: HeToken, set = pushState) {
 		token = t;
 		[seen, status, free, refused, typed] = [null, null, 0, null, ''];
+		[logo, hasLogo] = ['', undefined];
+		void heLogo(nameOf(t.symbol)).then((url) => {
+			if (token === t) hasLogo = url ?? '';
+		});
 		flow.reset();
 		address(t.symbol, set);
 		await flow.look();
@@ -108,12 +117,13 @@
 		if (!wallet || !account || !shown) return;
 		return flow.act('sign', shown, () =>
 			oneTab(account, async () => {
-				if (shown.step === 'declined') return send(wallet, account, callFor('list_token', shown));
+				if (shown.step === 'declined')
+					return send(wallet, account, listToken(shown.name, shown.token!));
 				// Paid from another browser a moment ago: then the page shows that, and nothing is signed.
 				const [before, now] = [free, await unused(account, shown)];
 				free = now;
 				if (!what || now === null || now !== before) return;
-				return askToMove(wallet, account, shown, what.asks, pays);
+				return askToMove(wallet, account, shown, what.asks, pays, logo);
 			})
 		);
 	}
@@ -324,6 +334,11 @@
 			>
 				{#if asks && !signed}
 					{#if seen}
+						{#if hasLogo}
+							<p class="comes"><img src={hasLogo} alt="" /> Its logo comes along.</p>
+						{:else if hasLogo === ''}
+							<LogoField bind:logo {symbol} disabled={!!flow.busy || mending} />
+						{/if}
 						<PreviewCard
 							{m}
 							{me}
@@ -419,6 +434,18 @@
 	}
 	.token:hover {
 		border-color: var(--dash-accent-purple);
+	}
+	.comes {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		margin: 0 0 14px;
+	}
+	.comes img {
+		width: 56px;
+		height: 56px;
+		border-radius: 50%;
+		object-fit: cover;
 	}
 	.begun {
 		flex: none;

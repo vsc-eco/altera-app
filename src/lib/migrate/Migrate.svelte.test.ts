@@ -75,6 +75,11 @@ vi.mock('./hiveEngine', async (importOriginal) => ({
 		asks: 'new:new:36000:1'
 	})
 }));
+const logos = vi.hoisted(() => ({ he: undefined as string | undefined }));
+vi.mock('$lib/tokens/migratedIcons', async (importOriginal) => ({
+	...(await importOriginal<typeof import('$lib/tokens/migratedIcons')>()),
+	heLogo: async () => logos.he
+}));
 vi.mock('./budget', () => ({ shortOf: async () => [] }));
 vi.mock('$lib/magiTransactions/l2Result', () => ({ awaitL2Result: async () => h.result }));
 vi.mock('./calls', async (importOriginal) => ({
@@ -335,6 +340,18 @@ describe('one signature', () => {
 		const add = screen.getByRole('link', { name: 'Add the first liquidity' });
 		expect(add.getAttribute('href')).toBe('/pools?kind=custom&add=new');
 		expect(h.signed).toHaveLength(1);
+	});
+
+	it('brings the logo from Hive Engine along, and asks for one only when there is none', async () => {
+		logos.he = 'https://files/icons/new.png';
+		await open();
+		await waitFor(() => expect(screen.getByText('Its logo comes along.')).toBeTruthy());
+		expect(document.querySelector('input[type=file]')).toBeNull();
+		cleanup();
+		logos.he = undefined;
+		await open();
+		await waitFor(() => expect(screen.getByText('Add a logo')).toBeTruthy());
+		expect(screen.queryByText('Its logo comes along.')).toBeNull();
 	});
 
 	it('takes the button away until the chain shows it, also in a page opened again', async () => {

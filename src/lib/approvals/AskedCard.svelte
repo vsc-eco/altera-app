@@ -4,6 +4,7 @@
 	import { onMount } from 'svelte';
 	import { getAuth } from '$lib/auth/store';
 	import type { Call } from '$lib/magiTransactions/contractCalls';
+	import { inHbd } from '$lib/newToken/ask';
 	import { formatUnits } from '$lib/pools/listing';
 	import Button from '$lib/ui/Button.svelte';
 	import Card from '$lib/ui/Card.svelte';
@@ -15,11 +16,13 @@
 		fetchOne,
 		markOf,
 		MAX_REASON,
+		notYet,
 		reasonProblem,
 		suspend,
 		type Asked,
 		type Desk
 	} from './approvals';
+	import { getHbdAssetName } from '../../client';
 	import { Signing } from './signing.svelte';
 	import SigningNotice from './SigningNotice.svelte';
 
@@ -32,6 +35,10 @@
 
 	const auth = $derived(getAuth()());
 	const NAME = $derived(a.name.toUpperCase());
+	const wanted = $derived(a.wish?.wanted);
+	const missing = $derived(notYet(a));
+	/** After a no to a new token its money went back: it takes the owner to ask again. */
+	const canApprove = $derived(a.state === 'pending' || (a.state === 'declined' && !a.wish));
 	let saying = $state(false);
 	let reason = $state('');
 	const wrong = $derived(reasonProblem(reason));
@@ -61,18 +68,43 @@
 	{#if a.facts}
 		<StatRow
 			label="Comes from"
-			value={a.facts.migrated ? 'Hive Engine, with its holders' : 'New, made on Magi'}
+			value={a.facts.migrated
+				? 'Hive Engine, with its holders'
+				: a.wish
+					? 'New, made after your yes'
+					: 'New, made on Magi'}
 		/>
-		<StatRow label={a.facts.migrated ? 'Issuer' : 'Made by'} value={`@${a.facts.owner}`} />
-		<StatRow label="Exists" value={formatUnits(a.facts.supply, a.facts.decimals)} />
+		<StatRow
+			label={a.facts.migrated ? 'Issuer' : a.wish ? 'Asked for by' : 'Made by'}
+			value={`@${a.facts.owner}`}
+		/>
+		<StatRow
+			label={a.wish ? 'Exists from the start' : 'Exists'}
+			value={formatUnits(a.facts.supply, a.facts.decimals)}
+		/>
 		<StatRow
 			label="The owner can still make"
 			value={a.facts.mintable > 0n ? formatUnits(a.facts.mintable, a.facts.decimals) : 'None'}
 		/>
-	{:else}
+		{#if wanted}
+			<StatRow
+				label="Staking"
+				value={wanted.parts ? `${wanted.days} days, ${wanted.parts} parts` : 'No'}
+			/>
+			<StatRow label="Decimals" value={`${wanted.decimals}`} />
+		{/if}
+	{:else if !a.wish}
 		<p>The token contract cannot be read right now. It is asked again by itself.</p>
 	{/if}
-	<StatRow label="Contract" value={a.token} />
+	{#if a.wish}
+		{#if a.state === 'pending' && a.wish.paid !== null}
+			<StatRow label="Paid" value={`${inHbd(a.wish.paid)} ${getHbdAssetName()}`} />
+		{/if}
+		{#if a.state === 'pending' && missing}<p class="wrong">{missing}</p>{/if}
+		{#if a.state === 'making'}<p>The answer was yes. It is being made.</p>{/if}
+	{:else}
+		<StatRow label="Contract" value={a.token} />
+	{/if}
 	{#if a.state === 'declined'}<p>The answer was no: "{a.reason}"</p>{/if}
 	{#if a.state === 'suspended'}<p>Swaps and deposits are stopped. Taking money out works.</p>{/if}
 	<p>
@@ -95,7 +127,9 @@
 	{#if desk.mine !== 'no' && !waits}
 		{#if saying}
 			<label>
-				Why not? The owner reads this, in public.
+				Why not? The owner reads this, in public.{a.wish
+					? ' All they paid goes back by itself.'
+					: ''}
 				<textarea bind:value={reason} rows="3" maxlength={MAX_REASON} disabled={busy}></textarea>
 			</label>
 			{#if reason && wrong}<p class="wrong">{wrong}</p>{/if}
@@ -111,11 +145,11 @@
 			</div>
 		{:else}
 			<div class="buttons">
-				{#if a.state === 'pending' || a.state === 'declined'}
+				{#if canApprove}
 					<Button
 						variant={canMend(signing.flow.problem?.fix) ? 'secondary' : 'primary'}
 						full
-						disabled={busy || !a.facts}
+						disabled={busy || !a.facts || !!missing}
 						loading={flow.busy === 'Approve'}
 						onclick={() => sign('Approve', approve(a))}>Approve {NAME}</Button
 					>

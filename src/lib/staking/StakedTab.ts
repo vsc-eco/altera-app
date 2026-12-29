@@ -2,7 +2,7 @@
  * The "Staked" list of the token page, beside NFTs and Tokens. In React and with the widget's
  * own classes, because it stands inside the widget and has to look like its other two lists.
  */
-import { createElement as h, useEffect, useState } from 'react';
+import { createElement as h, useEffect, useState, type ReactNode } from 'react';
 import { filesOpen } from '$lib/migrate/files';
 import { formatUnits } from '$lib/pools/listing';
 import { fetchStaked, type StakedToken } from './staked';
@@ -10,7 +10,7 @@ import { fetchStaked, type StakedToken } from './staked';
 const AGAIN = 15_000;
 
 /** The lock of the button that opens staking, drawn like the widget's other icons. */
-export const stakeIcon = () =>
+const icon = (...parts: ReactNode[]) =>
 	h(
 		'svg',
 		{
@@ -24,8 +24,18 @@ export const stakeIcon = () =>
 			strokeLinejoin: 'round',
 			'aria-hidden': true
 		},
+		...parts
+	);
+export const stakeIcon = () =>
+	icon(
 		h('rect', { x: 3, y: 11, width: 18, height: 11, rx: 2 }),
 		h('path', { d: 'M7 11V7a5 5 0 0 1 10 0v4' })
+	);
+export const logoIcon = () =>
+	icon(
+		h('rect', { x: 3, y: 3, width: 18, height: 18, rx: 2 }),
+		h('circle', { cx: 9, cy: 9, r: 2 }),
+		h('path', { d: 'm21 15-4-4L6 21' })
 	);
 
 type Props = {

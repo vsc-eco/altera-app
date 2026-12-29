@@ -17,6 +17,7 @@
 	import { fetchTokenRegistry, knownTokenIcon } from '$lib/tokens/customTokens';
 	import { heldTokens, refreshHeldTokens } from '$lib/tokens/heldTokens';
 	import { rereads } from '$lib/tokens/rereads';
+	import LogoDialog, { type LogoToken } from '$lib/tokens/LogoDialog.svelte';
 	import StakeDialog, { type StakeToken } from '$lib/staking/StakeDialog.svelte';
 	import { stakingOf } from '$lib/staking/lookup.svelte';
 	import Button from '$lib/ui/Button.svelte';
@@ -51,6 +52,8 @@
 	// Which of the account's tokens have staking, for the button beside Send and Burn.
 	const did = $derived(auth.value?.did ?? '');
 	let open = $state<StakeToken | null>(null);
+	/** Whose logo is being changed. */
+	let logoOf = $state<LogoToken | null>(null);
 	/** Bumped to make the widget read its balances again. */
 	let refreshSeq = $state(0);
 	const ids = $derived($heldTokens.tokens.map((t) => t.contractId).join());
@@ -118,10 +121,21 @@
 	function tokenActions(info: TokenInfo) {
 		const held = $heldTokens.tokens.find((t) => t.contractId === info.contractId);
 		if (!held || !staked) return [];
+		const buttons = [];
 		// On every token once staking is open: the window says who can switch it on.
-		if (!staking.found?.[held.contractId] && !(staking.found && filesOpen())) return [];
-		const title = `Stake or unstake ${held.label}`;
-		return [{ title, icon: staked.stakeIcon(), onClick: () => (open = held) }];
+		if (staking.found?.[held.contractId] || (staking.found && filesOpen()))
+			buttons.push({
+				title: `Stake or unstake ${held.label}`,
+				icon: staked.stakeIcon(),
+				onClick: () => (open = held)
+			});
+		if (held.owner === did && filesOpen())
+			buttons.push({
+				title: `Change the logo of ${held.label}`,
+				icon: staked.logoIcon(),
+				onClick: () => (logoOf = held)
+			});
+		return buttons;
 	}
 
 	$effect(() => {
@@ -218,6 +232,7 @@
 <div class="dialog">
 	<HelpDialog bind:this={dialog} />
 	<StakeDialog bind:token={open} onchange={reread} />
+	<LogoDialog bind:token={logoOf} onchange={() => refreshSeq++} />
 </div>
 
 <style>
@@ -247,5 +262,15 @@
 	.widget-host :global(.magi-token) {
 		max-width: none;
 		width: 100%;
+	}
+	/* An owner's token has five buttons. On a phone they leave its name no room. */
+	@media (max-width: 560px) {
+		.widget-host :global(.magi-token-token-row:has(.magi-token-icon-btn:nth-child(5))) {
+			flex-wrap: wrap;
+		}
+		.widget-host :global(.magi-token-token-actions:has(.magi-token-icon-btn:nth-child(5))) {
+			flex-basis: 100%;
+			justify-content: flex-end;
+		}
 	}
 </style>

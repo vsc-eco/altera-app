@@ -48,7 +48,10 @@
 	});
 
 	const groups = $derived([
-		{ title: 'Waiting', rows: rows?.filter((r) => r.state === 'pending') ?? [] },
+		{
+			title: 'Waiting',
+			rows: rows?.filter((r) => r.state === 'pending' || r.state === 'making') ?? []
+		},
 		{ title: 'Declined', rows: rows?.filter((r) => r.state === 'declined') ?? [] },
 		{
 			title: 'On OsaSwap',

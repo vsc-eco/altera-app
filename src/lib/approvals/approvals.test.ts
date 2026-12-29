@@ -7,7 +7,14 @@ const chain = vi.hoisted(() => ({
 	down: false,
 	facts: null as null | { migrated: boolean },
 	reserved: '',
-	auths: { weight_threshold: 2, account_auths: [] as Array<[string, number]> }
+	auths: { weight_threshold: 2, account_auths: [] as Array<[string, number]> },
+	paid: null as null | { block: number; orders?: Record<string, number> }
+}));
+vi.mock('$lib/migrate/files', () => ({
+	fetchPaid: async () => {
+		if (!chain.paid) throw new Error('away');
+		return chain.paid;
+	}
 }));
 vi.mock('$lib/indexer/query', () => ({
 	hasuraQueryRaw: async () =>
@@ -56,14 +63,14 @@ vi.mock('$lib/magiTransactions/needs', () => ({
 	nodeIsCurrent: async () => {}
 }));
 
-const { answer, approve, decline, deskOf, fetchAsked, fetchOne, reasonProblem, suspend } =
+const { answer, approve, decline, deskOf, fetchAsked, fetchOne, notYet, reasonProblem, suspend } =
 	await import('./approvals');
 const keychain = { getCurrentProvider: () => 'keychain' } as never;
 const coin = { name: 'mycoin', token: 'vscT' } as never;
 
 beforeEach(() => {
 	chain.router = {};
-	[chain.down, chain.facts] = [false, null];
+	[chain.down, chain.facts, chain.paid] = [false, null, null];
 	chain.auths = {
 		weight_threshold: 2,
 		account_auths: [
@@ -145,6 +152,64 @@ describe('what is waiting', () => {
 		expect(more).toBe(0);
 		chain.down = true; // is not "nothing is waiting"
 		await expect(fetchAsked()).rejects.toThrow('The indexer did not answer.');
+	});
+});
+
+describe('a new token that is made after a yes', () => {
+	const ask = 'hive:alice:3:1000000:250000:28:4:My coin: the best';
+	const memo = `New token mycoin ${ask}`;
+	const one = (token = ask) => fetchOne('mycoin', token);
+
+	it('shows what was asked for, and a yes only once it is paid', async () => {
+		chain.router = { [`lst-pend-mycoin-${ask}`]: '1' };
+		const a = await one();
+		expect(a).toMatchObject({
+			state: 'pending',
+			title: 'My coin: the best',
+			facts: { owner: 'alice', migrated: false, supply: 250000n, mintable: 750000n, decimals: 3 },
+			wish: { wanted: { days: 28, parts: 4 }, paid: null }
+		});
+		expect(notYet(a)).toContain('cannot be read');
+		chain.paid = { block: 9 }; // of a mover that does not know new tokens yet
+		expect(notYet(await one())).toContain('not paid');
+		chain.paid = { block: 9, orders: { [memo]: 20_000 } }; // enough only without staking
+		expect(notYet(await one())).toContain('not paid');
+		chain.paid = { block: 9, orders: { [memo]: 30_000 } };
+		expect(notYet(await one())).toBe('');
+		expect(JSON.parse(approve(await one()).payload)).toEqual({ name: 'mycoin', contract: ask });
+	});
+
+	it('knows where it stands after the answer', async () => {
+		chain.router = { [`lst-no-mycoin-${ask}`]: 'No website.' };
+		expect(await one()).toMatchObject({ state: 'declined', reason: 'No website.' });
+		chain.router = { 'lst-yes-mycoin': ask };
+		expect((await one()).state).toBe('making');
+		// Another one was faster.
+		chain.router = { 'lst-yes-mycoin': 'hive:bob:0:1:1:0:0:B', [`lst-pend-mycoin-${ask}`]: '1' };
+		expect((await one()).state).toBe('taken');
+		chain.router = { 'lst-tok-mycoin': '1|vscT|', [`lst-pend-mycoin-${ask}`]: '1' };
+		expect((await one()).state).toBe('taken');
+	});
+
+	it('does not offer a yes to what cannot be made', async () => {
+		const odd = 'hive:alice:99:1:2:0:0:X';
+		chain.router = { [`lst-pend-mycoin-${odd}`]: '1' };
+		chain.paid = { block: 9, orders: { [`New token mycoin ${odd}`]: 30_000 } };
+		expect(notYet(await one(odd))).toContain('Decline it');
+	});
+
+	it('stands in the list with the others', async () => {
+		chain.rows = [
+			{ name: 'mycoin', token_contract_id: ask, state: 'pending' },
+			{ name: 'old', token_contract_id: 'T', state: 'live' }
+		];
+		chain.router = { [`lst-pend-mycoin-${ask}`]: '1', 'lst-tok-old': '1|T|P' };
+		chain.paid = { block: 9, orders: { [memo]: 30_000 } };
+		const { rows } = await fetchAsked();
+		expect(rows.map((r) => [r.name, r.state, r.wish?.paid])).toEqual([
+			['mycoin', 'pending', 30_000],
+			['old', 'live', undefined]
+		]);
 	});
 });
 

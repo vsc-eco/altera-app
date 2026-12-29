@@ -22,50 +22,27 @@ import {
 	type Migration
 } from './state';
 import { fetchBuilds, type Kind } from './files';
+import { logoOp } from '$lib/tokens/logo';
+import { DEPLOY_FEE, orderMemo, type Order } from '$lib/newToken/ask';
 
-export const DEPLOY_FEE = '10.000';
+export { DEPLOY_FEE };
 /** Until Hive's account history shows what was just signed. */
 const HISTORY_LATE = 12_000;
 
-/** What an owner asks the router and the pool for. */
-export function callFor(
-	step: 'list_token' | 'init_pool' | 'list_pool',
-	m: { name: string; token?: string; pool?: string }
-): Call {
-	const router = (action: string, payload: object): Call => ({
-		contract: DEX_ROUTER_CONTRACT_ID,
-		action,
-		payload: JSON.stringify(payload)
-	});
-	switch (step) {
-		case 'list_token':
-			return router('list_token', { name: m.name, contract: m.token });
-		case 'init_pool': {
-			const hbdFirst = 'hbd' < m.name;
-			return {
-				contract: m.pool!,
-				action: 'init',
-				payload: JSON.stringify({
-					asset0: hbdFirst ? 'hbd' : m.name,
-					asset1: hbdFirst ? m.name : 'hbd',
-					[hbdFirst ? 'asset1_mapping_contract' : 'asset0_mapping_contract']: m.token,
-					fee_bps: 8,
-					router_contract: DEX_ROUTER_CONTRACT_ID
-				})
-			};
-		}
-		case 'list_pool':
-			return router('list_pool', { token: m.name, pool: m.pool });
-	}
-}
+/** What an owner asks the router for. `contract`: of the token, or what it should be. */
+export const listToken = (name: string, contract: string): Call => ({
+	contract: DEX_ROUTER_CONTRACT_ID,
+	action: 'list_token',
+	payload: JSON.stringify({ name, contract })
+});
 
-/** Tries one call and signs it, with a payment behind it when there is one. */
-async function sendWith(aioha: Aioha, me: string, c: Call, pay: Operation[]): Promise<string> {
+/** Tries one call and signs it, with what goes along with it. */
+async function sendWith(aioha: Aioha, me: string, c: Call, more: Operation[]): Promise<string> {
 	const { need, refused, have, block } = await tryOut(`hive:${me}`, [c], true);
 	await nodeIsCurrent(block);
 	assertAccepted(refused);
 	await enoughRc(`hive:${me}`, need, have);
-	const ops = [callOp(me, c, limits(need, have)[0], true), ...pay];
+	const ops = [callOp(me, c, limits(need, have)[0], true), ...more];
 	await enoughHiveRoom(me, ops);
 	return signHive(aioha, ops, true);
 }
@@ -73,29 +50,59 @@ export const send = (aioha: Aioha, me: string, c: Call) => sendWith(aioha, me, c
 
 /**
  * The one signature of a move: the issuer's request, with what stakers go on earning in it,
- * and the payment for `contracts` contracts. All that follows is done for them.
+ * the payment for `contracts` contracts, and the logo if they picked one. All that follows
+ * is done for them.
  */
 export async function askToMove(
 	aioha: Aioha,
 	me: string,
 	m: Migration,
 	rewards: string,
-	contracts: number
+	contracts: number,
+	logo = ''
 ): Promise<string> {
 	const ask = {
 		contract: m.list,
 		action: 'request_migration',
 		payload: rewards ? `${m.name}|${rewards}` : m.name
 	};
-	if (!contracts) return send(aioha, me, ask);
+	const picture = logo ? [logoOp(me, m.name, logo)] : [];
+	if (!contracts) return sendWith(aioha, me, ask, picture);
 	const fee = contracts * +DEPLOY_FEE;
 	await enoughHbd(me, fee, contracts > 1 ? 'the two contracts' : 'the contract');
+	return askAndPay(aioha, me, ask, m.mover!, fee, memoFor(m.name), picture);
+}
+
+/** The one signature of a new token: the question to magi.dao, and the payment for all of it. */
+export async function askToMake(
+	aioha: Aioha,
+	me: string,
+	o: Order,
+	thousandths: number,
+	mover: string,
+	logo = ''
+): Promise<string> {
+	const fee = thousandths / 1000;
+	await enoughHbd(me, fee, 'your token');
+	const picture = logo ? [logoOp(me, o.name, logo, o.ask)] : [];
+	return askAndPay(aioha, me, listToken(o.name, o.ask), mover, fee, orderMemo(o), picture);
+}
+
+async function askAndPay(
+	aioha: Aioha,
+	me: string,
+	ask: Call,
+	mover: string,
+	fee: number,
+	memo: string,
+	picture: Operation[]
+): Promise<string> {
 	const amount = `${fee.toFixed(3)} ${getHbdAssetName()}`;
-	const pay: Operation = ['transfer', { from: me, to: m.mover, amount, memo: memoFor(m.name) }];
+	const pay: Operation = ['transfer', { from: me, to: mover, amount, memo }];
 	const { block } = await chainNow();
 	return orOnHive(
-		() => sendWith(aioha, me, ask, [pay]),
-		() => paymentsOnHive(me, m),
+		() => sendWith(aioha, me, ask, [pay, ...picture]),
+		() => paymentsOnHive(me, mover, memo),
 		block
 	);
 }
@@ -106,13 +113,12 @@ export async function deployBuild(
 	me: string,
 	kind: Kind,
 	as: string,
-	label: { name: string; description: string },
-	fees = 1
+	label: { name: string; description: string }
 ): Promise<void> {
 	const [{ epoch, builds }, now] = await Promise.all([
 		fetchBuilds(),
 		chainNow(),
-		enoughHbd(me, fees * +DEPLOY_FEE, fees > 1 ? 'the two contracts' : 'the contract')
+		enoughHbd(me, +DEPLOY_FEE, 'the contract')
 	]);
 	// Proofs count for the election that signed them. With an old one the deploy
 	// fails, and the fee comes back on Magi instead of on Hive.

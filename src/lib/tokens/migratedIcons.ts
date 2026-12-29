@@ -7,16 +7,18 @@
  * contract the migration made for a name gets the name's logo: anybody can deploy
  * another token and call it LEO.
  */
+import { SvelteMap } from 'svelte/reactivity';
 import { fetchIconNames, fetchOwnLogos, filesOpen, iconUrl, ownLogoUrl } from '$lib/migrate/files';
 import { readState } from '$lib/migrate/state';
 import { DEX_ROUTER_CONTRACT_ID } from '../../client';
 
+// Logos come after the lists that show them: a list looks again when one is here.
 /** name -> its token contract, for the names that have a logo. */
-const contracts = new Map<string, string>();
+const contracts = new SvelteMap<string, string>();
 let names: Set<string> | null = null;
 /** Set by the owner: by contract, and by the name OsaSwap trades that contract under. */
-const own = new Map<string, string>();
-const ownByName = new Map<string, string>();
+const own = new SvelteMap<string, string>();
+const ownByName = new SvelteMap<string, string>();
 
 export const ownLogo = (symbol: string, contractId?: string): string | undefined =>
 	contractId ? own.get(contractId) : ownByName.get(symbol?.toLowerCase());

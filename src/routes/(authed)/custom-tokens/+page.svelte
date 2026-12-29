@@ -263,4 +263,14 @@
 		max-width: none;
 		width: 100%;
 	}
+	/* An owner's token has five buttons. On a phone they leave its name no room. */
+	@media (max-width: 560px) {
+		.widget-host :global(.magi-token-token-row:has(.magi-token-icon-btn:nth-child(5))) {
+			flex-wrap: wrap;
+		}
+		.widget-host :global(.magi-token-token-actions:has(.magi-token-icon-btn:nth-child(5))) {
+			flex-basis: 100%;
+			justify-content: flex-end;
+		}
+	}
 </style>

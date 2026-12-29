@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest';
 import { logoOp, place } from './logo';
 
+const signed = (token: string, image: string) =>
+	logoOp('alice', token, `data:image/png;base64,${image}`) as unknown as [
+		string,
+		{ id: string; json: string }
+	];
+
 it('puts any shape into the square', () => {
 	// Whole: the long side fits. Filled: the short one does, and the middle stays.
 	expect(place(300, 100, true)).toEqual({ x: 0, y: 32, w: 96, h: 32 });
@@ -11,7 +17,7 @@ it('puts any shape into the square', () => {
 });
 
 it('signs with the key that owns the token, and names the token', () => {
-	const [kind, op] = logoOp('alice', 'vscT', 'data:image/png;base64,QUJD');
+	const [kind, op] = signed('vscT', 'QUJD');
 	expect(kind).toBe('custom_json');
 	expect(op).toMatchObject({
 		required_auths: ['alice'],
@@ -24,10 +30,6 @@ it('signs with the key that owns the token, and names the token', () => {
 		image: 'QUJD'
 	});
 	// Hive takes 8,192.
-	const longest = logoOp(
-		'a-name-of-16-chr',
-		'v'.repeat(38),
-		'data:image/png;base64,' + 'A'.repeat(7900)
-	);
+	const longest = signed('v'.repeat(38), 'A'.repeat(7900));
 	expect(longest[1].json.length).toBeLessThan(8192);
 });

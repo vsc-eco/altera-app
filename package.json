@@ -133,6 +133,7 @@
 		"axios": "^1.20.0",
 		"bitcoin-address-validation": "^3.0.0",
 		"bitcoinjs-lib": "^7.0.1",
+		"buffer": "^6.0.3",
 		"cborg": "^4.5.8",
 		"d3-array": "^3.2.4",
 		"d3-scale": "^4.0.2",

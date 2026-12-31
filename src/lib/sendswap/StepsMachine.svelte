@@ -11,12 +11,13 @@
 	import NavButtons from '$lib/sendswap/components/NavButtons.svelte';
 	import { goto } from '$app/navigation';
 	import { decideBroadcast, type TxType } from '$lib/sendswap/utils/broadcastDecision';
+	import type { StatusAction } from '$lib/sendswap/utils/swapToHbd';
 	import { untrack, type Component, type ComponentProps } from 'svelte';
 
 	type TransferComponentTypes =
 		| { editStage: (complete: boolean) => void }
 		| {
-				status: { message: string; isError: boolean };
+				status: { message: string; isError: boolean; action?: StatusAction };
 				waiting?: boolean;
 				abort?: () => void;
 		  }
@@ -39,7 +40,7 @@
 		stepsData: MixedStepsArray;
 		extraProps?: { [key: string]: any };
 		onSubmit?: (
-			setStatus: (s: string, isError?: boolean) => void,
+			setStatus: (s: string, isError?: boolean, action?: StatusAction) => void,
 			signal: AbortSignal
 		) => Promise<Error | { id: string }>;
 	};
@@ -50,7 +51,10 @@
 
 	const auth = $derived(getAuth()());
 	let sessionId = $state(getTxSessionId());
-	let status: { message: string; isError: boolean } = $state({ message: '', isError: false });
+	let status: { message: string; isError: boolean; action?: StatusAction } = $state({
+		message: '',
+		isError: false
+	});
 	let waiting = $state(false);
 	let txId = $state('');
 	let showV4VModal = $state.raw(false);
@@ -61,8 +65,11 @@
 			showV4VModal = true;
 		});
 	}
-	function setStatus(s: string, isError = false) {
-		status = { message: s, isError: isError };
+	/** `action` is the way out a failure offers, when it has one (not enough RC
+	 *  → swap into HBD). Cleared with every other status, so one failure's
+	 *  button never outlives it. */
+	function setStatus(s: string, isError = false, action?: StatusAction) {
+		status = { message: s, isError: isError, action };
 	}
 	// send() and onSubmit report failures by returning an Error, but some paths
 	// throw instead. Without this the "Waiting for signature" overlay stayed up
@@ -224,8 +231,8 @@
 	function thisPress() {
 		const mine = abortSend;
 		return {
-			say: (s: string, isError = false) => {
-				if (mine === abortSend) setStatus(s, isError);
+			say: (s: string, isError = false, action?: StatusAction) => {
+				if (mine === abortSend) setStatus(s, isError, action);
 			},
 			done: (res: Error | { id: string }) => {
 				if (res instanceof Error) console.error(res.message);

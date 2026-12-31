@@ -837,9 +837,27 @@
 
 	let destAddress = $state('');
 
-	// Mainnet whenever the card opens: Magi settlement is an Advanced choice,
-	// and Advanced always opens off, so it is not remembered either.
-	let destNetworkChoice: string = $state('mainnet');
+	/**
+	 * Mainnet whenever the card opens — Magi settlement is an Advanced choice —
+	 * EXCEPT when the card is being reopened on a pair that settled on Magi and
+	 * Advanced is remembered on (owner 31.12).
+	 *
+	 * `txState.to.network` is what `SendSwap` restored from the stored
+	 * selection, and it is also how another page hands this card a pair to open
+	 * on (`swapToHbd.ts`, the way out of "not enough RC"). Without this the
+	 * chain in that pair was dropped on the way in: the card reopened the Magi
+	 * pair settling on Hive mainnet, which is a different swap from the one the
+	 * reader left or asked for, and for the RC case the wrong one entirely —
+	 * HBD on Hive raises no RC on Magi.
+	 *
+	 * Gated on `loadSwapAdvanced()` so nothing changes for a reader who has
+	 * never turned Advanced on: with the switch off, Magi is not a settlement
+	 * the card offers, and the `magiInPlay` effect pulls it back to mainnet
+	 * anyway.
+	 */
+	let destNetworkChoice: string = $state(
+		loadSwapAdvanced() && txState.to?.network.value === Network.magi.value ? 'magi' : 'mainnet'
+	);
 
 	/**
 	 * Where the output settles.

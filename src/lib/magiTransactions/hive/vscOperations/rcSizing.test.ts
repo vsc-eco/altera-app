@@ -134,7 +134,7 @@ describe('rcShortfallMessage', () => {
 			)
 		).toBe(
 			'Not enough RC for this withdrawal: it needs 19,153 RC and you have 10,014. ' +
-				'Deposit at least 9.14 HBD to Magi to cover it, or try a smaller amount.'
+				'Deposit or swap at least 9.14 HBD into Magi to cover it, or try a smaller amount.'
 		);
 	});
 
@@ -143,7 +143,7 @@ describe('rcShortfallMessage', () => {
 			rcShortfallMessage({ ok: false, reason: 'insufficient-rc', available: 10_014 }, 'withdrawal')
 		).toBe(
 			'Not enough RC for this withdrawal: it needs more than the 10,014 RC you have. ' +
-				'Deposit HBD to Magi to raise your RC, or try a smaller amount.'
+				'Deposit or swap into HBD on Magi to raise your RC, or try a smaller amount.'
 		);
 	});
 });

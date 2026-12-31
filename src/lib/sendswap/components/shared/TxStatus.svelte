@@ -1,7 +1,9 @@
 <script lang="ts">
 	import WaveLoading from '$lib/components/WaveLoading.svelte';
 	import PillButton from '$lib/PillButton.svelte';
-	import { X } from '@lucide/svelte';
+	import { X, ArrowLeftRight } from '@lucide/svelte';
+	import { goto } from '$app/navigation';
+	import { startSwapToHbd, type StatusAction } from '$lib/sendswap/utils/swapToHbd';
 
 	let {
 		status = { message: '', isError: false },
@@ -9,11 +11,24 @@
 		abort = () => {},
 		showHiveWarning = false
 	}: {
-		status?: { message: string; isError: boolean };
+		status?: { message: string; isError: boolean; action?: StatusAction };
 		waiting?: boolean;
 		abort?: () => void;
 		showHiveWarning?: boolean;
 	} = $props();
+
+	/**
+	 * The way out a failure offers, performed here: `sendUtils` runs outside
+	 * any component, so it names the action (`swapToHbdAction`) and this does
+	 * the navigating. "Not enough RC" is the one that has one — RC on Magi is
+	 * the HBD you hold there, so swapping into HBD is the other way to get it
+	 * besides depositing, and the swap card opens already set to that pair
+	 * with the recipient on your own account.
+	 */
+	function runAction(action: StatusAction) {
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- static route; resolve() not exported in this kit version
+		goto(startSwapToHbd(action.fromCoin));
+	}
 
 	// Portal action: moves the node out of the current stacking/filter context
 	// (the Dialog backdrop uses `backdrop-filter: blur(10px)`, which would
@@ -40,6 +55,14 @@
 	<div class="status-wrapper">
 		<span class="sm-caption">Status</span>
 		<p class={{ status: !status.isError, error: status.isError }}>{status.message}</p>
+		{#if status.action}
+			<div class="status-action">
+				<PillButton onclick={() => runAction(status.action!)} theme="secondary">
+					<ArrowLeftRight size={16} />
+					{status.action.label}
+				</PillButton>
+			</div>
+		{/if}
 	</div>
 {/if}
 {#if waiting}
@@ -70,6 +93,11 @@
 		display: flex;
 		flex-direction: column;
 		line-height: 1.2;
+	}
+	.status-action {
+		margin-top: 0.75rem;
+		display: flex;
+		justify-content: flex-start;
 	}
 	/* Neutralise the Dialog's own blurred backdrop while the waiting overlay
 	   is visible — otherwise the dialog backdrop creates a filter context that

@@ -21,6 +21,7 @@
 		type CoinOnNetwork,
 		type AssetOption
 	} from '../utils/sendOptions';
+	import { transferDenominations } from '../utils/denominations';
 	import Dialog from '$lib/zag/Dialog.svelte';
 	import SelectContact from '$lib/sendswap/contacts/SelectContact.svelte';
 	import RecipientCard from '../components/RecipientCard.svelte';
@@ -505,20 +506,11 @@
 	});
 	let inputId = $state('');
 
-	const coinOpts: CoinOnNetwork[] = $derived.by(() => {
-		if (!txState.from) {
-			return [{ coin: Coin.unk, network: Network.unknown }];
-		}
-		const base: CoinOnNetwork[] = [txState.from];
-		// Offer SATS as an alternate denomination alongside BTC on Magi
-		if (isBtcOnMagi) {
-			base.push({ coin: Coin.sats, network: Network.magi });
-			base.sort((a, b) =>
-				a.coin.value === Coin.sats.value ? -1 : b.coin.value === Coin.sats.value ? 1 : 0
-			);
-		}
-		return base;
-	});
+	/** BTC on Magi can also be typed in SATS; the picked asset stays first,
+	 *  because that is the unit the field opens in (`transferDenominations`). */
+	const coinOpts: CoinOnNetwork[] = $derived(
+		transferDenominations(txState.from, { btcOnMagi: isBtcOnMagi })
+	);
 
 	const coinsWithBalance = $derived.by(() => {
 		const result: Array<{ coin: Coin; coinOpt: AssetOption }> = [];

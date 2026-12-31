@@ -309,21 +309,23 @@ export function interpretSimulation(sim: SimResult, available: number): RcEstima
 }
 
 /** RC is the account's Magi-ledger HBD (in milli-HBD) plus a free allowance,
- *  so a shortfall of N RC is N/1000 HBD to deposit. */
+ *  so a shortfall of N RC is N/1000 HBD to find. Two ways to find it, not one
+ *  (owner 31.12): deposit HBD, or swap an asset already on Magi into HBD —
+ *  the button `swapToHbd.ts` describes. */
 export function rcShortfallMessage(shortfall: InsufficientRc, what: string): string {
 	const fmt = (n: number) => n.toLocaleString('en-US');
 	const have = fmt(shortfall.available);
 	if (shortfall.needed == null) {
 		return (
 			`Not enough RC for this ${what}: it needs more than the ${have} RC you have. ` +
-			`Deposit HBD to Magi to raise your RC, or try a smaller amount.`
+			`Deposit or swap into HBD on Magi to raise your RC, or try a smaller amount.`
 		);
 	}
 	const missingHbd = rcShortfallToHbd(shortfall.needed, shortfall.available);
 	return (
 		`Not enough RC for this ${what}: it needs ${fmt(shortfall.needed)} RC and you have ` +
-		`${have}. Deposit at least ${missingHbd.toFixed(2)} HBD to Magi to cover it, ` +
-		`or try a smaller amount.`
+		`${have}. Deposit or swap at least ${missingHbd.toFixed(2)} HBD into Magi to cover ` +
+		`it, or try a smaller amount.`
 	);
 }
 

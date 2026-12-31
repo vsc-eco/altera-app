@@ -1,4 +1,5 @@
 import { postingMetadataFromString, type Account } from '$lib/auth/hive/accountTypes';
+import { swapToHbdAction, type StatusAction } from './swapToHbd';
 import { isEvmBridgeCoin } from '$lib/magiTransactions/evmBridge';
 import { wagmiConfig } from '$lib/auth/reown';
 import { authStore, getAuth, type Auth } from '$lib/auth/store';
@@ -681,7 +682,7 @@ export async function send(
 	details: TxState,
 	auth: Auth,
 	intermediary: IntermediaryNetwork,
-	setStatus: (status: string, isError?: boolean) => void,
+	setStatus: (status: string, isError?: boolean, action?: StatusAction) => void,
 	signal?: AbortSignal | undefined
 ): Promise<Error | { id: string }> {
 	// console.log('start of send() function, details:', details);
@@ -699,8 +700,7 @@ export async function send(
 	let transferTokensCache: CustomToken[] | null = null;
 	/** Every token a TRANSFER may move. Wider: a send is a call on the token's
 	 *  own contract, so it needs no pool and no router registration. */
-	const getTransferTokens = async () =>
-		(transferTokensCache ??= await fetchTransferableTokens());
+	const getTransferTokens = async () => (transferTokensCache ??= await fetchTransferableTokens());
 
 	// `fromCoin`/`toCoin` are AssetOption (catalog entries with networks list)
 	// — needed downstream for `.networks` lookups. The coin and network
@@ -755,9 +755,8 @@ export async function send(
 		if (!/^0x/i.test(toUsername)) toUsername = name.did.replace(/^hive:/, '');
 		// Nobody owns a name Hive has no account for; the swap page asks this itself.
 		if (name.did.startsWith('hive:') && !(details instanceof SwapTxState)) {
-			const { hiveAccountExists, isOwnHiveAccount } = await import(
-				'$lib/magiTransactions/bitcoin/swapDeposit'
-			);
+			const { hiveAccountExists, isOwnHiveAccount } =
+				await import('$lib/magiTransactions/bitcoin/swapDeposit');
 			// No answer in 3 s: as before. A payment does not wait for a slow Hive node.
 			const inTime = new Promise<boolean>((r) => setTimeout(r, 3000, true));
 			if (
@@ -774,12 +773,7 @@ export async function send(
 	// Resolve send amount — toAmount may lag on deposit/withdraw due to effect timing,
 	// fall back to fromAmount which is always set by the stage components.
 	const raw = pressTo;
-	const amount =
-		raw && raw !== '0'
-			? raw
-			: pressFrom && pressFrom !== '0'
-				? pressFrom
-				: raw;
+	const amount = raw && raw !== '0' ? raw : pressFrom && pressFrom !== '0' ? pressFrom : raw;
 	// Refuse any BTC-mainnet settlement/withdrawal whose recipient is an address
 	// the app generated for this user (their own deposit address). Such a
 	// destination is bridge-controlled, so the funds would return to the vault
@@ -872,7 +866,8 @@ export async function send(
 					return new Error(msg);
 				}
 				const evmToDid =
-					toNetwork.value === Network.btcMainnet.value || toNetwork.value === Network.ethMainnet.value
+					toNetwork.value === Network.btcMainnet.value ||
+					toNetwork.value === Network.ethMainnet.value
 						? toUsername
 						: getDidFromUsername(toUsername);
 				const sendOp = getEVMOpType(
@@ -919,7 +914,7 @@ export async function send(
 						sendOp.payload.rc_limit = estimate.rcLimit;
 					} else if (estimate.reason === 'insufficient-rc') {
 						const msg = rcShortfallMessage(estimate, 'withdrawal');
-						setStatus(msg, true);
+						setStatus(msg, true, swapToHbdAction(fromCoin.coin.value));
 						return new Error(msg);
 					} else if (estimate.reason === 'call-fails') {
 						const msg = `This withdrawal would fail on chain: ${estimate.error}`;
@@ -971,7 +966,14 @@ export async function send(
 						} else if (error.message.includes('network') || error.message.includes('Network')) {
 							setStatus('Network error. Please check your connection and try again.', true);
 						} else if (error.message.includes('not enough RCS')) {
-							setStatus('Not enough Resource Credits. Please deposit HBD and try again.', true);
+							// RC on Magi is the HBD held there, so there are two ways
+							// out, not one: deposit HBD, or swap something already on
+							// Magi into it — which the button beside this does.
+							setStatus(
+								'Not enough Resource Credits. Deposit or swap into HBD and try again.',
+								true,
+								swapToHbdAction(fromCoin.coin.value)
+							);
 						} else {
 							setStatus(error.message, true);
 						}
@@ -995,9 +997,7 @@ export async function send(
 		// unswappable token was routed into a swap the router aborts, or that a
 		// sendable one was refused outright.
 		const swapToken = swapTokens.find((t) => t.symbol === fromCoin.coin.value);
-		const customToken = (await getTransferTokens()).find(
-			(t) => t.symbol === fromCoin.coin.value
-		);
+		const customToken = (await getTransferTokens()).find((t) => t.symbol === fromCoin.coin.value);
 		const swapCoins = [...nativeSwapCoins(), ...swapTokens.map((t) => t.symbol)];
 		const fromIsNativeHive =
 			fromCoin.coin.value === Coin.hive.value || fromCoin.coin.value === Coin.hbd.value;
@@ -1008,8 +1008,7 @@ export async function send(
 		const toOnBtcL1 = toNetwork.value === Network.btcMainnet.value;
 		// ETH/USDC paid out on Ethereum: the router withdraws the output through
 		// the EVM bridge (dex-router settleToEVM, destination_chain ETH).
-		const toOnEthL1 =
-			toNetwork.value === Network.ethMainnet.value && isEvmBridgeCoin(toCoin.coin);
+		const toOnEthL1 = toNetwork.value === Network.ethMainnet.value && isEvmBridgeCoin(toCoin.coin);
 		const differentCoins = fromCoin.coin.value !== toCoin.coin.value;
 		const bothSwapCoins =
 			swapCoins.includes(fromCoin.coin.value) && swapCoins.includes(toCoin.coin.value);
@@ -1059,8 +1058,7 @@ export async function send(
 			}
 			setStatus('Waiting for Hive wallet approval…');
 			// For swap, amount_in must be the from-asset amount (asset_in), e.g. 5 TBD => 5000
-			const fromAmountStr =
-				pressFrom && pressFrom !== '0' ? pressFrom : amount;
+			const fromAmountStr = pressFrom && pressFrom !== '0' ? pressFrom : amount;
 			const minOut = pressMin ? Number(pressMin) : undefined;
 			if (!hasQuoteMinimum(minOut)) {
 				setStatus(SWAP_NEEDS_QUOTE_MESSAGE, true);
@@ -1068,9 +1066,7 @@ export async function send(
 			}
 			const fromCa = new CoinAmount(fromAmountStr, fromCoin.coin);
 			if (fromCoin.coin.value === Coin.btc.value) {
-				extraOps.push(
-					getBtcApproveOp(auth.value.username!, fromCa as CoinAmount<typeof Coin.btc>)
-				);
+				extraOps.push(getBtcApproveOp(auth.value.username!, fromCa as CoinAmount<typeof Coin.btc>));
 			} else if (isEvmBridgeCoin(fromCoin.coin)) {
 				// ETH/USDC: same as BTC, but on the EVM bridge, naming the asset.
 				extraOps.push(getEvmAssetApproveOp(auth.value.username!, fromCa));
@@ -1078,9 +1074,7 @@ export async function send(
 				// Same shape as BTC: the router pulls the funds with
 				// `transferFrom`, so it needs an allowance on the token's own
 				// contract. Without this the swap aborts on the pull.
-				extraOps.push(
-					getTokenApproveOp(auth.value.username!, swapToken.contractId, fromCa.amount)
-				);
+				extraOps.push(getTokenApproveOp(auth.value.username!, swapToken.contractId, fromCa.amount));
 			} else if (needsDeposit) {
 				// Prepend the L1→Magi deposit so the router's HiveDraw
 				// has Magi-ledger funds to pull from. Deposit amount
@@ -1215,7 +1209,7 @@ export async function send(
 						{ ok: false, reason: 'insufficient-rc', ...short },
 						'swap'
 					);
-					setStatus(msg, true);
+					setStatus(msg, true, swapToHbdAction(fromCoin.coin.value));
 					return new Error(msg);
 				}
 			} else if (fromCoin.coin.value === Coin.hbd.value) {
@@ -1312,7 +1306,7 @@ export async function send(
 				rcLimit = estimate.rcLimit;
 			} else if (estimate.reason === 'insufficient-rc') {
 				const msg = rcShortfallMessage(estimate, 'withdrawal');
-				setStatus(msg, true);
+				setStatus(msg, true, swapToHbdAction(fromCoin.coin.value));
 				return new Error(msg);
 			} else if (estimate.reason === 'call-fails') {
 				const msg = `This withdrawal would fail on chain: ${estimate.error}`;
@@ -1345,9 +1339,8 @@ export async function send(
 				details instanceof WithdrawTxState || details instanceof TransferTxState;
 			const deductFee = carriesFeeFields ? details.deductFee : false;
 			const limits = carriesFeeFields ? details.evmWithdrawFee : undefined;
-			const { getEvmUnmapCall, getEvmUnmapOp } = await import(
-				'$lib/magiTransactions/hive/vscOperations/evm'
-			);
+			const { getEvmUnmapCall, getEvmUnmapOp } =
+				await import('$lib/magiTransactions/hive/vscOperations/evm');
 			const unmapAmount = new CoinAmount(amount, toCoin.coin);
 			// The bridge pays a bare 0x address. A transfer can name the receiver
 			// by its DID (a contact), so it is cut down here as the EVM wallet
@@ -1366,7 +1359,7 @@ export async function send(
 				rcLimit = estimate.rcLimit;
 			} else if (estimate.reason === 'insufficient-rc') {
 				const msg = rcShortfallMessage(estimate, 'withdrawal');
-				setStatus(msg, true);
+				setStatus(msg, true, swapToHbdAction(fromCoin.coin.value));
 				return new Error(msg);
 			} else if (estimate.reason === 'call-fails') {
 				const msg = `This withdrawal would fail on chain: ${estimate.error}`;

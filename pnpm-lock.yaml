@@ -160,6 +160,9 @@ importers:
       bitcoinjs-lib:
         specifier: ^7.0.1
         version: 7.0.1(typescript@5.9.3)
+      buffer:
+        specifier: ^6.0.3
+        version: 6.0.3
       cborg:
         specifier: ^4.5.8
         version: 4.5.8
@@ -2465,11 +2468,11 @@ packages:
     resolution: {integrity: sha512-ZubSSl8TMljkdUyHApJGfB7xVrXfqsTh1pHsYImvHcmznh1DV/gswe8EnhaVG6eDkAOJEIFsSfaKele1aFt0/Q==}
 
   '@vsc.eco/market-core@https://market-sdk.okinoko.io/pkg/v/market-core-0.0.2-local.22dc8b8b18.tgz':
-    resolution: {integrity: sha512-d6Zuwf9XP+mBVV2Ew5oKbKHkzmTF5/b5HaKx3k+DMWxilMK9LEzfFz/1zzWZcIWHScsZjC9teke7QAa7Ll1ZkQ==, tarball: https://market-sdk.okinoko.io/pkg/v/market-core-0.0.2-local.22dc8b8b18.tgz}
+    resolution: {tarball: https://market-sdk.okinoko.io/pkg/v/market-core-0.0.2-local.22dc8b8b18.tgz}
     version: 0.0.2-local.22dc8b8b18
 
   '@vsc.eco/market-sdk@https://market-sdk.okinoko.io/pkg/v/market-sdk-0.0.2-local.22dc8b8b18.tgz':
-    resolution: {integrity: sha512-oYYItBFnu/KwsL1BkWDVLIHBi5Ypy+Bb9T6g7XTVKPTwZfSk4g3h6/H8+wUH4baeKliRL+PQ7IkhCvFvIqdv2g==, tarball: https://market-sdk.okinoko.io/pkg/v/market-sdk-0.0.2-local.22dc8b8b18.tgz}
+    resolution: {tarball: https://market-sdk.okinoko.io/pkg/v/market-sdk-0.0.2-local.22dc8b8b18.tgz}
     version: 0.0.2-local.22dc8b8b18
 
   '@vsc.eco/market-widget@https://market-sdk.okinoko.io/pkg/v/market-widget-0.0.3-local.22dc8b8b18.tgz':
@@ -2484,11 +2487,11 @@ packages:
         optional: true
 
   '@vsc.eco/token-core@https://token-sdk.okinoko.io/pkg/v/token-core-0.0.3-local.74b03fda95.tgz':
-    resolution: {integrity: sha512-yMX4eaMCtYSLD1kEDjf3GFFCMmKdIxfDCFbZjxwxvAwXo6dGXpK0nXJoRk9890l4xNWAl/4Vscj13r+yY+lTQA==, tarball: https://token-sdk.okinoko.io/pkg/v/token-core-0.0.3-local.74b03fda95.tgz}
+    resolution: {tarball: https://token-sdk.okinoko.io/pkg/v/token-core-0.0.3-local.74b03fda95.tgz}
     version: 0.0.3-local.74b03fda95
 
   '@vsc.eco/token-sdk@https://token-sdk.okinoko.io/pkg/v/token-sdk-0.0.3-local.74b03fda95.tgz':
-    resolution: {integrity: sha512-HxuLMQc3CkuHu1cw78p+sCBRQQJL4tl1bMpdOwJ5d9zS4uLX0hcsz695Isnrvp0yEzAYbv7U4i2uz+orO8gK8w==, tarball: https://token-sdk.okinoko.io/pkg/v/token-sdk-0.0.3-local.74b03fda95.tgz}
+    resolution: {tarball: https://token-sdk.okinoko.io/pkg/v/token-sdk-0.0.3-local.74b03fda95.tgz}
     version: 0.0.3-local.74b03fda95
 
   '@vsc.eco/token-widget@https://token-sdk.okinoko.io/pkg/v/token-widget-0.0.3-local.74b03fda95.tgz':

@@ -83,6 +83,8 @@
 		isLightningWithdrawFlow
 	} from '$lib/sendswap/utils/reviewSwapFees';
 	import { swapFeeRows, type PayoutNetworkFee } from '$lib/sendswap/utils/swapFeeRows';
+	import { otherMagiPayee } from '$lib/sendswap/utils/magiPayee';
+	import { getUsernameFromDid } from '$lib/getAccountName';
 	import { usdPerUnit } from '$lib/currency/convert';
 
 	const auth = $derived(getAuth()());
@@ -1074,6 +1076,30 @@
 	);
 	const receiverAddress = $derived(txState.toUsername ?? '');
 
+	/**
+	 * A payout kept on Magi that credits an account OTHER than the signer's.
+	 *
+	 * Final the moment it lands, with no chain address to recognise it by, and
+	 * the card now opens this field on the signer's own account — so anything
+	 * else in it was typed or pasted, and Review is the last place to say so.
+	 * Every form the router accepts is compared, Bitcoin address, EVM address
+	 * and Hive name alike (`otherMagiPayee`).
+	 */
+	const payeeIsSomeoneElse = $derived(
+		otherMagiPayee({
+			settlesOnMagi: txState.to?.network.value === Network.magi.value,
+			recipient: receiverAddress,
+			ownDid: auth.value?.did,
+			testnet: isVscTestnet()
+		})
+	);
+	/** Spelled out in full, never shortened: the point of the warning is that
+	 *  it can be compared against the wallet the reader meant to pay, and
+	 *  `bc1qm88…v9hlk` hides exactly the characters a mistake lives in. */
+	const payeeShown = $derived(
+		payeeIsSomeoneElse ? (getUsernameFromDid(payeeIsSomeoneElse) ?? payeeIsSomeoneElse) : ''
+	);
+
 	const isBtcSwap = $derived(fromCoin.value === Coin.btc.value || toCoin.value === Coin.btc.value);
 	// Settlement-time copy: the slowest network among those involved in the TX.
 	// `rail` (when set) carries the explicit intermediary; for BTC swaps the
@@ -1775,6 +1801,19 @@
 			showHiveWarning={auth.value?.provider === 'aioha'}
 		/>
 
+		{#if payeeIsSomeoneElse}
+			<div class="other-payee-warning">
+				<Notice
+					tone="error"
+					title="This pays a different account."
+					hint="A swap kept on Magi is a credit on the Magi ledger: it lands the moment it runs and cannot be reversed, and there is no Bitcoin or Ethereum transaction to follow. The field opens on your own account, so anything else in it was typed or pasted — check it character by character against the wallet you meant to pay."
+				>
+					{payeeShown} receives the {toCoin.label} on Magi, not you. Go back and clear the recipient field
+					to pay your own account.
+				</Notice>
+			</div>
+		{/if}
+
 		{#if feeGuardTripped}
 			<div class="fee-guard-warning">
 				<Notice tone="error" title="Swap blocked to protect you." hint={feeGuardHint}>
@@ -2234,7 +2273,8 @@
 	}
 
 	/* Only the placement; the box itself is `ui/Notice`. */
-	.fee-guard-warning {
+	.fee-guard-warning,
+	.other-payee-warning {
 		margin: 0.75rem 0 0;
 	}
 	/* The wallet buttons are a choice, not the card's primary action: a row of
@@ -2315,7 +2355,8 @@
 		text-align: center;
 	}
 	/* The warnings are prose too, and stretch the dialog the same way. */
-	.fee-guard-warning {
+	.fee-guard-warning,
+	.other-payee-warning {
 		max-width: clamp(22rem, 88vw, 36rem);
 	}
 	.phone-wallet-pair :global(button) {

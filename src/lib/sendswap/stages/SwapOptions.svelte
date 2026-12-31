@@ -755,10 +755,12 @@
 	/**
 	 * Who is paid is always whatever stands in the recipient field. It opens
 	 * empty — the owner's rule (17.12), after the card defaulted every payout to
-	 * the login's own address — except for the one case 19.12 carves out: a Hive
-	 * login settling on Hive mainnet starts with its own Hive name there
-	 * (`prefilledDest` below). Review still waits for a valid value
-	 * (`reviewBlocker`, `destValid`), and a typed one is never written over.
+	 * the login's own address — except where the login IS the recipient: a Hive
+	 * login settling on Hive mainnet or Magi starts with its own Hive name
+	 * (19.12), and a wallet login settling on Magi with its own address
+	 * (31.12). See `selfRecipient` / `prefilledDest` below. Review still waits
+	 * for a valid value (`reviewBlocker`, `destValid`), and a typed one is
+	 * never written over.
 	 */
 
 	/** True when the selected TO asset exists only on Magi — i.e. a custom
@@ -895,24 +897,54 @@
 	const hiveNamePayableOn = [Network.hiveMainnet.value, Network.magi.value];
 
 	/**
-	 * A Hive login's own account name, put into the recipient field whenever the
-	 * payout settles somewhere that name can be paid (owner 19.12). HIVE and HBD
-	 * alike, since both settle on the one Hive chain; and it stays put when the
-	 * Buy half is switched over to Magi (owner 19.12, second pass), rather than
-	 * emptying the field under the user mid-swap.
+	 * A wallet login's own address, taken from the DID rather than
+	 * `auth.value.address` so an EVM one carries its checksum.
 	 *
-	 * This narrows the 17.12 rule rather than dropping it: nothing is filled in
-	 * for a login that is NOT a Hive account, nor on a chain where the name is
-	 * not a recipient. The name is still just a value, which Review shows and
-	 * the user can clear or replace.
+	 * '' for a Hive login, which has `hiveSelfName` instead.
+	 */
+	const walletSelfAddress = $derived.by(() => {
+		if (auth.value?.provider !== 'reown') return '';
+		const did = auth.value?.did ?? '';
+		if (!did.startsWith('did:pkh:bip122:') && !did.startsWith('did:pkh:eip155:')) return '';
+		return did.split(':').at(-1) ?? '';
+	});
+
+	/**
+	 * The signed-in account itself, in the form this settlement takes — what
+	 * the recipient field opens with, or '' where the login is not a recipient
+	 * there.
+	 *
+	 * A Hive login: its own account name, wherever that name can be paid
+	 * (owner 19.12) — HIVE and HBD alike, since both settle on the one Hive
+	 * chain; and it stays put when the Buy half is switched over to Magi
+	 * (owner 19.12, second pass), rather than emptying the field under the
+	 * user mid-swap.
+	 *
+	 * A wallet login: its own address, but ONLY when the payout stays on Magi
+	 * (owner 31.12). That is the case where the login IS the recipient — a
+	 * swap kept on Magi credits `did:pkh:bip122:…` / `did:pkh:eip155:…`, which
+	 * `magiRecipient` builds from exactly this address — and it is what a
+	 * Bitcoin wallet swapping BTC into HBD on Magi was being asked to paste in
+	 * by hand. A payout LEAVING Magi still opens empty: "the receiver is never
+	 * the wallet" on Bitcoin or Ethereum is the 17.12 rule, and a withdrawal
+	 * nobody re-read is the mistake it was made to stop.
+	 *
+	 * This narrows the 17.12 rule rather than dropping it: nothing is filled
+	 * in on a chain where the login is not a recipient. What lands is still
+	 * just a value, which Review shows and the user can clear or replace.
 	 *
 	 * `prefilledDest` is what WE last wrote, so a typed recipient is never
 	 * overwritten by a later chain switch, and settling on Bitcoin or Ethereum
-	 * takes the name away again instead of paying a Hive name out there.
+	 * takes the prefill away again instead of paying it out there.
 	 */
+	const selfRecipient = $derived.by(() => {
+		if (hiveSelfName) return hiveNamePayableOn.includes(destNetwork.value) ? hiveSelfName : '';
+		if (destNetwork.value !== Network.magi.value) return '';
+		return walletSelfAddress;
+	});
 	let prefilledDest = $state('');
 	$effect(() => {
-		const want = hiveSelfName && hiveNamePayableOn.includes(destNetwork.value) ? hiveSelfName : '';
+		const want = selfRecipient;
 		untrack(() => {
 			// Anything the user typed stays, including a cleared field they are
 			// about to type into: only our own value is replaced.
@@ -3060,10 +3092,12 @@
 				/>
 			</div>
 
-			<!-- Who gets paid. A Hive login settling on Hive mainnet opens with its
-			     own name in it (owner 19.12); every other login and every other
-			     chain opens empty, as 17.12 set it. Nothing else fills it in, and
-			     what is typed is never written over. -->
+			<!-- Who gets paid. The signed-in account opens in it where it is a
+			     recipient: a Hive login's name on Hive mainnet or Magi (owner
+			     19.12), a wallet login's address on Magi (owner 31.12). Every
+			     payout leaving Magi for Bitcoin or Ethereum opens empty, as
+			     17.12 set it. Nothing else fills it in, and what is typed is
+			     never written over. -->
 			<div class="recipient-field">
 				<div class={['to-row', { invalid: !!destError }]}>
 					<label class="to-label" for="swap-recipient">To</label>

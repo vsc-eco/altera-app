@@ -83,11 +83,23 @@ export type TxListItem =
 	 *  to be a row of: that is the half-hour this feature exists to cover. */
 	| { kind: 'crosschain'; row: CrosschainRow };
 
-/** The list key for any item, whatever kind it is. */
+/**
+ * The list key for any item, whatever kind it is.
+ *
+ * Every kind is NAMESPACED, deposits included. A BTC deposit row is named by
+ * `indexer_tx_hash`, and that is the map call's own Magi transaction id — so
+ * the bare key was the same string as the `vsc` row for that very transaction,
+ * which the ledger query now finds (fetchLedgerTxs). Two items, one key, and
+ * Svelte aborts the render with `each_key_duplicate`: the transactions page
+ * came up blank on mainnet the moment a BTC deposit landed in both sources
+ * (osaswap.com, 2027-01-01). `allTransactionsStore` drops the duplicate row
+ * below; the prefix is what keeps any future overlap from taking the page down
+ * with it.
+ */
 export function txItemKey(item: TxListItem): string {
 	if (item.kind === 'vsc') return item.tx.id;
 	if (item.kind === 'crosschain') return `cc:${item.row.key}`;
-	return depositRowKey(item.event);
+	return `${item.kind}:${depositRowKey(item.event)}`;
 }
 
 /** A list key for an indexer deposit row: one Magi map call credits one L1
@@ -320,15 +332,34 @@ export const allTransactionsStore = derived(
 		// so a transfer this account signed keeps the node's own copy and only
 		// the ones it could not see — the transfers it RECEIVED — come from the
 		// indexer.
-		const vscItems: TxListItem[] = deduplicate([
+		const vscTxs = deduplicate([
 			...$magiTxsStore,
 			...$ledgerTxsStore,
 			...$localTxsStore,
 			...tokenTransfersAsTxs($tokenTransferStore)
-		]).map((tx) => ({
-			kind: 'vsc',
-			tx
-		}));
+		]);
+		// One deposit, one row. An indexer deposit row is named by
+		// `indexer_tx_hash`, which IS the bridge's `map` transaction — so the
+		// ledger query finds that same deposit a second time and hydrates it as
+		// a `vsc` item. The indexer row is the one that knows the L1 side (the
+		// amount in BTC/ETH, the L1 block); the node's copy of a BTC map is a
+		// bare contract call with no amount on it at all. So the deposit row
+		// stays and the transaction steps aside, as a finished crosschain row
+		// steps aside for the transaction below.
+		//
+		// A swap-routed EVM deposit is untouched by this: it has no indexer row
+		// (fetchEvmDepositsByRecipient drops `swapped` rows), so its bridge-swap
+		// transaction is the only row it ever had.
+		const depositTxIds = new Set([
+			...$btcDepositStore.map((e) => e.indexer_tx_hash),
+			...$evmDepositStore.map((e) => e.indexer_tx_hash)
+		]);
+		const vscItems: TxListItem[] = vscTxs
+			.filter((tx) => !depositTxIds.has(tx.id))
+			.map((tx) => ({
+				kind: 'vsc',
+				tx
+			}));
 		const btcItems: TxListItem[] = $btcDepositStore.map((event) => ({
 			kind: 'btc-deposit',
 			event
@@ -342,7 +373,10 @@ export const allTransactionsStore = derived(
 		// leg, every ledger entry), so it wins and the status row steps aside —
 		// it has done its job, which was to cover the time before that row
 		// existed.
-		const knownTxIds = new Set(vscItems.map((item) => (item.kind === 'vsc' ? item.tx.id : '')));
+		// Deposit rows count as known too: the transaction they stand for is in
+		// the list in one form or the other, so a status row for it has done
+		// its job either way.
+		const knownTxIds = new Set([...vscTxs.map((tx) => tx.id), ...depositTxIds]);
 		const crosschainItems: TxListItem[] = $crosschainStore
 			.filter((row) => !(row.mapTxId && knownTxIds.has(row.mapTxId)))
 			.map((row) => ({ kind: 'crosschain', row }));

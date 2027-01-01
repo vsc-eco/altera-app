@@ -88,8 +88,8 @@ const CUSTOM_TOKEN_ICONS: Readonly<Record<string, string>> = {
 	// DIY (hive:diyhub) and FERNLET (hive:tibfox) are each the artwork their
 	// issuer deployed the token with, scaled to 256px. Neither came over from
 	// Hive Engine with a logo this app can reach — the migration service's
-	// icons need `PUBLIC_MIGRATION_FILES_URL`, which no deployment sets — so
-	// without these two they fell through to the empty circle.
+	// icons are only there for a token that moved through it — so without
+	// these two they fell through to the empty circle.
 	diy: '/tokens/diy.png',
 	fernlet: '/tokens/fernlet.png'
 };

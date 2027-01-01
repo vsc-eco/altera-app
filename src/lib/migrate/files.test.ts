@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 const env = vi.hoisted(() => ({}) as Record<string, string>);
 vi.mock('$env/dynamic/public', () => ({ env }));
-vi.mock('../../client', () => ({ isVscTestnet: () => false }));
+let testnet = false;
+vi.mock('../../client', () => ({ isVscTestnet: () => testnet }));
 
 import { fetchPaid, filesOpen, iconUrl } from './files';
 
@@ -26,6 +27,14 @@ test('closed without an address', () => {
 		expect(filesOpen()).toBe(false);
 	}
 	expect(asked).toEqual([]);
+});
+
+test('nothing set: mainnet has its address, testnet stays closed', () => {
+	delete env.PUBLIC_MIGRATION_FILES_URL;
+	expect(iconUrl('fun')).toBe('https://lumensocial.net/magi-files/icons/fun.png');
+	testnet = true;
+	expect(filesOpen()).toBe(false);
+	testnet = false;
 });
 
 test('the second machine is asked when the first is away or does not have it', async () => {

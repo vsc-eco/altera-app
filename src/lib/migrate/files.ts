@@ -2,13 +2,18 @@
 import { env } from '$env/dynamic/public';
 import { isVscTestnet } from '../../client';
 
+const MAINNET = 'https://lumensocial.net/magi-files';
+
 /**
- * Empty until the service runs: the page then says that it is not open. With commas it is
- * several places: both our machines make the same lists, and the next one is asked when
- * one is away.
+ * Mainnet has an address of its own; an empty PUBLIC_MIGRATION_FILES_URL on the server closes
+ * the page again. With commas it is several places: both our machines make the same lists,
+ * and the next one is asked when one is away.
  */
 const bases = () =>
-	((isVscTestnet() ? env.PUBLIC_MIGRATION_FILES_URL_TESTNET : env.PUBLIC_MIGRATION_FILES_URL) ?? '')
+	(isVscTestnet()
+		? (env.PUBLIC_MIGRATION_FILES_URL_TESTNET ?? '')
+		: (env.PUBLIC_MIGRATION_FILES_URL ?? MAINNET)
+	)
 		.split(',')
 		.map((b) => b.trim().replace(/\/+$/, ''))
 		.filter(Boolean);

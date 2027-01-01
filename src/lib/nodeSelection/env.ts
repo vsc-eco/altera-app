@@ -15,6 +15,7 @@ export const GQL_PATH: Record<'vsc' | 'indexer', string> = {
 };
 
 export const FALLBACK_INDEXER_NODES = [
+	'https://vsc.techcoderx.com/hasura',
 	'https://api.okinoko.io/hasura',
 	'https://indexer.magi.milohpr.com'
 ];

@@ -52,7 +52,7 @@
 		"typescript": "^5.9.3",
 		"typescript-eslint": "^8.54.0",
 		"viem": "^2.45.1",
-		"vite": "^6.4.1",
+		"vite": "^6.4.6",
 		"vite-plugin-mkcert": "^1.17.9",
 		"vitest": "^4.1.11"
 	},
@@ -64,6 +64,8 @@
 		"overrides": {
 			"@vsc.eco/token-core": "https://token-sdk.okinoko.io/pkg/v/token-core-0.0.3-local.74b03fda95.tgz",
 			"@vsc.eco/token-sdk": "https://token-sdk.okinoko.io/pkg/v/token-sdk-0.0.3-local.74b03fda95.tgz",
+			"@vsc.eco/market-core": "https://market-sdk.okinoko.io/pkg/v/market-core-0.0.2-local.22dc8b8b18.tgz",
+			"@vsc.eco/market-sdk": "https://market-sdk.okinoko.io/pkg/v/market-sdk-0.0.2-local.22dc8b8b18.tgz",
 			"elliptic": ">=6.6.1",
 			"ws": ">=8.17.1",
 			"bs58": ">=5.0.0",
